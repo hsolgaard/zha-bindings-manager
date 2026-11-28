@@ -4765,6 +4765,10 @@ export class ZhaBindingMapCard extends HTMLElement {
     }
 
     g.addEventListener("pointerdown", (e) => this._onNodePointerDown(e, n));
+    // Point at a device to bring it (and a hidden name) to the front.
+    g.addEventListener("pointerenter", () => {
+      if (!this._dragCtx && g.parentNode && g.parentNode.lastChild !== g) g.parentNode.appendChild(g);
+    });
     this._nodesLayer.appendChild(g);
     this._nodeEls.set(n.key, g);
   }
@@ -5086,6 +5090,7 @@ export class ZhaBindingMapCard extends HTMLElement {
     if (!svg) return;
     if (!this._viewbox) this._viewbox = { x: 0, y: 0, w: 1200, h: 840 };
     svg.setAttribute("viewBox", `${this._viewbox.x} ${this._viewbox.y} ${this._viewbox.w} ${this._viewbox.h}`);
+    this._scheduleDeclutter("graph");
   }
   _layoutSvgSize() {
     this._applyViewbox();
@@ -5208,6 +5213,7 @@ export class ZhaBindingMapCard extends HTMLElement {
   }
 
   _onNodeDragEnd() {
+    this._scheduleDeclutter("graph");
     const ctx = this._dragCtx;
     this._dragCtx = null;
     this._nodeEls.forEach((el) => el.classList.remove("drop-target"));
@@ -7808,6 +7814,60 @@ export class ZhaBindingMapCard extends HTMLElement {
       note.textContent = hidden
         ? `${hidden} name${hidden === 1 ? "" : "s"} hidden where they'd overlap: zoom in, or point at a device, to see ${hidden === 1 ? "it" : "them"}.`
         : "";
+  }
+
+  /** Map and Floor Plan (1.13.2): hide device and group names that would
+   *  overlap another name or run under another device, so the ones shown can
+   *  be read. The coordinator and groups go first, then devices with the most
+   *  bindings. A hidden name shows when you point at the device, and zooming
+   *  in brings names back as they get room. */
+  _declutterNodeLabels(svgSel, noteSel) {
+    const svg = this._q(svgSel);
+    if (!svg) return;
+    const edgeCount = new Map();
+    svg.querySelectorAll("[data-from]").forEach((e) => {
+      for (const k of [e.dataset.from, e.dataset.to]) if (k) edgeCount.set(k, (edgeCount.get(k) || 0) + 1);
+    });
+    const items = [...svg.querySelectorAll(".node")]
+      .map((g, n) => {
+        const t = g.querySelector(".node-label");
+        const shape = g.querySelector(".node-shape");
+        const pri = g.querySelector(".node-coordinator") ? 1000 : g.querySelector(".node-group") ? 600 : edgeCount.get(g.dataset.key) || 0;
+        return { g, t, shape, pri, n };
+      })
+      .filter((x) => x.t);
+    items.forEach((x) => x.t.classList.remove("node-label-hidden"));
+    const shapes = items.map((x) => ({ g: x.g, r: x.shape ? x.shape.getBoundingClientRect() : null }));
+    items.sort((a, b) => b.pri - a.pri || a.n - b.n);
+    const kept = [];
+    let hidden = 0;
+    const overlaps = (r, q, pad) => r.left < q.right + pad && r.right > q.left - pad && r.top < q.bottom + pad && r.bottom > q.top - pad;
+    for (const x of items) {
+      const r = x.t.getBoundingClientRect();
+      if (!r.width) continue;
+      if (kept.some((q) => overlaps(r, q, 2)) || shapes.some((sh) => sh.g !== x.g && sh.r && sh.r.width && overlaps(r, sh.r, -1))) {
+        x.t.classList.add("node-label-hidden");
+        hidden++;
+      } else kept.push(r);
+    }
+    const note = this._q(noteSel);
+    if (note)
+      note.textContent = hidden
+        ? `${hidden} name${hidden === 1 ? "" : "s"} hidden where they'd overlap: zoom in, or point at a device, to see ${hidden === 1 ? "it" : "them"}.`
+        : "";
+  }
+
+  _scheduleDeclutter(which) {
+    this._declutterQueued = this._declutterQueued || {};
+    if (this._declutterQueued[which]) return;
+    this._declutterQueued[which] = true;
+    const run = () => {
+      this._declutterQueued[which] = false;
+      if (which === "graph") this._declutterNodeLabels("#graph-svg", "#graph-hidden-note");
+      else this._declutterNodeLabels("#fp-svg", "#fp-hidden-note");
+    };
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(run);
+    else run();
   }
 
   /** Scale for devices and labels at the current zoom (1 when the whole plan shows). */
@@ -11092,6 +11152,7 @@ export class ZhaBindingMapCard extends HTMLElement {
       .map((ieee) => this._devices.find((d) => d.ieee === ieee))
       .filter(Boolean);
     this._toggleRoleLegend("#fp-role-legend", placedDevices);
+    this._scheduleDeclutter("fp");
   }
 
   /** Base radius auto-derived from the image's raw pixel width, times the
@@ -11124,6 +11185,9 @@ export class ZhaBindingMapCard extends HTMLElement {
     g.appendChild(label);
     if (this._isMultiRoleDevice(d)) g.appendChild(this._roleBadgeEl(r));
     g.addEventListener("pointerdown", (e) => this._onFpNodePointerDown(e, ieee));
+    g.addEventListener("pointerenter", () => {
+      if (!this._fpDragCtx && g.parentNode && g.parentNode.lastChild !== g) g.parentNode.appendChild(g);
+    });
     this._fpNodesLayer.appendChild(g);
     this._fpNodeEls.set(ieee, g);
   }
@@ -11345,6 +11409,7 @@ export class ZhaBindingMapCard extends HTMLElement {
     this._updateFpEdgePositions();
   }
   _onFpNodeDragEnd() {
+    this._scheduleDeclutter("fp");
     const ctx = this._fpDragCtx;
     this._fpDragCtx = null;
     if (!ctx) return;
@@ -11389,6 +11454,7 @@ export class ZhaBindingMapCard extends HTMLElement {
       "viewBox",
       `${this._fpViewbox.x} ${this._fpViewbox.y} ${this._fpViewbox.w} ${this._fpViewbox.h}`
     );
+    this._scheduleDeclutter("fp");
   }
   _fpZoomFit() {
     if (!this._fpImageSize) return;
@@ -11397,6 +11463,7 @@ export class ZhaBindingMapCard extends HTMLElement {
       "viewBox",
       `${this._fpViewbox.x} ${this._fpViewbox.y} ${this._fpViewbox.w} ${this._fpViewbox.h}`
     );
+    this._scheduleDeclutter("fp");
   }
   _onFpWheel(e) {
     e.preventDefault();

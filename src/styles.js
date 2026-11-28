@@ -117,6 +117,8 @@ a.btn { display:inline-block; text-decoration:none; }
 .node-role-badge-bg { fill: var(--card-background-color, #fff); stroke: #8e24aa; stroke-width: 1.5; }
 .node-role-badge-icon { pointer-events:none; }
 .node-label { font-size: 11px; text-anchor: middle; fill: var(--primary-text-color); pointer-events:none; }
+.node-label.node-label-hidden { opacity: 0; }
+.node:hover .node-label.node-label-hidden { opacity: 1; paint-order: stroke; stroke: var(--card-background-color, #fff); stroke-width: 3px; }
 /* Floor Plan labels sit on an arbitrary uploaded image, not the card's own
    background, so trusting the theme's text color (as the Map view safely
    does) can go invisible — e.g. dark theme = light text, sitting on a white

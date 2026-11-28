@@ -3,6 +3,15 @@
 All notable changes to ZHA Bindings Manager are documented here.
 
 
+## [1.13.2]
+
+### Fixed
+
+- **Names no longer print on top of each other on the Map and the Floor Plan.** As on the Network tab since 1.12.0, a
+  name that would overlap another name, or run under another device, is hidden. The coordinator and groups keep theirs
+  first, then the devices with the most bindings. Point at a device to see its name (it also comes to the front), or
+  zoom in: names come back as they get room. A line under the picture says how many are hidden.
+
 ## [1.13.1]
 
 ### Fixed

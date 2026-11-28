@@ -21,7 +21,7 @@
  * zha_toolkit MUST be installed (via HACS) and working for bind/unbind/scan
  * to function. See README.md for details.
  *
- * Version: 1.13.0
+ * Version: 1.13.1
  */
 (() => {
   // src/capexplorer-constants.js
@@ -78,7 +78,7 @@
 
   // src/constants.js
   var ZTK_DOMAIN = "zha_toolkit";
-  var CARD_VERSION = "1.13.0";
+  var CARD_VERSION = "1.13.1";
   var CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
   var DEFAULT_BINDABLE_OUT_CLUSTERS = [5, 6, 8, 258, 768];
   var MEMBERSHIP_EDGE_COLOR = "#8e24aa";
@@ -2894,13 +2894,17 @@
   function quirkText(d) {
     if (!d || d.quirk_applied == null) return { text: "\u2014", title: "" };
     if (!d.quirk_applied) return { text: "None", title: "No quirk: ZHA uses the device as it describes itself." };
-    const full = d.quirk_class || "";
-    if (/CustomDeviceV2$/.test(full) || d.quirk_id) {
-      const id = d.quirk_id || "";
-      return { text: id ? `v2: ${id.split(".").pop()}` : "v2", title: id || full };
+    const full = String(d.quirk_class || d.quirk_id || "");
+    if (!full) return { text: "Applied", title: "" };
+    const colon = full.indexOf(":");
+    if (colon > 0) {
+      const mod = full.slice(0, colon).split(".").pop();
+      const rest = full.slice(colon + 1).trim();
+      if (rest.startsWith("(")) return { text: `${mod} (v2)`, title: full };
+      return { text: rest || mod, title: full };
     }
-    const short = full.split(".").pop() || "Applied";
-    return { text: short, title: full };
+    if (/CustomDeviceV2$/.test(full)) return { text: d.quirk_id ? `${String(d.quirk_id).split(".").pop()} (v2)` : "v2", title: d.quirk_id || full };
+    return { text: full.split(".").pop(), title: full };
   }
   function lastSeenMs(value) {
     if (value == null || value === "") return null;

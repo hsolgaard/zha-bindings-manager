@@ -132,17 +132,24 @@ export function roleText(deviceType) {
   return deviceType || "—";
 }
 
-/** The quirk as a short name, and the full name for the tooltip. */
+/** The quirk as a short name, and the full name for the tooltip.
+ *  ZHA reports quirk_class as "module:ClassName" for a classic quirk (for
+ *  example "twobtnremote:IkeaRodretRemote2BtnNew") and "module:(Maker / Model)"
+ *  for a quirks v2 one (for example "zbm5:(SONOFF / ZBM5-3C-80/86)"). */
 export function quirkText(d) {
   if (!d || d.quirk_applied == null) return { text: "—", title: "" };
   if (!d.quirk_applied) return { text: "None", title: "No quirk: ZHA uses the device as it describes itself." };
-  const full = d.quirk_class || "";
-  if (/CustomDeviceV2$/.test(full) || d.quirk_id) {
-    const id = d.quirk_id || "";
-    return { text: id ? `v2: ${id.split(".").pop()}` : "v2", title: id || full };
+  const full = String(d.quirk_class || d.quirk_id || "");
+  if (!full) return { text: "Applied", title: "" };
+  const colon = full.indexOf(":");
+  if (colon > 0) {
+    const mod = full.slice(0, colon).split(".").pop();
+    const rest = full.slice(colon + 1).trim();
+    if (rest.startsWith("(")) return { text: `${mod} (v2)`, title: full };
+    return { text: rest || mod, title: full };
   }
-  const short = full.split(".").pop() || "Applied";
-  return { text: short, title: full };
+  if (/CustomDeviceV2$/.test(full)) return { text: d.quirk_id ? `${String(d.quirk_id).split(".").pop()} (v2)` : "v2", title: d.quirk_id || full };
+  return { text: full.split(".").pop(), title: full };
 }
 
 /** ZHA's last_seen: an ISO string, or seconds since 1970. */

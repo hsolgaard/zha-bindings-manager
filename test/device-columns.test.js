@@ -70,7 +70,11 @@ describe("Devices tab columns", () => {
     expect(roleText("EndDevice")).toBe("End device");
     expect(quirkText({ quirk_applied: false }).text).toBe("None");
     expect(quirkText({ quirk_applied: true, quirk_class: "zhaquirks.sonoff.zbm5.ZBM5Switch" })).toEqual({ text: "ZBM5Switch", title: "zhaquirks.sonoff.zbm5.ZBM5Switch" });
-    expect(quirkText({ quirk_applied: true, quirk_class: "zigpy.quirks.v2.CustomDeviceV2", quirk_id: "sonoff.zbminir2" }).text).toBe("v2: zbminir2");
+    expect(quirkText({ quirk_applied: true, quirk_class: "zigpy.quirks.v2.CustomDeviceV2", quirk_id: "sonoff.zbminir2" }).text).toBe("zbminir2 (v2)");
+    // How ZHA really reports them (Hans's network, 1.13.0)
+    expect(quirkText({ quirk_applied: true, quirk_class: "zbm5:(SONOFF / ZBM5-1C-80/86)" }).text).toBe("zbm5 (v2)");
+    expect(quirkText({ quirk_applied: true, quirk_class: "twobtnremote:IkeaRodretRemote2BtnNew" }).text).toBe("IkeaRodretRemote2BtnNew");
+    expect(quirkText({ quirk_applied: true, quirk_class: "rs_r03azg:(Repenic Ltd. / RS-R03AZG)" }).text).toBe("rs_r03azg (v2)");
     expect(quirkText({}).text).toBe("—");
     expect(lastSeenMs("2026-11-28T10:00:00Z")).toBe(Date.parse("2026-11-28T10:00:00Z"));
     expect(lastSeenMs(1700000000)).toBe(1700000000000);

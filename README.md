@@ -130,6 +130,14 @@ Supported-command discovery is a separate, on-demand live-device scan. It is int
 - Place devices over your own floor-plan image.
 - Give each floor its own plan when your house has more than one level (uses Home Assistant's floors; see [Floors](#floors)).
 
+### See every device at a glance
+
+The **Devices** tab lists every ZHA device with its type, model, area, power, bindings, last scan and firmware update
+server. **Columns…** adds more (floor, role, firmware, quirk, LQI, RSSI, last seen, availability, a battery device's
+parent router, lost bindings, IEEE and network address and more) and puts them in your order; Name always comes first.
+Most come from ZHA's own device list, so showing them costs nothing on the network. The choice is remembered (in Home
+Assistant with the integration's shared storage).
+
 ### Diagnose bindings
 
 - Search and sort every discovered binding in a flat table.
@@ -236,7 +244,7 @@ good is it at what you use it for?") and a tip.
   pre-filled GitHub issue that you review and submit. They're kept per firmware and per use, and free text is
   reviewed before it's shown.
 - What others answered for your model and firmware is shown in the same place, and on the
-  [website](https://hsolgaard.github.io/zigbee-capabilities/).
+  [website](https://zigbee.solgaard.uk/).
 - For a model that isn't in the database yet, share its capability scan alongside your answers.
 
 ### Inspect devices endpoint by endpoint
@@ -272,7 +280,7 @@ The **Zigbee Capability Explorer** view answers what a device can actually do, u
 - A **Good for** row on each device card turns confirmed evidence into short use-case tags — *Switch things on/off*, *Detect motion / occupancy*, *Act as a remote / controller* — so you don't need to know what a cluster or command is to answer "would this device do what I want." The evidence bar is the same model on any firmware in the dataset, not necessarily your device's exact firmware version; a tag backed only by evidence from a different firmware is marked with a small caveat rather than presented as fully verified for your unit. The same tags appear in the standalone site's search results, for deciding whether to buy a device you don't own yet.
 - **Find a device** (formerly "Search database") answers "which device should I buy or use for X?" first, and still gives experts full precision when they need it. A dozen Quick Search chips — grouped under Lighting, Sensors and Networking — cover the most common questions (on/off control, dimming, scene control, color control, motion/occupancy sensing, temperature/humidity/energy monitoring, security/contact sensing, group control, OTA support) without requiring any Zigbee vocabulary. The exact manufacturer/model/cluster/command/attribute/firmware dropdowns are unchanged and still available, collapsed by default behind an "Advanced filters" disclosure. Results are device cards — the same Community confidence panel, Good for tags, and "View capabilities" disclosure used in Explore my devices — grouped and ranked by community confidence, then recency, then firmware coverage, then name, rather than one row per firmware record. A search with no matches explains that a gap isn't proof a device lacks a capability, with a direct link to contribute a scan.
 - Each matched device and search result opens with a plain-English **device overview**: what the device can be commanded to do, what it senses or reports, and whether it can directly control another Zigbee device over a bind without Home Assistant in the loop. A device that can be commanded but has no declared way to control another device gets an explicit "Cannot ... directly" statement rather than silence. Each capability group also carries an **Input**, **Output** or **Both** badge, with a legend above the list. Output means the device declares that capability itself. That is accurate for the large majority of devices, but it is a declaration and has not been independently tested.
-- Device cards show a product photo (the same **Show device photo** setting as the Endpoints and clusters view), links to the device's Blakadder and manufacturer pages where they are known, and a **View on website** link to the full record on the public [zigbee-capabilities](https://hsolgaard.github.io/zigbee-capabilities/) site.
+- Device cards show a product photo (the same **Show device photo** setting as the Endpoints and clusters view), links to the device's Blakadder and manufacturer pages where they are known, and a **View on website** link to the full record on the public [zigbee-capabilities](https://zigbee.solgaard.uk/) site.
 - Devices that report a raw Tuya manufacturer code such as `_TZ3000_46t1rvdu` are grouped and filterable as **Generic Tuya**. The raw string is still shown alongside the label.
 - **Compare firmware** shows exactly what changed between two firmware versions of the same model, command by command.
 - If the community has confirmed a newer firmware than the one your device reports, this is flagged directly against your device — the card only ever states what has been *observed*, never what a manufacturer calls "latest."

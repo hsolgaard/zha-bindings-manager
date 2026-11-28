@@ -21,7 +21,7 @@
  * zha_toolkit MUST be installed (via HACS) and working for bind/unbind/scan
  * to function. See README.md for details.
  *
- * Version: 1.12.0
+ * Version: 1.13.0
  */
 (() => {
   // src/capexplorer-constants.js
@@ -78,7 +78,7 @@
 
   // src/constants.js
   var ZTK_DOMAIN = "zha_toolkit";
-  var CARD_VERSION = "1.12.0";
+  var CARD_VERSION = "1.13.0";
   var CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
   var DEFAULT_BINDABLE_OUT_CLUSTERS = [5, 6, 8, 258, 768];
   var MEMBERSHIP_EDGE_COLOR = "#8e24aa";
@@ -2804,6 +2804,115 @@
     return Object.values(results || {}).filter((r) => r && r.status === "ok" && !r.is_coordinator && !r.not_set).length;
   }
 
+  // src/device-columns.js
+  var DEVICE_COLUMNS = [
+    { id: "name", label: "Name", fixed: true, show: true, needs: null, title: "Always shown first." },
+    { id: "type", label: "Type", show: true, needs: null, title: "What it is in Home Assistant: light, switch, sensor\u2026" },
+    { id: "manufacturer", label: "Manufacturer", show: true, needs: null, title: "" },
+    { id: "model", label: "Model", show: true, needs: null, title: "" },
+    { id: "area", label: "Area", show: true, needs: null, title: "" },
+    { id: "floor", label: "Floor", show: false, needs: null, title: "From the area's floor in Home Assistant." },
+    { id: "power", label: "Power", show: true, needs: null, title: "" },
+    { id: "role", label: "Role", show: false, needs: null, title: "Coordinator, router (passes messages on) or end device (talks through a parent router)." },
+    { id: "bindings", label: "Bindings", show: true, needs: null, title: "How many bindings it has, from the last scan." },
+    { id: "lost", label: "Lost", show: false, needs: "watch", title: "Bindings it had before and doesn't any more." },
+    { id: "watch", label: "If it loses one", show: false, needs: "watch", title: "What happens when it loses a binding: Off, Tell me or Put back automatically." },
+    { id: "lastScan", label: "Last scan", show: true, needs: null, title: "When its bindings were last read, and how it answered." },
+    { id: "ota", label: "OTA server", show: true, needs: "ota", title: "The device it asks for firmware updates. It should be the coordinator. Click a cell to check it." },
+    { id: "firmware", label: "Firmware", show: false, needs: null, title: "Firmware version, from Home Assistant's device registry." },
+    { id: "quirk", label: "Quirk", show: false, needs: null, title: "The ZHA quirk that adapts the device, if any. Point at it for the full name." },
+    { id: "lqi", label: "LQI", show: false, needs: null, title: "Link quality of the last message ZHA received from it (0\u2013255, higher is better)." },
+    { id: "rssi", label: "RSSI", show: false, needs: null, title: "Signal strength of the last message ZHA received from it, in dBm (closer to 0 is better)." },
+    { id: "lastSeen", label: "Last seen", show: false, needs: null, title: "When ZHA last heard from it." },
+    { id: "available", label: "Available", show: false, needs: null, title: "Whether ZHA currently considers it available." },
+    { id: "parent", label: "Parent", show: false, needs: "mesh", title: "For a battery device: the router it talks through, from the last network scan." },
+    { id: "community", label: "Community database", show: false, needs: null, title: "Whether its model is in the community capabilities database." },
+    { id: "ieee", label: "IEEE", show: false, needs: null, title: "Its permanent hardware address." },
+    { id: "nwk", label: "Network address", show: false, needs: null, title: "Its short network address, which can change." },
+    { id: "manufacturerCode", label: "Manufacturer code", show: false, needs: null, title: "The Zigbee manufacturer code it reports." }
+  ];
+  var BY_ID = new Map(DEVICE_COLUMNS.map((c) => [c.id, c]));
+  function defaultColumns() {
+    return { order: DEVICE_COLUMNS.map((c) => c.id), hidden: DEVICE_COLUMNS.filter((c) => !c.show).map((c) => c.id) };
+  }
+  function normaliseColumns(saved) {
+    const def = defaultColumns();
+    if (!saved || typeof saved !== "object" || !Array.isArray(saved.order)) return def;
+    const order = [];
+    for (const id of saved.order) if (typeof id === "string" && BY_ID.has(id) && !order.includes(id)) order.push(id);
+    const savedHidden = new Set((Array.isArray(saved.hidden) ? saved.hidden : []).filter((id) => BY_ID.has(id)));
+    DEVICE_COLUMNS.forEach((c, i) => {
+      if (order.includes(c.id)) return;
+      let at = 0;
+      for (let j = i - 1; j >= 0; j--) {
+        const k = order.indexOf(DEVICE_COLUMNS[j].id);
+        if (k >= 0) {
+          at = k + 1;
+          break;
+        }
+      }
+      order.splice(at, 0, c.id);
+      if (!c.show) savedHidden.add(c.id);
+    });
+    const rest = order.filter((id) => id !== "name");
+    savedHidden.delete("name");
+    return { order: ["name", ...rest], hidden: [...savedHidden].filter((id) => id !== "name") };
+  }
+  function availableColumns(layout, have = {}) {
+    return normaliseColumns(layout).order.map((id) => BY_ID.get(id)).filter((c) => !c.needs || have[c.needs]);
+  }
+  function visibleColumns(layout, have = {}) {
+    const l = normaliseColumns(layout);
+    const hidden = new Set(l.hidden);
+    return availableColumns(l, have).filter((c) => !hidden.has(c.id));
+  }
+  function setColumnShown(layout, id, shown) {
+    const l = normaliseColumns(layout);
+    if (id === "name" || !BY_ID.has(id)) return l;
+    const hidden = new Set(l.hidden);
+    if (shown) hidden.delete(id);
+    else hidden.add(id);
+    return { order: l.order, hidden: [...hidden] };
+  }
+  function moveColumnBefore(layout, id, beforeId) {
+    const l = normaliseColumns(layout);
+    if (id === "name" || id === beforeId || !BY_ID.has(id)) return l;
+    const rest = l.order.filter((x) => x !== "name" && x !== id);
+    const at = beforeId == null ? rest.length : rest.indexOf(beforeId);
+    rest.splice(at < 0 ? rest.length : at, 0, id);
+    return { order: ["name", ...rest], hidden: l.hidden };
+  }
+  function isDefaultColumns(layout) {
+    const a = normaliseColumns(layout);
+    const d = defaultColumns();
+    return a.order.join() === d.order.join() && [...a.hidden].sort().join() === [...d.hidden].sort().join();
+  }
+  function roleText(deviceType) {
+    if (deviceType === "EndDevice") return "End device";
+    return deviceType || "\u2014";
+  }
+  function quirkText(d) {
+    if (!d || d.quirk_applied == null) return { text: "\u2014", title: "" };
+    if (!d.quirk_applied) return { text: "None", title: "No quirk: ZHA uses the device as it describes itself." };
+    const full = d.quirk_class || "";
+    if (/CustomDeviceV2$/.test(full) || d.quirk_id) {
+      const id = d.quirk_id || "";
+      return { text: id ? `v2: ${id.split(".").pop()}` : "v2", title: id || full };
+    }
+    const short = full.split(".").pop() || "Applied";
+    return { text: short, title: full };
+  }
+  function lastSeenMs(value) {
+    if (value == null || value === "") return null;
+    if (typeof value === "number") return value > 1e12 ? value : value * 1e3;
+    const t = Date.parse(value);
+    return Number.isNaN(t) ? null : t;
+  }
+  function hex42(n) {
+    if (typeof n !== "number" || !Number.isFinite(n)) return n == null ? "\u2014" : String(n);
+    return `0x${n.toString(16).padStart(4, "0")}`;
+  }
+
   // src/template.js
   var SHELL_HTML = `
 <div class="card">
@@ -2952,19 +3061,14 @@
   <div id="view-groups" class="view"></div>
   <div id="view-devices" class="view">
     <div id="ota-banner" class="stale-banner ota-banner" style="display:none"></div>
+    <div class="devices-toolbar">
+      <span class="muted" id="devices-count"></span>
+      <span class="spacer"></span>
+      <button class="btn btn-small" id="btn-device-columns" title="Choose which columns to show, and their order">Columns\u2026</button>
+    </div>
     <div class="table-scroll">
-    <table class="bindings-table">
-      <thead><tr>
-        <th data-sort="name">Name</th>
-        <th data-sort="type">Type</th>
-        <th data-sort="manufacturer">Manufacturer</th>
-        <th data-sort="model">Model</th>
-        <th data-sort="area">Area</th>
-        <th data-sort="power">Power</th>
-        <th data-sort="count">Bindings</th>
-        <th data-sort="scanRank">Last scan</th>
-        <th data-sort="otaRank" id="th-ota" style="display:none" title="The device each device asks for firmware updates (its OTA upgrade server). It should be the coordinator. Click a cell to check it.">OTA server</th>
-      </tr></thead>
+    <table class="bindings-table devices-table">
+      <thead><tr id="devices-thead-row"></tr></thead>
       <tbody id="devices-table-body"></tbody>
     </table>
     </div>
@@ -4048,6 +4152,24 @@ a.btn { display:inline-block; text-decoration:none; }
 /* 1.12.0: re-paired devices, lost rows, configuration backups, update servers */
 .repaired-row { border-bottom: 1px solid var(--divider-color, #e0e0e0); padding-bottom: 6px; margin-bottom: 6px; }
 .ota-banner { background: rgba(255,152,0,0.14); }
+.devices-toolbar { display:flex; align-items:center; gap:8px; margin: 4px 0 8px; }
+.devices-toolbar .spacer { flex:1; }
+.devices-table td code { font-size: 0.85em; }
+.col-picker { list-style:none; margin: 8px 0; padding:0; max-height: 60vh; overflow:auto; border:1px solid var(--divider-color, #e0e0e0); border-radius:6px; }
+.col-pick { display:grid; grid-template-columns: 18px minmax(140px, 200px) 1fr auto; align-items:center; gap:8px; padding:6px 10px; border-bottom:1px solid var(--divider-color, #eee); background: var(--card-background-color, #fff); }
+.col-pick:last-child { border-bottom:none; }
+.col-pick[draggable="true"] { cursor: grab; }
+.col-pick.dragging { opacity:0.5; }
+.col-pick.drop-target { box-shadow: inset 0 2px 0 var(--primary-color, #03a9f4); }
+.col-pick.fixed { opacity:0.75; }
+.col-grip { color: var(--secondary-text-color, #888); user-select:none; }
+.col-pick label { display:flex; align-items:center; gap:6px; font-weight:500; }
+.col-desc { font-size:0.85em; }
+.col-moves { display:flex; gap:4px; }
+@media (max-width: 600px) {
+  .col-pick { grid-template-columns: 18px 1fr auto; }
+  .col-desc { display:none; }
+}
 tr.lost-row td { background: rgba(219,68,55,0.05); }
 tr.lost-row s { color: var(--error-color, #db4437); }
 .lost-since { font-size: 0.8em; margin-top: 2px; }
@@ -5605,6 +5727,7 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
       await this._loadFilters();
       await this._loadPositions();
       await this._loadRetryCount();
+      await this._loadDeviceColumns();
       await this._loadScanBatchSize();
       await this._loadFpMarkerScale();
       await this._loadFloorplan();
@@ -8543,17 +8666,7 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
           this._renderTable();
         });
       });
-      this._qa("#view-devices thead th[data-sort]").forEach((th) => {
-        th.addEventListener("click", () => {
-          const key = th.dataset.sort;
-          if (this._devicesSort.key === key) this._devicesSort.dir *= -1;
-          else {
-            this._devicesSort.key = key;
-            this._devicesSort.dir = 1;
-          }
-          this._renderDevicesTab();
-        });
-      });
+      this._q("#btn-device-columns").addEventListener("click", () => this._openDeviceColumns());
       this._q("#btn-export-csv").addEventListener("click", () => {
         downloadFile(`zha-bindings-${Date.now()}.csv`, toCsv(this._exportRowsData()), "text/csv");
       });
@@ -13815,58 +13928,171 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
         this._renderGroupsTab();
       }
     }
+    // --- Devices tab (1.13.0: columns you choose and order) -----------------
+    async _loadDeviceColumns() {
+      try {
+        this._deviceColumns = normaliseColumns(await this._storage.getItem(this._config.id, "device-columns"));
+      } catch (e) {
+        this._deviceColumns = defaultColumns();
+      }
+    }
+    _saveDeviceColumns() {
+      this._storage.setItem(this._config.id, "device-columns", this._deviceColumns).catch(() => {
+      });
+    }
+    /** What the optional columns need, and whether it's there. */
+    _deviceColumnsHave() {
+      return { ota: !!this._otaEnabled, watch: !!this._watchEnabled, mesh: !!this._experimental };
+    }
+    /** One cell: { html, sort, title, cls }. html is already escaped. */
+    _deviceCell(id, d, ctx) {
+      const plain = (v, sort = v, title = "") => ({ html: escapeHtml(v == null || v === "" ? "\u2014" : String(v)), sort: v == null || v === "\u2014" ? null : sort, title });
+      const ieeeN = normIeee(d.ieee);
+      switch (id) {
+        case "name":
+          return { html: `<a href="#" class="src-link" data-ieee="${escapeHtml(d.ieee)}">${escapeHtml(ctx.name)}</a>`, sort: ctx.name };
+        case "type":
+          return plain(this._devicePrimaryType(d), this._devicePrimaryType(d), this._deviceTypeTags(d).join(", "));
+        case "manufacturer":
+          return plain(d.manufacturer);
+        case "model":
+          return plain(d.model);
+        case "area":
+          return plain(this._areaName(d.area_id));
+        case "floor": {
+          const fid = this._deviceFloor(d.ieee);
+          return plain(fid ? this._floorName(fid) : null);
+        }
+        case "power":
+          return plain(d.power_source);
+        case "role":
+          return plain(roleText(d.device_type));
+        case "bindings": {
+          const n = this._deviceBindingCount(d.ieee);
+          return { html: String(n), sort: n };
+        }
+        case "lost": {
+          const w = this._lost && this._lost.devices && this._lost.devices[ieeeN];
+          const n = w && Array.isArray(w.lost) ? w.lost.length : 0;
+          return { html: n ? `<span class="health-error">${n}</span>` : `<span class="muted">0</span>`, sort: n };
+        }
+        case "watch": {
+          const w = this._lost && this._lost.devices && this._lost.devices[ieeeN];
+          const policy = w ? w.policy : null;
+          return plain(policy ? POLICY_LABELS[policy] || policy : null);
+        }
+        case "lastScan": {
+          const c = this._lastScanCellInfo(d);
+          return { html: c.html, sort: c.scanRank };
+        }
+        case "ota": {
+          const r = updateServerCell(this._otaServers && this._otaServers.get(ieeeN), (i) => this._nameIfKnown(i), {
+            battery: this._isBatteryDevice(d),
+            hasOta: ieeeN !== normIeee(this._coordinatorIeee() || "") && this._hasOta(d.ieee)
+          });
+          const inner = this._otaBusy === ieeeN ? `<span class="muted">Checking\u2026</span>` : r.check ? `<a href="#" class="ota-cell-link" data-ota-ieee="${escapeHtml(d.ieee)}">${escapeHtml(r.text)}</a>` : escapeHtml(r.text);
+          return { html: inner, sort: r.rank, title: r.title, cls: `ota-cell ota-${r.level}` };
+        }
+        case "firmware": {
+          const reg = this._haDeviceRegistryEntry(d.ieee);
+          return plain(reg && reg.sw_version);
+        }
+        case "quirk": {
+          const q = quirkText(d);
+          return plain(q.text === "\u2014" ? null : q.text, q.text, q.title);
+        }
+        case "lqi":
+          return typeof d.lqi === "number" ? { html: String(d.lqi), sort: d.lqi } : plain(null);
+        case "rssi":
+          return typeof d.rssi === "number" ? { html: String(d.rssi), sort: d.rssi } : plain(null);
+        case "lastSeen": {
+          const ms = lastSeenMs(d.last_seen);
+          return ms == null ? plain(null) : { html: escapeHtml(relTime(new Date(ms).toISOString())), sort: -ms, title: new Date(ms).toLocaleString() };
+        }
+        case "available":
+          return d.available == null ? plain(null) : { html: d.available ? "Yes" : `<span class="health-error">No</span>`, sort: d.available ? 1 : 0 };
+        case "parent": {
+          if (!this._isBatteryDevice(d) && d.device_type !== "EndDevice") return plain(null);
+          const mesh = ctx.mesh;
+          const p = mesh && mesh.parentOf && mesh.parentOf.get(ieeeN);
+          if (!p) return { html: `<span class="muted">${mesh ? "Not heard" : "\u2014"}</span>`, sort: null };
+          const name = this._nameIfKnown(p.parent) || p.parent;
+          return { html: `${escapeHtml(name)}${typeof p.lqi === "number" ? ` <span class="muted">(LQI ${p.lqi})</span>` : ""}`, sort: name };
+        }
+        case "community": {
+          if (!d.manufacturer && !d.model) return plain(null);
+          if (!this._capExpIndex) return { html: `<span class="muted">${this._capExpError ? "Couldn't load" : "Checking\u2026"}</span>`, sort: null };
+          const m = matchLocalDevices([d], this._capExpIndex)[0];
+          return m ? { html: "In it", sort: 1, title: `${m.entries.length} firmware observation${m.entries.length === 1 ? "" : "s"}` } : { html: `<span class="muted">Not yet</span>`, sort: 0 };
+        }
+        case "ieee":
+          return { html: `<code>${escapeHtml(d.ieee)}</code>`, sort: d.ieee };
+        case "nwk":
+          return plain(d.nwk == null ? null : typeof d.nwk === "number" ? hex42(d.nwk) : d.nwk);
+        case "manufacturerCode":
+          return plain(typeof d.manufacturer_code === "number" ? hex42(d.manufacturer_code) : d.manufacturer_code);
+        default:
+          return plain(null);
+      }
+    }
     _renderDevicesTab() {
       const wrap = this._q("#devices-table-body");
-      if (!wrap) return;
+      const head = this._q("#devices-thead-row");
+      if (!wrap || !head) return;
       this._renderOtaBanner();
+      if (!this._deviceColumns) this._deviceColumns = defaultColumns();
+      const cols = visibleColumns(this._deviceColumns, this._deviceColumnsHave());
+      const ids2 = cols.map((c) => c.id);
+      if (ids2.includes("parent")) this._meshEnsureLoaded();
+      if (ids2.includes("community") && !this._capExpIndex && !this._capExpLoading && !this._capExpError) this._capExpLoadIndex();
+      if (this._devicesSort.key && !ids2.includes(this._devicesSort.key)) this._devicesSort = { key: null, dir: 1 };
+      head.innerHTML = cols.map((c) => `<th data-sort="${c.id}"${c.title ? ` title="${escapeHtml(c.title)}"` : ""}>${escapeHtml(c.label)}</th>`).join("");
+      this._qa("#devices-thead-row th[data-sort]").forEach((th) => {
+        th.addEventListener("click", () => {
+          const key2 = th.dataset.sort;
+          if (this._devicesSort.key === key2) this._devicesSort.dir *= -1;
+          else this._devicesSort = { key: key2, dir: 1 };
+          this._renderDevicesTab();
+        });
+      });
       this._updateSortIndicators("#view-devices", this._devicesSort);
+      const count = this._q("#devices-count");
       if (!this._loaded) {
-        wrap.innerHTML = `<tr><td colspan="8" class="muted">Loading devices\u2026</td></tr>`;
+        wrap.innerHTML = `<tr><td colspan="${cols.length}" class="muted">Loading devices\u2026</td></tr>`;
+        if (count) count.textContent = "";
         return;
       }
       const search = (this._filters.search || "").trim();
+      const mesh = ids2.includes("parent") && this._meshSnapshot ? this._meshModel() : null;
       let rows = this._devices.filter((d) => this._deviceMatchesSearch(d, search)).map((d) => {
-        const scanCell = this._lastScanCellInfo(d);
-        return {
-          device: d,
-          name: this._deviceLabel(d),
-          type: this._devicePrimaryType(d),
-          typeFull: this._deviceTypeTags(d).join(", "),
-          manufacturer: d.manufacturer || "\u2014",
-          model: d.model || "\u2014",
-          area: this._areaName(d.area_id),
-          power: d.power_source || "\u2014",
-          count: this._deviceBindingCount(d.ieee),
-          scanRank: scanCell.scanRank,
-          scanHtml: scanCell.html,
-          ota: this._otaEnabled ? updateServerCell(this._otaServers && this._otaServers.get(normIeee(d.ieee)), (i) => this._nameIfKnown(i), {
-            battery: this._isBatteryDevice(d),
-            hasOta: normIeee(d.ieee) !== normIeee(this._coordinatorIeee() || "") && this._hasOta(d.ieee)
-          }) : null
-        };
+        const ctx = { name: this._deviceLabel(d), mesh };
+        const cells = {};
+        for (const id of ids2) cells[id] = this._deviceCell(id, d, ctx);
+        return { device: d, name: ctx.name, cells };
       });
-      rows.forEach((r) => r.otaRank = r.ota ? r.ota.rank : 9);
-      const thOta = this._q("#th-ota");
-      if (thOta) thOta.style.display = this._otaEnabled ? "" : "none";
-      const cols = this._otaEnabled ? 9 : 8;
-      rows = this._devicesSort.key ? this._sortRows(rows, this._devicesSort) : rows.sort((a, b) => a.name.localeCompare(b.name));
+      const key = this._devicesSort.key;
+      if (key) {
+        const dir = this._devicesSort.dir;
+        rows.sort((a, b) => {
+          const x = a.cells[key] ? a.cells[key].sort : null;
+          const y = b.cells[key] ? b.cells[key].sort : null;
+          if (x == null && y == null) return a.name.localeCompare(b.name);
+          if (x == null) return 1;
+          if (y == null) return -1;
+          const c = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), void 0, { numeric: true });
+          return c * dir || a.name.localeCompare(b.name);
+        });
+      } else rows.sort((a, b) => a.name.localeCompare(b.name));
+      if (count) count.textContent = `${rows.length} device${rows.length === 1 ? "" : "s"}${search ? ` matching \u201C${search}\u201D` : ""}`;
       if (!rows.length) {
-        wrap.innerHTML = search ? `<tr><td colspan="${cols}" class="muted">No devices match \u201C${escapeHtml(search)}\u201D. Clear the search box to see all ${this._devices.length} devices.</td></tr>` : `<tr><td colspan="${cols}" class="muted">No devices found.</td></tr>`;
+        wrap.innerHTML = search ? `<tr><td colspan="${cols.length}" class="muted">No devices match \u201C${escapeHtml(search)}\u201D. Clear the search box to see all ${this._devices.length} devices.</td></tr>` : `<tr><td colspan="${cols.length}" class="muted">No devices found.</td></tr>`;
         return;
       }
       wrap.innerHTML = rows.map(
-        (r) => `
-        <tr>
-          <td><a href="#" class="src-link" data-ieee="${escapeHtml(r.device.ieee)}">${escapeHtml(r.name)}</a></td>
-          <td title="${escapeHtml(r.typeFull)}">${escapeHtml(r.type)}</td>
-          <td>${escapeHtml(r.manufacturer)}</td>
-          <td>${escapeHtml(r.model)}</td>
-          <td>${escapeHtml(r.area)}</td>
-          <td>${escapeHtml(r.power)}</td>
-          <td>${r.count}</td>
-          <td>${r.scanHtml}</td>
-          ${r.ota ? `<td class="ota-cell ota-${escapeHtml(r.ota.level)}" title="${escapeHtml(r.ota.title)}">${this._otaBusy === normIeee(r.device.ieee) ? `<span class="muted">Checking\u2026</span>` : r.ota.check ? `<a href="#" class="ota-cell-link" data-ota-ieee="${escapeHtml(r.device.ieee)}">${escapeHtml(r.ota.text)}</a>` : escapeHtml(r.ota.text)}</td>` : ""}
-        </tr>`
+        (r) => `<tr>${ids2.map((id) => {
+          const c = r.cells[id];
+          return `<td${c.cls ? ` class="${escapeHtml(c.cls)}"` : ""}${c.title ? ` title="${escapeHtml(c.title)}"` : ""}>${c.html}</td>`;
+        }).join("")}</tr>`
       ).join("");
       this._qa("#devices-table-body .src-link").forEach((el) => {
         el.addEventListener("click", (e) => {
@@ -13893,6 +14119,92 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
           });
         });
       });
+    }
+    /** Columns… : tick the columns to show, and put them in order with the
+     *  arrows or by dragging. Saved straight away, in shared storage. */
+    _openDeviceColumns() {
+      this._q("#dialog-title").textContent = "Devices tab columns";
+      const panel = this._q(".dialog-panel");
+      if (panel) panel.classList.remove("wide");
+      this._q("#dialog").classList.add("open");
+      this._renderDeviceColumnsDialog();
+    }
+    _renderDeviceColumnsDialog() {
+      const body = this._q("#dialog-body");
+      if (!body) return;
+      const have = this._deviceColumnsHave();
+      const layout = normaliseColumns(this._deviceColumns);
+      const hidden = new Set(layout.hidden);
+      const offered = availableColumns(layout, have);
+      const notOffered = DEVICE_COLUMNS.filter((c) => c.needs && !have[c.needs]);
+      const why = { ota: "needs the integration 1.12.0 or newer", watch: "needs Watch for lost bindings on", mesh: "needs Experimental features on" };
+      const movable = offered.filter((c) => !c.fixed);
+      body.innerHTML = `
+      <p class="hint">Tick the columns to show. Drag a row, or use the arrows, to change the order. Name always comes first. Your choice is saved${this._storageMode === "shared" ? " in Home Assistant, so it's the same in every browser" : " in this browser"}.</p>
+      <ul class="col-picker" id="col-picker">
+        ${offered.map((c) => {
+        const i = movable.indexOf(c);
+        return `<li class="col-pick${c.fixed ? " fixed" : ""}" data-col="${c.id}" ${c.fixed ? "" : 'draggable="true"'}>
+              <span class="col-grip" aria-hidden="true">${c.fixed ? "" : "\u22EE\u22EE"}</span>
+              <label><input type="checkbox" data-col-show="${c.id}" ${hidden.has(c.id) ? "" : "checked"} ${c.fixed ? "disabled" : ""}> ${escapeHtml(c.label)}</label>
+              <span class="col-desc muted">${escapeHtml(c.title || "")}</span>
+              <span class="col-moves">${c.fixed ? "" : `<button class="btn btn-small" data-col-move="${c.id}" data-dir="-1" title="Move up" ${i <= 0 ? "disabled" : ""}>\u2191</button><button class="btn btn-small" data-col-move="${c.id}" data-dir="1" title="Move down" ${i >= movable.length - 1 ? "disabled" : ""}>\u2193</button>`}</span>
+            </li>`;
+      }).join("")}
+      </ul>
+      ${notOffered.length ? `<p class="hint">Not available here: ${notOffered.map((c) => `${escapeHtml(c.label)} (${escapeHtml(why[c.needs] || "")})`).join(", ")}.</p>` : ""}
+      <div class="dialog-actions">
+        <button class="btn" id="col-reset" ${isDefaultColumns(layout) ? "disabled" : ""}>Reset to default</button>
+        <button class="btn btn-primary" id="col-done">Done</button>
+      </div>`;
+      const apply = (next) => {
+        this._deviceColumns = next;
+        this._saveDeviceColumns();
+        this._renderDeviceColumnsDialog();
+        if (this._view === "devices") this._renderDevicesTab();
+      };
+      body.querySelectorAll("[data-col-show]").forEach(
+        (cb) => cb.addEventListener("change", () => apply(setColumnShown(this._deviceColumns, cb.dataset.colShow, cb.checked)))
+      );
+      body.querySelectorAll("[data-col-move]").forEach(
+        (btn) => btn.addEventListener("click", () => {
+          const id = btn.dataset.colMove;
+          const dir = Number(btn.dataset.dir);
+          const list2 = movable.map((c) => c.id);
+          const j = list2.indexOf(id) + dir;
+          if (j < 0 || j >= list2.length) return;
+          const target = list2[j];
+          apply(dir < 0 ? moveColumnBefore(this._deviceColumns, id, target) : moveColumnBefore(this._deviceColumns, target, id));
+        })
+      );
+      let dragId = null;
+      body.querySelectorAll(".col-pick[draggable]").forEach((li) => {
+        li.addEventListener("dragstart", (e) => {
+          dragId = li.dataset.col;
+          li.classList.add("dragging");
+          try {
+            e.dataTransfer.setData("text/plain", dragId);
+            e.dataTransfer.effectAllowed = "move";
+          } catch (err) {
+          }
+        });
+        li.addEventListener("dragend", () => li.classList.remove("dragging"));
+        li.addEventListener("dragover", (e) => {
+          if (!dragId || dragId === li.dataset.col) return;
+          e.preventDefault();
+          li.classList.add("drop-target");
+        });
+        li.addEventListener("dragleave", () => li.classList.remove("drop-target"));
+        li.addEventListener("drop", (e) => {
+          e.preventDefault();
+          li.classList.remove("drop-target");
+          if (dragId && dragId !== li.dataset.col) apply(moveColumnBefore(this._deviceColumns, dragId, li.dataset.col));
+          dragId = null;
+        });
+      });
+      const reset = body.querySelector("#col-reset");
+      if (reset) reset.addEventListener("click", () => apply(defaultColumns()));
+      body.querySelector("#col-done").addEventListener("click", () => this._closeDialog());
     }
     // -------------------------------------------------------------------
     // Floor plan view — place devices on a house/floor image instead of the
@@ -14452,6 +14764,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
         this._capExpLoading = false;
         this._renderCapExpBody();
         if (this._drawerIeee && this._q("#drawer-body")) this._renderDrawer();
+        if (this._view === "devices") this._renderDevicesTab();
         if (this._explodedDeviceIeee && this._q("#dialog").classList.contains("open")) {
           const d = this._devices.find((x) => x.ieee === this._explodedDeviceIeee);
           if (d) this._renderExplodedView(d);

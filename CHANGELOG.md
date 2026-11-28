@@ -12,6 +12,11 @@ All notable changes to ZHA Bindings Manager are documented here.
   first, then the devices with the most bindings. Point at a device to see its name (it also comes to the front), or
   zoom in: names come back as they get room. A line under the picture says how many are hidden.
 
+### Changed
+
+- **A shorter README** that points to the new guide at https://lab.solgaard.uk/zha-bindings-manager/ for the details,
+  with screenshots from a real network.
+
 ## [1.13.1]
 
 ### Fixed

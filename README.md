@@ -40,7 +40,7 @@ A real example: an outside light kept turning on when the wrong switch was press
 With the integration, you also get:
 
 - **Lost bindings**: a nightly check for bindings that vanished, with one-click put-back. [Guide](https://lab.solgaard.uk/zha-bindings-manager/features/lost-bindings/)
-- **Settings backups**: a device's settings saved and compared, so a reset or re-pair loses nothing. [Guide](https://lab.solgaard.uk/zha-bindings-manager/features/settings-backups/)
+- **Settings backups**: a device's own settings, groups and bindings saved, so you can put them back after a reset or re-pair. Not the same as a Zigbee network backup. [Guide](https://lab.solgaard.uk/zha-bindings-manager/features/settings-backups/)
 - **Replace a device**: move a device's bindings, groups and settings to its replacement. [Guide](https://lab.solgaard.uk/zha-bindings-manager/how-to/replace-a-device/)
 - **Firmware update servers**: spot a device that captures other devices' firmware update requests. [Guide](https://lab.solgaard.uk/zha-bindings-manager/features/ota-servers/)
 - **Bindings on each device's page**, **which remote switched a light** in the logbook, and a **Network tab** (beta) with link quality and routes. [All features](https://lab.solgaard.uk/zha-bindings-manager/features/)
@@ -62,7 +62,10 @@ Both run exactly the same card, built from this repository, with the same versio
 | Install | HACS → Frontend. No restart. | HACS → Integrations, restart, then **Add integration** |
 | Where your data is saved | Only in the browser you're using | In Home Assistant, the same everywhere (can be switched off) |
 | Sidebar page | Set up yourself | Added automatically, admins only |
-| Lost bindings, settings backups, device-page bindings | No | Yes |
+| Lost bindings and automatic put-back | No | Yes |
+| Device configuration backups and restore | No | Yes |
+| Replace a device | No | Yes |
+| Bindings on device pages, logbook entries, Network tab | No | Yes |
 | After an update | Hard-refresh your browser | Restart Home Assistant |
 
 **Install one or the other, not both.** The integration already includes the card, and raises a Repairs notice if it finds both. More in the guide: [Card or integration?](https://lab.solgaard.uk/zha-bindings-manager/reference/card-or-integration/)

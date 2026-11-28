@@ -3,6 +3,19 @@
 All notable changes to ZHA Bindings Manager are documented here.
 
 
+## [1.13.3]
+
+### Fixed
+
+- **The Advanced tab's note about the Groups tab** wrapped oddly, with the link, the button name and the rest of the
+  sentence on separate lines. It now reads as one sentence.
+
+### Changed
+
+- **README:** the integration is installed straight from the default HACS store (no custom repository step), the
+  card-or-integration table lists lost-binding recovery, device configuration backups and replace, and settings
+  backups are described as what they are: a device's own settings, groups and bindings, not a Zigbee network backup.
+
 ## [1.13.2]
 
 ### Fixed

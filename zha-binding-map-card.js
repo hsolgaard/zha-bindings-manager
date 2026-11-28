@@ -21,7 +21,7 @@
  * zha_toolkit MUST be installed (via HACS) and working for bind/unbind/scan
  * to function. See README.md for details.
  *
- * Version: 1.13.2
+ * Version: 1.13.3
  */
 (() => {
   // src/capexplorer-constants.js
@@ -78,7 +78,7 @@
 
   // src/constants.js
   var ZTK_DOMAIN = "zha_toolkit";
-  var CARD_VERSION = "1.13.2";
+  var CARD_VERSION = "1.13.3";
   var CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
   var DEFAULT_BINDABLE_OUT_CLUSTERS = [5, 6, 8, 258, 768];
   var MEMBERSHIP_EDGE_COLOR = "#8e24aa";
@@ -4339,7 +4339,7 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
 .ep-check-all { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px; }
 .flow-group-choice label { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
 .flow-group-choice input[type="text"], .flow-group-choice select { flex: 1 1 180px; min-width: 0; }
-.adv-guided-hint { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.adv-guided-hint { display:block; line-height:1.5; }
 
 /* Experimental (1.5.0 local build): Network tab and route check. */
 .exp-badge { display:inline-block; font-size:0.7em; font-weight:600; letter-spacing:0.02em; padding:1px 6px; border-radius:8px;

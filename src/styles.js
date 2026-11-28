@@ -365,7 +365,7 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
 .ep-check-all { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px; }
 .flow-group-choice label { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
 .flow-group-choice input[type="text"], .flow-group-choice select { flex: 1 1 180px; min-width: 0; }
-.adv-guided-hint { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.adv-guided-hint { display:block; line-height:1.5; }
 
 /* Experimental (1.5.0 local build): Network tab and route check. */
 .exp-badge { display:inline-block; font-size:0.7em; font-weight:600; letter-spacing:0.02em; padding:1px 6px; border-radius:8px;

@@ -102,6 +102,7 @@ export const SHELL_HTML = `
       <svg id="graph-svg" viewBox="0 0 1200 840" preserveAspectRatio="xMidYMid meet"></svg>
       <div id="graph-empty" class="graph-empty"></div>
     </div>
+    <p id="graph-hidden-note" class="hint"></p>
     <p class="hint">Drag a device onto another device (or onto a group) to create a binding. Click a line to inspect / remove it<span id="map-route-hint" style="display:none">, or to show the route its commands take through your routers (Network, beta)</span>.</p>
     <p id="graph-role-legend" class="hint" style="display:none">🕹 badge = this device also has its own Light/Switch/Cover/Fan role, in addition to what's shown by the edges here (e.g. a wired/local load alongside a Zigbee-bound one) — click the device, then Show endpoints…, to see the per-endpoint breakdown.</p>
   </div>
@@ -186,6 +187,7 @@ export const SHELL_HTML = `
         <div id="fp-empty" class="graph-empty"></div>
       </div>
     </div>
+    <p id="fp-hidden-note" class="hint"></p>
     <p class="hint">Drop an image into your <code>www/</code> folder (e.g. <code>config/www/floorplan.png</code>) and reference it above as <code>/local/floorplan.png</code>. Drag a device from the list onto its spot on the plan to place it; drag a placed device to move it; click a placed device (without dragging) to send it back to the list.</p>
     <p id="fp-role-legend" class="hint" style="display:none">🕹 badge = this device also has its own Light/Switch/Cover/Fan role, in addition to what's shown by the edges here (e.g. a wired/local load alongside a Zigbee-bound one) — click the device, then Show endpoints…, to see the per-endpoint breakdown.</p>
   </div>

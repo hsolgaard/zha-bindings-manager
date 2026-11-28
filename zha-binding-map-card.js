@@ -21,7 +21,7 @@
  * zha_toolkit MUST be installed (via HACS) and working for bind/unbind/scan
  * to function. See README.md for details.
  *
- * Version: 1.13.1
+ * Version: 1.13.2
  */
 (() => {
   // src/capexplorer-constants.js
@@ -78,7 +78,7 @@
 
   // src/constants.js
   var ZTK_DOMAIN = "zha_toolkit";
-  var CARD_VERSION = "1.13.1";
+  var CARD_VERSION = "1.13.2";
   var CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
   var DEFAULT_BINDABLE_OUT_CLUSTERS = [5, 6, 8, 258, 768];
   var MEMBERSHIP_EDGE_COLOR = "#8e24aa";
@@ -3020,6 +3020,7 @@
       <svg id="graph-svg" viewBox="0 0 1200 840" preserveAspectRatio="xMidYMid meet"></svg>
       <div id="graph-empty" class="graph-empty"></div>
     </div>
+    <p id="graph-hidden-note" class="hint"></p>
     <p class="hint">Drag a device onto another device (or onto a group) to create a binding. Click a line to inspect / remove it<span id="map-route-hint" style="display:none">, or to show the route its commands take through your routers (Network, beta)</span>.</p>
     <p id="graph-role-legend" class="hint" style="display:none">\u{1F579} badge = this device also has its own Light/Switch/Cover/Fan role, in addition to what's shown by the edges here (e.g. a wired/local load alongside a Zigbee-bound one) \u2014 click the device, then Show endpoints\u2026, to see the per-endpoint breakdown.</p>
   </div>
@@ -3104,6 +3105,7 @@
         <div id="fp-empty" class="graph-empty"></div>
       </div>
     </div>
+    <p id="fp-hidden-note" class="hint"></p>
     <p class="hint">Drop an image into your <code>www/</code> folder (e.g. <code>config/www/floorplan.png</code>) and reference it above as <code>/local/floorplan.png</code>. Drag a device from the list onto its spot on the plan to place it; drag a placed device to move it; click a placed device (without dragging) to send it back to the list.</p>
     <p id="fp-role-legend" class="hint" style="display:none">\u{1F579} badge = this device also has its own Light/Switch/Cover/Fan role, in addition to what's shown by the edges here (e.g. a wired/local load alongside a Zigbee-bound one) \u2014 click the device, then Show endpoints\u2026, to see the per-endpoint breakdown.</p>
   </div>
@@ -4089,6 +4091,8 @@ a.btn { display:inline-block; text-decoration:none; }
 .node-role-badge-bg { fill: var(--card-background-color, #fff); stroke: #8e24aa; stroke-width: 1.5; }
 .node-role-badge-icon { pointer-events:none; }
 .node-label { font-size: 11px; text-anchor: middle; fill: var(--primary-text-color); pointer-events:none; }
+.node-label.node-label-hidden { opacity: 0; }
+.node:hover .node-label.node-label-hidden { opacity: 1; paint-order: stroke; stroke: var(--card-background-color, #fff); stroke-width: 3px; }
 /* Floor Plan labels sit on an arbitrary uploaded image, not the card's own
    background, so trusting the theme's text color (as the Map view safely
    does) can go invisible \u2014 e.g. dark theme = light text, sitting on a white
@@ -9130,6 +9134,9 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
         if (this._isMultiRoleDevice(n.device)) g.appendChild(this._roleBadgeEl(r));
       }
       g.addEventListener("pointerdown", (e) => this._onNodePointerDown(e, n));
+      g.addEventListener("pointerenter", () => {
+        if (!this._dragCtx && g.parentNode && g.parentNode.lastChild !== g) g.parentNode.appendChild(g);
+      });
       this._nodesLayer.appendChild(g);
       this._nodeEls.set(n.key, g);
     }
@@ -9403,6 +9410,7 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
       if (!svg) return;
       if (!this._viewbox) this._viewbox = { x: 0, y: 0, w: 1200, h: 840 };
       svg.setAttribute("viewBox", `${this._viewbox.x} ${this._viewbox.y} ${this._viewbox.w} ${this._viewbox.h}`);
+      this._scheduleDeclutter("graph");
     }
     _layoutSvgSize() {
       this._applyViewbox();
@@ -9515,6 +9523,7 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
       }
     }
     _onNodeDragEnd() {
+      this._scheduleDeclutter("graph");
       const ctx = this._dragCtx;
       this._dragCtx = null;
       this._nodeEls.forEach((el) => el.classList.remove("drop-target"));
@@ -11720,6 +11729,54 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
       const note = this._q("#mesh-hidden-note");
       if (note)
         note.textContent = hidden ? `${hidden} name${hidden === 1 ? "" : "s"} hidden where they'd overlap: zoom in, or point at a device, to see ${hidden === 1 ? "it" : "them"}.` : "";
+    }
+    /** Map and Floor Plan (1.13.2): hide device and group names that would
+     *  overlap another name or run under another device, so the ones shown can
+     *  be read. The coordinator and groups go first, then devices with the most
+     *  bindings. A hidden name shows when you point at the device, and zooming
+     *  in brings names back as they get room. */
+    _declutterNodeLabels(svgSel, noteSel) {
+      const svg = this._q(svgSel);
+      if (!svg) return;
+      const edgeCount = /* @__PURE__ */ new Map();
+      svg.querySelectorAll("[data-from]").forEach((e) => {
+        for (const k of [e.dataset.from, e.dataset.to]) if (k) edgeCount.set(k, (edgeCount.get(k) || 0) + 1);
+      });
+      const items = [...svg.querySelectorAll(".node")].map((g, n) => {
+        const t = g.querySelector(".node-label");
+        const shape = g.querySelector(".node-shape");
+        const pri = g.querySelector(".node-coordinator") ? 1e3 : g.querySelector(".node-group") ? 600 : edgeCount.get(g.dataset.key) || 0;
+        return { g, t, shape, pri, n };
+      }).filter((x) => x.t);
+      items.forEach((x) => x.t.classList.remove("node-label-hidden"));
+      const shapes = items.map((x) => ({ g: x.g, r: x.shape ? x.shape.getBoundingClientRect() : null }));
+      items.sort((a, b) => b.pri - a.pri || a.n - b.n);
+      const kept = [];
+      let hidden = 0;
+      const overlaps = (r, q, pad) => r.left < q.right + pad && r.right > q.left - pad && r.top < q.bottom + pad && r.bottom > q.top - pad;
+      for (const x of items) {
+        const r = x.t.getBoundingClientRect();
+        if (!r.width) continue;
+        if (kept.some((q) => overlaps(r, q, 2)) || shapes.some((sh) => sh.g !== x.g && sh.r && sh.r.width && overlaps(r, sh.r, -1))) {
+          x.t.classList.add("node-label-hidden");
+          hidden++;
+        } else kept.push(r);
+      }
+      const note = this._q(noteSel);
+      if (note)
+        note.textContent = hidden ? `${hidden} name${hidden === 1 ? "" : "s"} hidden where they'd overlap: zoom in, or point at a device, to see ${hidden === 1 ? "it" : "them"}.` : "";
+    }
+    _scheduleDeclutter(which) {
+      this._declutterQueued = this._declutterQueued || {};
+      if (this._declutterQueued[which]) return;
+      this._declutterQueued[which] = true;
+      const run = () => {
+        this._declutterQueued[which] = false;
+        if (which === "graph") this._declutterNodeLabels("#graph-svg", "#graph-hidden-note");
+        else this._declutterNodeLabels("#fp-svg", "#fp-hidden-note");
+      };
+      if (typeof requestAnimationFrame === "function") requestAnimationFrame(run);
+      else run();
     }
     /** Scale for devices and labels at the current zoom (1 when the whole plan shows). */
     _meshGrowth(vb) {
@@ -14454,6 +14511,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
       this._renderFpUnplacedList();
       const placedDevices = placedIeees.map((ieee) => this._devices.find((d) => d.ieee === ieee)).filter(Boolean);
       this._toggleRoleLegend("#fp-role-legend", placedDevices);
+      this._scheduleDeclutter("fp");
     }
     /** Base radius auto-derived from the image's raw pixel width, times the
      *  user's manual marker-size setting (see DEFAULT_FP_MARKER_SCALE) — the
@@ -14484,6 +14542,9 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
       g.appendChild(label);
       if (this._isMultiRoleDevice(d)) g.appendChild(this._roleBadgeEl(r));
       g.addEventListener("pointerdown", (e) => this._onFpNodePointerDown(e, ieee));
+      g.addEventListener("pointerenter", () => {
+        if (!this._fpDragCtx && g.parentNode && g.parentNode.lastChild !== g) g.parentNode.appendChild(g);
+      });
       this._fpNodesLayer.appendChild(g);
       this._fpNodeEls.set(ieee, g);
     }
@@ -14675,6 +14736,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
       this._updateFpEdgePositions();
     }
     _onFpNodeDragEnd() {
+      this._scheduleDeclutter("fp");
       const ctx = this._fpDragCtx;
       this._fpDragCtx = null;
       if (!ctx) return;
@@ -14716,6 +14778,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
         "viewBox",
         `${this._fpViewbox.x} ${this._fpViewbox.y} ${this._fpViewbox.w} ${this._fpViewbox.h}`
       );
+      this._scheduleDeclutter("fp");
     }
     _fpZoomFit() {
       if (!this._fpImageSize) return;
@@ -14724,6 +14787,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
         "viewBox",
         `${this._fpViewbox.x} ${this._fpViewbox.y} ${this._fpViewbox.w} ${this._fpViewbox.h}`
       );
+      this._scheduleDeclutter("fp");
     }
     _onFpWheel(e) {
       e.preventDefault();

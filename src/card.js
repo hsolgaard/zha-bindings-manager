@@ -1514,22 +1514,39 @@ export class ZhaBindingMapCard extends HTMLElement {
       return;
     }
     const nameOf = (i) => this._ieeeLabel(i, { plain: true });
-    const wrongText = wrong
-      ? ` ${wrong} device${wrong === 1 ? " gets its" : "s get their"} updates from a device other than the coordinator (see the OTA server column).`
-      : "";
     const checkBtn = prog
       ? `<span class="muted">Checking ${prog.done} of ${prog.total}…</span><button class="btn btn-small" id="btn-ota-stop">Stop</button>`
       : `<button class="btn btn-small btn-primary" id="btn-ota-check-all" title="Reads where each mains device gets its firmware updates, one at a time. Battery devices are skipped.">Check update servers</button>`;
-    el.innerHTML = `<div class="stale-row"><span>${
-      list.length
-        ? `${escapeHtml(Settings.claimantsText(list, nameOf))} It's a fault in ${list.length === 1 ? "its" : "their"} firmware: only the maker can fix it.`
-        : ""
-    }${escapeHtml(wrongText)}</span>${checkBtn}${list
-      .map((c) => `<button class="btn btn-small" data-ota-claimant="${escapeHtml(c.ieee)}">Open ${escapeHtml(nameOf(c.ieee))}</button>`)
-      .join("")}</div>`;
+    // 1.13.0: one line, with the explanation and the devices under Details
+    // (it took a quarter of the screen). The open/closed state is remembered.
+    const parts = [];
+    if (list.length) parts.push(`${list.length} device${list.length === 1 ? " claims" : "s claim"} to be a firmware update server`);
+    if (wrong) parts.push(`${wrong} device${wrong === 1 ? " gets its" : "s get their"} updates from the wrong device`);
+    const summary = parts.length ? `⚠ ${parts.join(", and ")}.` : "";
+    const open = !!this._otaBannerOpen;
+    const details = list.length || wrong
+      ? `<div class="ota-details" ${open ? "" : "hidden"}>
+          <p>${list.length ? `${escapeHtml(Settings.claimantsText(list, nameOf))} It's a fault in ${list.length === 1 ? "its" : "their"} firmware: only the maker can fix it.` : ""}${
+            wrong ? ` ${wrong} device${wrong === 1 ? " gets its" : "s get their"} updates from a device other than the coordinator: see the OTA server column.` : ""
+          } <a href="https://lab.solgaard.uk/zha-bindings-manager/problems/firmware-updates-time-out/" target="_blank" rel="noopener">What to do</a></p>
+          <div class="ota-claimants">${list
+            .map((c) => `<button class="btn btn-small" data-ota-claimant="${escapeHtml(c.ieee)}">Open ${escapeHtml(nameOf(c.ieee))}</button>`)
+            .join("")}</div>
+        </div>`
+      : "";
+    el.innerHTML = `<div class="stale-row ota-row"><span class="ota-summary">${escapeHtml(summary)}</span>${
+      details ? `<button class="btn btn-small" id="btn-ota-details" aria-expanded="${open}">${open ? "Hide details" : "Details"}</button>` : ""
+    }${checkBtn}</div>${details}`;
     el.style.display = "";
     const checkAll = this._q("#btn-ota-check-all");
     if (checkAll) checkAll.addEventListener("click", () => this._otaCheckAll());
+    const det = this._q("#btn-ota-details");
+    if (det)
+      det.addEventListener("click", () => {
+        this._otaBannerOpen = !this._otaBannerOpen;
+        this._storage.setItem(this._config.id, "ota-banner-open", this._otaBannerOpen).catch(() => {});
+        this._renderOtaBanner();
+      });
     const stop = this._q("#btn-ota-stop");
     if (stop)
       stop.addEventListener("click", () => {
@@ -10501,6 +10518,11 @@ export class ZhaBindingMapCard extends HTMLElement {
 
   async _loadDeviceColumns() {
     try {
+      this._otaBannerOpen = (await this._storage.getItem(this._config.id, "ota-banner-open")) === true;
+    } catch (e) {
+      this._otaBannerOpen = false;
+    }
+    try {
       this._deviceColumns = Cols.normaliseColumns(await this._storage.getItem(this._config.id, "device-columns"));
     } catch (e) {
       this._deviceColumns = Cols.defaultColumns();
@@ -10735,6 +10757,10 @@ export class ZhaBindingMapCard extends HTMLElement {
     const notOffered = Cols.DEVICE_COLUMNS.filter((c) => c.needs && !have[c.needs]);
     const why = { ota: "needs the integration 1.12.0 or newer", watch: "needs Watch for lost bindings on", mesh: "needs Experimental features on" };
     const movable = offered.filter((c) => !c.fixed);
+    // Redrawn on every change: keep the list (and the dialog) where it was.
+    const oldList = body.querySelector("#col-picker");
+    const listTop = oldList ? oldList.scrollTop : 0;
+    const bodyTop = body.scrollTop;
     body.innerHTML = `
       <p class="hint">Tick the columns to show. Drag a row, or use the arrows, to change the order. Name always comes first. Your choice is saved${
         this._storageMode === "shared" ? " in Home Assistant, so it's the same in every browser" : " in this browser"
@@ -10767,6 +10793,9 @@ export class ZhaBindingMapCard extends HTMLElement {
         <button class="btn" id="col-reset" ${Cols.isDefaultColumns(layout) ? "disabled" : ""}>Reset to default</button>
         <button class="btn btn-primary" id="col-done">Done</button>
       </div>`;
+    const list = body.querySelector("#col-picker");
+    if (list) list.scrollTop = listTop;
+    body.scrollTop = bodyTop;
     const apply = (next) => {
       this._deviceColumns = next;
       this._saveDeviceColumns();

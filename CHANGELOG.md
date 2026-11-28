@@ -20,6 +20,10 @@ All notable changes to ZHA Bindings Manager are documented here.
 
 ### Changed
 
+- **The firmware update server notice is one line.** It says how many devices claim to be an update server and how many
+  get their updates from the wrong device, with **Details** for the explanation, a link to what to do, and a button per
+  device. Whether Details is open is remembered.
+
 - Links to the community database website use its own address, zigbee.solgaard.uk.
 
 ## [1.12.0]

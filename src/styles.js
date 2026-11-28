@@ -184,6 +184,10 @@ a.btn { display:inline-block; text-decoration:none; }
 /* 1.12.0: re-paired devices, lost rows, configuration backups, update servers */
 .repaired-row { border-bottom: 1px solid var(--divider-color, #e0e0e0); padding-bottom: 6px; margin-bottom: 6px; }
 .ota-banner { background: rgba(255,152,0,0.14); }
+.ota-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.ota-row .ota-summary { flex:1; min-width: 200px; font-weight:500; }
+.ota-details p { margin: 8px 0 6px; }
+.ota-claimants { display:flex; flex-wrap:wrap; gap:6px; }
 .devices-toolbar { display:flex; align-items:center; gap:8px; margin: 4px 0 8px; }
 .devices-toolbar .spacer { flex:1; }
 .devices-table td code { font-size: 0.85em; }

@@ -3,6 +3,29 @@
 All notable changes to ZHA Bindings Manager are documented here.
 
 
+## [1.13.0]
+
+### Added
+
+- **Choose the Devices tab's columns, and their order.** **Columns…** above the table lists every column with a tick
+  box: show only what you want, and drag the rows (or use the arrows) to put them in your order. Name always stays
+  first, and **Reset to default** goes back to today's table. The choice is saved with the rest of the card's settings,
+  so with the integration's shared storage it's the same in every browser.
+- **New columns**, all off by default: Floor, Role (coordinator, router or end device), Lost (bindings it's lost), If it
+  loses one (its lost-binding setting), Firmware, Quirk, LQI, RSSI, Last seen, Available, Parent (a battery device's
+  router, from the last network scan), Community database, IEEE, Network address and Manufacturer code. Most come
+  from ZHA's own device list, so showing them sends nothing to your devices. Columns that need something you don't
+  have (Lost needs Watch for lost bindings, Parent needs Experimental features) aren't offered, and the dialog says why.
+- Every column sorts, with empty cells last. A count of devices (and how many match the search) sits above the table.
+
+### Changed
+
+- **The firmware update server notice is one line.** It says how many devices claim to be an update server and how many
+  get their updates from the wrong device, with **Details** for the explanation, a link to what to do, and a button per
+  device. Whether Details is open is remembered.
+
+- Links to the community database website use its own address, zigbee.solgaard.uk.
+
 ## [1.12.0]
 
 Needs integration 1.12.0 for everything below except the lost-binding rows.

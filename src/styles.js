@@ -184,6 +184,28 @@ a.btn { display:inline-block; text-decoration:none; }
 /* 1.12.0: re-paired devices, lost rows, configuration backups, update servers */
 .repaired-row { border-bottom: 1px solid var(--divider-color, #e0e0e0); padding-bottom: 6px; margin-bottom: 6px; }
 .ota-banner { background: rgba(255,152,0,0.14); }
+.ota-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.ota-row .ota-summary { flex:1; min-width: 200px; font-weight:500; }
+.ota-details p { margin: 8px 0 6px; }
+.ota-claimants { display:flex; flex-wrap:wrap; gap:6px; }
+.devices-toolbar { display:flex; align-items:center; gap:8px; margin: 4px 0 8px; }
+.devices-toolbar .spacer { flex:1; }
+.devices-table td code { font-size: 0.85em; }
+.col-picker { list-style:none; margin: 8px 0; padding:0; max-height: 60vh; overflow:auto; border:1px solid var(--divider-color, #e0e0e0); border-radius:6px; }
+.col-pick { display:grid; grid-template-columns: 18px minmax(140px, 200px) 1fr auto; align-items:center; gap:8px; padding:6px 10px; border-bottom:1px solid var(--divider-color, #eee); background: var(--card-background-color, #fff); }
+.col-pick:last-child { border-bottom:none; }
+.col-pick[draggable="true"] { cursor: grab; }
+.col-pick.dragging { opacity:0.5; }
+.col-pick.drop-target { box-shadow: inset 0 2px 0 var(--primary-color, #03a9f4); }
+.col-pick.fixed { opacity:0.75; }
+.col-grip { color: var(--secondary-text-color, #888); user-select:none; }
+.col-pick label { display:flex; align-items:center; gap:6px; font-weight:500; }
+.col-desc { font-size:0.85em; }
+.col-moves { display:flex; gap:4px; }
+@media (max-width: 600px) {
+  .col-pick { grid-template-columns: 18px 1fr auto; }
+  .col-desc { display:none; }
+}
 tr.lost-row td { background: rgba(219,68,55,0.05); }
 tr.lost-row s { color: var(--error-color, #db4437); }
 .lost-since { font-size: 0.8em; margin-top: 2px; }

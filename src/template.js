@@ -147,19 +147,14 @@ export const SHELL_HTML = `
   <div id="view-groups" class="view"></div>
   <div id="view-devices" class="view">
     <div id="ota-banner" class="stale-banner ota-banner" style="display:none"></div>
+    <div class="devices-toolbar">
+      <span class="muted" id="devices-count"></span>
+      <span class="spacer"></span>
+      <button class="btn btn-small" id="btn-device-columns" title="Choose which columns to show, and their order">Columns…</button>
+    </div>
     <div class="table-scroll">
-    <table class="bindings-table">
-      <thead><tr>
-        <th data-sort="name">Name</th>
-        <th data-sort="type">Type</th>
-        <th data-sort="manufacturer">Manufacturer</th>
-        <th data-sort="model">Model</th>
-        <th data-sort="area">Area</th>
-        <th data-sort="power">Power</th>
-        <th data-sort="count">Bindings</th>
-        <th data-sort="scanRank">Last scan</th>
-        <th data-sort="otaRank" id="th-ota" style="display:none" title="The device each device asks for firmware updates (its OTA upgrade server). It should be the coordinator. Click a cell to check it.">OTA server</th>
-      </tr></thead>
+    <table class="bindings-table devices-table">
+      <thead><tr id="devices-thead-row"></tr></thead>
       <tbody id="devices-table-body"></tbody>
     </table>
     </div>

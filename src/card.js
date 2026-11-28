@@ -61,6 +61,7 @@ import BUNDLED_QUESTIONS from "./questions.json";
 import { changedDevices, historyLines, addressFact, noticeSummary, buildNetworkReport, reportIssue } from "./evidence.js";
 import { lostSummary, lostFor, lostBindings, repairedDevices, putBackMessage, putBackDone, sinceText, NOTICED_BY, POLICIES, POLICY_LABELS, POLICY_HINTS } from "./lost.js";
 import * as Settings from "./settings.js";
+import * as Cols from "./device-columns.js";
 import { SHELL_HTML } from "./template.js";
 import { LocalStorageProvider } from "./storage/local-storage-provider.js";
 import { HaStorageProvider } from "./storage/ha-storage-provider.js";
@@ -758,6 +759,7 @@ export class ZhaBindingMapCard extends HTMLElement {
     await this._loadFilters();
     await this._loadPositions();
     await this._loadRetryCount();
+    await this._loadDeviceColumns();
     await this._loadScanBatchSize();
     await this._loadFpMarkerScale();
     await this._loadFloorplan();
@@ -1512,22 +1514,39 @@ export class ZhaBindingMapCard extends HTMLElement {
       return;
     }
     const nameOf = (i) => this._ieeeLabel(i, { plain: true });
-    const wrongText = wrong
-      ? ` ${wrong} device${wrong === 1 ? " gets its" : "s get their"} updates from a device other than the coordinator (see the OTA server column).`
-      : "";
     const checkBtn = prog
       ? `<span class="muted">Checking ${prog.done} of ${prog.total}…</span><button class="btn btn-small" id="btn-ota-stop">Stop</button>`
       : `<button class="btn btn-small btn-primary" id="btn-ota-check-all" title="Reads where each mains device gets its firmware updates, one at a time. Battery devices are skipped.">Check update servers</button>`;
-    el.innerHTML = `<div class="stale-row"><span>${
-      list.length
-        ? `${escapeHtml(Settings.claimantsText(list, nameOf))} It's a fault in ${list.length === 1 ? "its" : "their"} firmware: only the maker can fix it.`
-        : ""
-    }${escapeHtml(wrongText)}</span>${checkBtn}${list
-      .map((c) => `<button class="btn btn-small" data-ota-claimant="${escapeHtml(c.ieee)}">Open ${escapeHtml(nameOf(c.ieee))}</button>`)
-      .join("")}</div>`;
+    // 1.13.0: one line, with the explanation and the devices under Details
+    // (it took a quarter of the screen). The open/closed state is remembered.
+    const parts = [];
+    if (list.length) parts.push(`${list.length} device${list.length === 1 ? " claims" : "s claim"} to be a firmware update server`);
+    if (wrong) parts.push(`${wrong} device${wrong === 1 ? " gets its" : "s get their"} updates from the wrong device`);
+    const summary = parts.length ? `⚠ ${parts.join(", and ")}.` : "";
+    const open = !!this._otaBannerOpen;
+    const details = list.length || wrong
+      ? `<div class="ota-details" ${open ? "" : "hidden"}>
+          <p>${list.length ? `${escapeHtml(Settings.claimantsText(list, nameOf))} It's a fault in ${list.length === 1 ? "its" : "their"} firmware: only the maker can fix it.` : ""}${
+            wrong ? ` ${wrong} device${wrong === 1 ? " gets its" : "s get their"} updates from a device other than the coordinator: see the OTA server column.` : ""
+          } <a href="https://lab.solgaard.uk/zha-bindings-manager/problems/firmware-updates-time-out/" target="_blank" rel="noopener">What to do</a></p>
+          <div class="ota-claimants">${list
+            .map((c) => `<button class="btn btn-small" data-ota-claimant="${escapeHtml(c.ieee)}">Open ${escapeHtml(nameOf(c.ieee))}</button>`)
+            .join("")}</div>
+        </div>`
+      : "";
+    el.innerHTML = `<div class="stale-row ota-row"><span class="ota-summary">${escapeHtml(summary)}</span>${
+      details ? `<button class="btn btn-small" id="btn-ota-details" aria-expanded="${open}">${open ? "Hide details" : "Details"}</button>` : ""
+    }${checkBtn}</div>${details}`;
     el.style.display = "";
     const checkAll = this._q("#btn-ota-check-all");
     if (checkAll) checkAll.addEventListener("click", () => this._otaCheckAll());
+    const det = this._q("#btn-ota-details");
+    if (det)
+      det.addEventListener("click", () => {
+        this._otaBannerOpen = !this._otaBannerOpen;
+        this._storage.setItem(this._config.id, "ota-banner-open", this._otaBannerOpen).catch(() => {});
+        this._renderOtaBanner();
+      });
     const stop = this._q("#btn-ota-stop");
     if (stop)
       stop.addEventListener("click", () => {
@@ -4242,17 +4261,7 @@ export class ZhaBindingMapCard extends HTMLElement {
         this._renderTable();
       });
     });
-    this._qa("#view-devices thead th[data-sort]").forEach((th) => {
-      th.addEventListener("click", () => {
-        const key = th.dataset.sort;
-        if (this._devicesSort.key === key) this._devicesSort.dir *= -1;
-        else {
-          this._devicesSort.key = key;
-          this._devicesSort.dir = 1;
-        }
-        this._renderDevicesTab();
-      });
-    });
+    this._q("#btn-device-columns").addEventListener("click", () => this._openDeviceColumns());
 
     this._q("#btn-export-csv").addEventListener("click", () => {
       downloadFile(`zha-bindings-${Date.now()}.csv`, toCsv(this._exportRowsData()), "text/csv");
@@ -10505,74 +10514,197 @@ export class ZhaBindingMapCard extends HTMLElement {
   }
 
 
+  // --- Devices tab (1.13.0: columns you choose and order) -----------------
+
+  async _loadDeviceColumns() {
+    try {
+      this._otaBannerOpen = (await this._storage.getItem(this._config.id, "ota-banner-open")) === true;
+    } catch (e) {
+      this._otaBannerOpen = false;
+    }
+    try {
+      this._deviceColumns = Cols.normaliseColumns(await this._storage.getItem(this._config.id, "device-columns"));
+    } catch (e) {
+      this._deviceColumns = Cols.defaultColumns();
+    }
+  }
+
+  _saveDeviceColumns() {
+    this._storage.setItem(this._config.id, "device-columns", this._deviceColumns).catch(() => {});
+  }
+
+  /** What the optional columns need, and whether it's there. */
+  _deviceColumnsHave() {
+    return { ota: !!this._otaEnabled, watch: !!this._watchEnabled, mesh: !!this._experimental };
+  }
+
+  /** One cell: { html, sort, title, cls }. html is already escaped. */
+  _deviceCell(id, d, ctx) {
+    const plain = (v, sort = v, title = "") => ({ html: escapeHtml(v == null || v === "" ? "—" : String(v)), sort: v == null || v === "—" ? null : sort, title });
+    const ieeeN = normIeee(d.ieee);
+    switch (id) {
+      case "name":
+        return { html: `<a href="#" class="src-link" data-ieee="${escapeHtml(d.ieee)}">${escapeHtml(ctx.name)}</a>`, sort: ctx.name };
+      case "type":
+        return plain(this._devicePrimaryType(d), this._devicePrimaryType(d), this._deviceTypeTags(d).join(", "));
+      case "manufacturer":
+        return plain(d.manufacturer);
+      case "model":
+        return plain(d.model);
+      case "area":
+        return plain(this._areaName(d.area_id));
+      case "floor": {
+        const fid = this._deviceFloor(d.ieee);
+        return plain(fid ? this._floorName(fid) : null);
+      }
+      case "power":
+        return plain(d.power_source);
+      case "role":
+        return plain(Cols.roleText(d.device_type));
+      case "bindings": {
+        const n = this._deviceBindingCount(d.ieee);
+        return { html: String(n), sort: n };
+      }
+      case "lost": {
+        const w = this._lost && this._lost.devices && this._lost.devices[ieeeN];
+        const n = w && Array.isArray(w.lost) ? w.lost.length : 0;
+        return { html: n ? `<span class="health-error">${n}</span>` : `<span class="muted">0</span>`, sort: n };
+      }
+      case "watch": {
+        const w = this._lost && this._lost.devices && this._lost.devices[ieeeN];
+        const policy = w ? w.policy : null;
+        return plain(policy ? POLICY_LABELS[policy] || policy : null);
+      }
+      case "lastScan": {
+        const c = this._lastScanCellInfo(d);
+        return { html: c.html, sort: c.scanRank };
+      }
+      case "ota": {
+        const r = Settings.updateServerCell(this._otaServers && this._otaServers.get(ieeeN), (i) => this._nameIfKnown(i), {
+          battery: this._isBatteryDevice(d),
+          hasOta: ieeeN !== normIeee(this._coordinatorIeee() || "") && this._hasOta(d.ieee),
+        });
+        const inner =
+          this._otaBusy === ieeeN
+            ? `<span class="muted">Checking…</span>`
+            : r.check
+            ? `<a href="#" class="ota-cell-link" data-ota-ieee="${escapeHtml(d.ieee)}">${escapeHtml(r.text)}</a>`
+            : escapeHtml(r.text);
+        return { html: inner, sort: r.rank, title: r.title, cls: `ota-cell ota-${r.level}` };
+      }
+      case "firmware": {
+        const reg = this._haDeviceRegistryEntry(d.ieee);
+        return plain(reg && reg.sw_version);
+      }
+      case "quirk": {
+        const q = Cols.quirkText(d);
+        return plain(q.text === "—" ? null : q.text, q.text, q.title);
+      }
+      case "lqi":
+        return typeof d.lqi === "number" ? { html: String(d.lqi), sort: d.lqi } : plain(null);
+      case "rssi":
+        return typeof d.rssi === "number" ? { html: String(d.rssi), sort: d.rssi } : plain(null);
+      case "lastSeen": {
+        const ms = Cols.lastSeenMs(d.last_seen);
+        return ms == null ? plain(null) : { html: escapeHtml(relTime(new Date(ms).toISOString())), sort: -ms, title: new Date(ms).toLocaleString() };
+      }
+      case "available":
+        return d.available == null ? plain(null) : { html: d.available ? "Yes" : `<span class="health-error">No</span>`, sort: d.available ? 1 : 0 };
+      case "parent": {
+        if (!this._isBatteryDevice(d) && d.device_type !== "EndDevice") return plain(null);
+        const mesh = ctx.mesh;
+        const p = mesh && mesh.parentOf && mesh.parentOf.get(ieeeN);
+        if (!p) return { html: `<span class="muted">${mesh ? "Not heard" : "—"}</span>`, sort: null };
+        const name = this._nameIfKnown(p.parent) || p.parent;
+        return { html: `${escapeHtml(name)}${typeof p.lqi === "number" ? ` <span class="muted">(LQI ${p.lqi})</span>` : ""}`, sort: name };
+      }
+      case "community": {
+        if (!d.manufacturer && !d.model) return plain(null);
+        if (!this._capExpIndex) return { html: `<span class="muted">${this._capExpError ? "Couldn't load" : "Checking…"}</span>`, sort: null };
+        const m = matchLocalDevices([d], this._capExpIndex)[0];
+        return m ? { html: "In it", sort: 1, title: `${m.entries.length} firmware observation${m.entries.length === 1 ? "" : "s"}` } : { html: `<span class="muted">Not yet</span>`, sort: 0 };
+      }
+      case "ieee":
+        return { html: `<code>${escapeHtml(d.ieee)}</code>`, sort: d.ieee };
+      case "nwk":
+        return plain(d.nwk == null ? null : typeof d.nwk === "number" ? Cols.hex4(d.nwk) : d.nwk);
+      case "manufacturerCode":
+        return plain(typeof d.manufacturer_code === "number" ? Cols.hex4(d.manufacturer_code) : d.manufacturer_code);
+      default:
+        return plain(null);
+    }
+  }
+
   _renderDevicesTab() {
     const wrap = this._q("#devices-table-body");
-    if (!wrap) return;
+    const head = this._q("#devices-thead-row");
+    if (!wrap || !head) return;
     this._renderOtaBanner();
+    if (!this._deviceColumns) this._deviceColumns = Cols.defaultColumns();
+    const cols = Cols.visibleColumns(this._deviceColumns, this._deviceColumnsHave());
+    const ids = cols.map((c) => c.id);
+    if (ids.includes("parent")) this._meshEnsureLoaded();
+    if (ids.includes("community") && !this._capExpIndex && !this._capExpLoading && !this._capExpError) this._capExpLoadIndex();
+    // A saved sort on a column that's now hidden falls back to Name.
+    if (this._devicesSort.key && !ids.includes(this._devicesSort.key)) this._devicesSort = { key: null, dir: 1 };
+    head.innerHTML = cols
+      .map((c) => `<th data-sort="${c.id}"${c.title ? ` title="${escapeHtml(c.title)}"` : ""}>${escapeHtml(c.label)}</th>`)
+      .join("");
+    this._qa("#devices-thead-row th[data-sort]").forEach((th) => {
+      th.addEventListener("click", () => {
+        const key = th.dataset.sort;
+        if (this._devicesSort.key === key) this._devicesSort.dir *= -1;
+        else this._devicesSort = { key, dir: 1 };
+        this._renderDevicesTab();
+      });
+    });
     this._updateSortIndicators("#view-devices", this._devicesSort);
+    const count = this._q("#devices-count");
     if (!this._loaded) {
-      wrap.innerHTML = `<tr><td colspan="8" class="muted">Loading devices…</td></tr>`;
+      wrap.innerHTML = `<tr><td colspan="${cols.length}" class="muted">Loading devices…</td></tr>`;
+      if (count) count.textContent = "";
       return;
     }
     const search = (this._filters.search || "").trim();
-    let rows = this._devices.filter((d) => this._deviceMatchesSearch(d, search)).map((d) => {
-      const scanCell = this._lastScanCellInfo(d);
-      return {
-        device: d,
-        name: this._deviceLabel(d),
-        type: this._devicePrimaryType(d),
-        typeFull: this._deviceTypeTags(d).join(", "),
-        manufacturer: d.manufacturer || "—",
-        model: d.model || "—",
-        area: this._areaName(d.area_id),
-        power: d.power_source || "—",
-        count: this._deviceBindingCount(d.ieee),
-        scanRank: scanCell.scanRank,
-        scanHtml: scanCell.html,
-        ota: this._otaEnabled
-          ? Settings.updateServerCell(this._otaServers && this._otaServers.get(normIeee(d.ieee)), (i) => this._nameIfKnown(i), {
-              battery: this._isBatteryDevice(d),
-              hasOta: normIeee(d.ieee) !== normIeee(this._coordinatorIeee() || "") && this._hasOta(d.ieee),
-            })
-          : null,
-      };
-    });
-    rows.forEach((r) => (r.otaRank = r.ota ? r.ota.rank : 9));
-    const thOta = this._q("#th-ota");
-    if (thOta) thOta.style.display = this._otaEnabled ? "" : "none";
-    const cols = this._otaEnabled ? 9 : 8;
-    rows = this._devicesSort.key ? this._sortRows(rows, this._devicesSort) : rows.sort((a, b) => a.name.localeCompare(b.name));
+    const mesh = ids.includes("parent") && this._meshSnapshot ? this._meshModel() : null;
+    let rows = this._devices
+      .filter((d) => this._deviceMatchesSearch(d, search))
+      .map((d) => {
+        const ctx = { name: this._deviceLabel(d), mesh };
+        const cells = {};
+        for (const id of ids) cells[id] = this._deviceCell(id, d, ctx);
+        return { device: d, name: ctx.name, cells };
+      });
+    const key = this._devicesSort.key;
+    if (key) {
+      const dir = this._devicesSort.dir;
+      rows.sort((a, b) => {
+        const x = a.cells[key] ? a.cells[key].sort : null;
+        const y = b.cells[key] ? b.cells[key].sort : null;
+        if (x == null && y == null) return a.name.localeCompare(b.name);
+        if (x == null) return 1; // empty cells last, whichever way
+        if (y == null) return -1;
+        const c = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true });
+        return c * dir || a.name.localeCompare(b.name);
+      });
+    } else rows.sort((a, b) => a.name.localeCompare(b.name));
+    if (count) count.textContent = `${rows.length} device${rows.length === 1 ? "" : "s"}${search ? ` matching “${search}”` : ""}`;
 
     if (!rows.length) {
       wrap.innerHTML = search
-        ? `<tr><td colspan="${cols}" class="muted">No devices match “${escapeHtml(search)}”. Clear the search box to see all ${this._devices.length} devices.</td></tr>`
-        : `<tr><td colspan="${cols}" class="muted">No devices found.</td></tr>`;
+        ? `<tr><td colspan="${cols.length}" class="muted">No devices match “${escapeHtml(search)}”. Clear the search box to see all ${this._devices.length} devices.</td></tr>`
+        : `<tr><td colspan="${cols.length}" class="muted">No devices found.</td></tr>`;
       return;
     }
     wrap.innerHTML = rows
       .map(
-        (r) => `
-        <tr>
-          <td><a href="#" class="src-link" data-ieee="${escapeHtml(r.device.ieee)}">${escapeHtml(r.name)}</a></td>
-          <td title="${escapeHtml(r.typeFull)}">${escapeHtml(r.type)}</td>
-          <td>${escapeHtml(r.manufacturer)}</td>
-          <td>${escapeHtml(r.model)}</td>
-          <td>${escapeHtml(r.area)}</td>
-          <td>${escapeHtml(r.power)}</td>
-          <td>${r.count}</td>
-          <td>${r.scanHtml}</td>
-          ${
-            r.ota
-              ? `<td class="ota-cell ota-${escapeHtml(r.ota.level)}" title="${escapeHtml(r.ota.title)}">${
-                  this._otaBusy === normIeee(r.device.ieee)
-                    ? `<span class="muted">Checking…</span>`
-                    : r.ota.check
-                    ? `<a href="#" class="ota-cell-link" data-ota-ieee="${escapeHtml(r.device.ieee)}">${escapeHtml(r.ota.text)}</a>`
-                    : escapeHtml(r.ota.text)
-                }</td>`
-              : ""
-          }
-        </tr>`
+        (r) =>
+          `<tr>${ids
+            .map((id) => {
+              const c = r.cells[id];
+              return `<td${c.cls ? ` class="${escapeHtml(c.cls)}"` : ""}${c.title ? ` title="${escapeHtml(c.title)}"` : ""}>${c.html}</td>`;
+            })
+            .join("")}</tr>`
       )
       .join("");
 
@@ -10603,6 +10735,117 @@ export class ZhaBindingMapCard extends HTMLElement {
         });
       });
     });
+  }
+
+  /** Columns… : tick the columns to show, and put them in order with the
+   *  arrows or by dragging. Saved straight away, in shared storage. */
+  _openDeviceColumns() {
+    this._q("#dialog-title").textContent = "Devices tab columns";
+    const panel = this._q(".dialog-panel");
+    if (panel) panel.classList.remove("wide");
+    this._q("#dialog").classList.add("open");
+    this._renderDeviceColumnsDialog();
+  }
+
+  _renderDeviceColumnsDialog() {
+    const body = this._q("#dialog-body");
+    if (!body) return;
+    const have = this._deviceColumnsHave();
+    const layout = Cols.normaliseColumns(this._deviceColumns);
+    const hidden = new Set(layout.hidden);
+    const offered = Cols.availableColumns(layout, have);
+    const notOffered = Cols.DEVICE_COLUMNS.filter((c) => c.needs && !have[c.needs]);
+    const why = { ota: "needs the integration 1.12.0 or newer", watch: "needs Watch for lost bindings on", mesh: "needs Experimental features on" };
+    const movable = offered.filter((c) => !c.fixed);
+    // Redrawn on every change: keep the list (and the dialog) where it was.
+    const oldList = body.querySelector("#col-picker");
+    const listTop = oldList ? oldList.scrollTop : 0;
+    const bodyTop = body.scrollTop;
+    body.innerHTML = `
+      <p class="hint">Tick the columns to show. Drag a row, or use the arrows, to change the order. Name always comes first. Your choice is saved${
+        this._storageMode === "shared" ? " in Home Assistant, so it's the same in every browser" : " in this browser"
+      }.</p>
+      <ul class="col-picker" id="col-picker">
+        ${offered
+          .map((c) => {
+            const i = movable.indexOf(c);
+            return `<li class="col-pick${c.fixed ? " fixed" : ""}" data-col="${c.id}" ${c.fixed ? "" : 'draggable="true"'}>
+              <span class="col-grip" aria-hidden="true">${c.fixed ? "" : "⋮⋮"}</span>
+              <label><input type="checkbox" data-col-show="${c.id}" ${hidden.has(c.id) ? "" : "checked"} ${c.fixed ? "disabled" : ""}> ${escapeHtml(c.label)}</label>
+              <span class="col-desc muted">${escapeHtml(c.title || "")}</span>
+              <span class="col-moves">${
+                c.fixed
+                  ? ""
+                  : `<button class="btn btn-small" data-col-move="${c.id}" data-dir="-1" title="Move up" ${i <= 0 ? "disabled" : ""}>↑</button><button class="btn btn-small" data-col-move="${c.id}" data-dir="1" title="Move down" ${
+                      i >= movable.length - 1 ? "disabled" : ""
+                    }>↓</button>`
+              }</span>
+            </li>`;
+          })
+          .join("")}
+      </ul>
+      ${
+        notOffered.length
+          ? `<p class="hint">Not available here: ${notOffered.map((c) => `${escapeHtml(c.label)} (${escapeHtml(why[c.needs] || "")})`).join(", ")}.</p>`
+          : ""
+      }
+      <div class="dialog-actions">
+        <button class="btn" id="col-reset" ${Cols.isDefaultColumns(layout) ? "disabled" : ""}>Reset to default</button>
+        <button class="btn btn-primary" id="col-done">Done</button>
+      </div>`;
+    const list = body.querySelector("#col-picker");
+    if (list) list.scrollTop = listTop;
+    body.scrollTop = bodyTop;
+    const apply = (next) => {
+      this._deviceColumns = next;
+      this._saveDeviceColumns();
+      this._renderDeviceColumnsDialog();
+      if (this._view === "devices") this._renderDevicesTab();
+    };
+    body.querySelectorAll("[data-col-show]").forEach((cb) =>
+      cb.addEventListener("change", () => apply(Cols.setColumnShown(this._deviceColumns, cb.dataset.colShow, cb.checked)))
+    );
+    body.querySelectorAll("[data-col-move]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        // Moves it one row in this list (hidden columns included), which is the order on screen.
+        const id = btn.dataset.colMove;
+        const dir = Number(btn.dataset.dir);
+        const list = movable.map((c) => c.id);
+        const j = list.indexOf(id) + dir;
+        if (j < 0 || j >= list.length) return;
+        const target = list[j];
+        apply(dir < 0 ? Cols.moveColumnBefore(this._deviceColumns, id, target) : Cols.moveColumnBefore(this._deviceColumns, target, id));
+      })
+    );
+    let dragId = null;
+    body.querySelectorAll(".col-pick[draggable]").forEach((li) => {
+      li.addEventListener("dragstart", (e) => {
+        dragId = li.dataset.col;
+        li.classList.add("dragging");
+        try {
+          e.dataTransfer.setData("text/plain", dragId);
+          e.dataTransfer.effectAllowed = "move";
+        } catch (err) {
+          /* not essential */
+        }
+      });
+      li.addEventListener("dragend", () => li.classList.remove("dragging"));
+      li.addEventListener("dragover", (e) => {
+        if (!dragId || dragId === li.dataset.col) return;
+        e.preventDefault();
+        li.classList.add("drop-target");
+      });
+      li.addEventListener("dragleave", () => li.classList.remove("drop-target"));
+      li.addEventListener("drop", (e) => {
+        e.preventDefault();
+        li.classList.remove("drop-target");
+        if (dragId && dragId !== li.dataset.col) apply(Cols.moveColumnBefore(this._deviceColumns, dragId, li.dataset.col));
+        dragId = null;
+      });
+    });
+    const reset = body.querySelector("#col-reset");
+    if (reset) reset.addEventListener("click", () => apply(Cols.defaultColumns()));
+    body.querySelector("#col-done").addEventListener("click", () => this._closeDialog());
   }
 
   // -------------------------------------------------------------------
@@ -11240,6 +11483,7 @@ export class ZhaBindingMapCard extends HTMLElement {
         // Capability Explorer tab has ever been visited — re-render it in
         // place so a "Checking…" placeholder resolves into a real answer.
         if (this._drawerIeee && this._q("#drawer-body")) this._renderDrawer();
+        if (this._view === "devices") this._renderDevicesTab();
         if (this._explodedDeviceIeee && this._q("#dialog").classList.contains("open")) {
           const d = this._devices.find((x) => x.ieee === this._explodedDeviceIeee);
           if (d) this._renderExplodedView(d);

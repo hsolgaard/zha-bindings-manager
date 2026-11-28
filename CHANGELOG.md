@@ -3,6 +3,14 @@
 All notable changes to ZHA Bindings Manager are documented here.
 
 
+## [1.13.1]
+
+### Fixed
+
+- **The Devices tab's Quirk column** showed the end of the quirk's name for some devices (for example "/ RS-R03AZG)"),
+  because ZHA reports a quirk as "module:Class" or, for a quirks v2 one, "module:(Maker / Model)". It now shows the
+  class name, or the module followed by "(v2)", with the full name when you point at it.
+
 ## [1.13.0]
 
 ### Added

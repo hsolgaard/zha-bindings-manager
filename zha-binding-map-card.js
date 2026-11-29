@@ -21,7 +21,7 @@
  * zha_toolkit MUST be installed (via HACS) and working for bind/unbind/scan
  * to function. See README.md for details.
  *
- * Version: 1.13.3
+ * Version: 1.13.4
  */
 (() => {
   // src/capexplorer-constants.js
@@ -78,7 +78,8 @@
 
   // src/constants.js
   var ZTK_DOMAIN = "zha_toolkit";
-  var CARD_VERSION = "1.13.3";
+  var CARD_VERSION = "1.13.4";
+  var GUIDE_URL = "https://lab.solgaard.uk/zha-bindings-manager/";
   var CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
   var DEFAULT_BINDABLE_OUT_CLUSTERS = [5, 6, 8, 258, 768];
   var MEMBERSHIP_EDGE_COLOR = "#8e24aa";
@@ -2977,6 +2978,7 @@
     <div class="filter-group">
       <div class="filter-group-title">About</div>
       <div class="hint">ZHA Bindings Manager v${CARD_VERSION} \xB7
+        <a href="${GUIDE_URL}" target="_blank" rel="noopener">Guide</a> \xB7
         <a href="${CHANGELOG_URL}" target="_blank" rel="noopener">Changelog</a></div>
       <div id="backend-version-line" class="hint"></div>
     </div>
@@ -3623,6 +3625,19 @@
   }
   function hashForView(view) {
     return `#${TAB_NAMES[view] || TAB_NAMES.graph}`;
+  }
+  var GUIDE_PAGES = {
+    graph: "features/map/",
+    floorplan: "how-to/floor-plan/",
+    table: "features/bindings/",
+    devices: "features/devices/",
+    groups: "features/groups/",
+    capexplorer: "features/capability-explorer/",
+    advanced: "features/advanced/",
+    mesh: "features/network/"
+  };
+  function guideUrlFor(view, base = "https://lab.solgaard.uk/zha-bindings-manager/") {
+    return base + (GUIDE_PAGES[view] || "");
   }
 
   // src/group-support.js
@@ -16179,7 +16194,16 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
   border-bottom: var(--app-header-border-bottom, none);
   box-sizing: border-box; position: sticky; top: 0; z-index: 2;
 }
-.title { font-size: 20px; font-weight: 400; margin-left: 8px; }
+.title { font-size: 20px; font-weight: 400; margin-left: 8px; flex: 1; min-width: 0;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.guide {
+  display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0;
+  color: inherit; text-decoration: none; font-size: 15px;
+  padding: 6px 12px; border-radius: 18px; border: 1px solid currentColor; opacity: 0.9;
+}
+.guide:hover, .guide:focus-visible { opacity: 1; background: rgba(127,127,127,0.15); }
+.guide ha-icon { --mdc-icon-size: 20px; }
+@media (max-width: 480px) { .guide span { display: none; } .guide { padding: 6px 8px; } }
 .content { padding: 8px; box-sizing: border-box; }
 `;
   var ZhaBindingsPanel = class extends HTMLElement {
@@ -16194,8 +16218,15 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
     connectedCallback() {
       if (this._card) return;
       this.shadowRoot.innerHTML = `<style>${STYLE2}</style>
-      <div class="header"><span class="menu"></span><div class="title">ZHA Bindings</div></div>
+      <div class="header"><span class="menu"></span><div class="title">ZHA Bindings Manager</div>
+        <a class="guide" id="guide" href="${GUIDE_URL}" target="_blank" rel="noopener"
+           title="Open the guide to this tab, in a new browser tab"><ha-icon icon="mdi:book-open-variant"></ha-icon><span>Guide</span></a></div>
       <div class="content"></div>`;
+      const guide = this.shadowRoot.querySelector("#guide");
+      const aim = () => {
+        guide.href = guideUrlFor(viewFromHash(window.location.hash) || "graph", GUIDE_URL);
+      };
+      for (const ev of ["pointerdown", "focus", "click"]) guide.addEventListener(ev, aim);
       this._menu = document.createElement("ha-menu-button");
       this.shadowRoot.querySelector(".menu").appendChild(this._menu);
       this._card = document.createElement("zha-binding-map-card");

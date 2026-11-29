@@ -14,9 +14,10 @@ export const ZTK_DOMAIN = "zha_toolkit";
 // provenance, so a community-database record can be judged against what the
 // scanning card actually knew how to verify at the time. Keep in sync with
 // package.json's "version" when cutting a release.
-export const CARD_VERSION = "1.13.3";
+export const CARD_VERSION = "1.13.4";
 
 // Where the toolbar version label and the ⚙ panel's About line link to.
+export const GUIDE_URL = "https://lab.solgaard.uk/zha-bindings-manager/";
 export const CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
 
 // Clusters zha-toolkit binds by default when no explicit cluster is given.

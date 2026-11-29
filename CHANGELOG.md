@@ -3,6 +3,19 @@
 All notable changes to ZHA Bindings Manager are documented here.
 
 
+## [1.13.4]
+
+### Added
+
+- **A Guide link** at the top right of the ZHA Bindings page. It opens the guide's page for the tab you're on (the
+  Map, Bindings, Devices and so on) in a new browser tab. The ⚙ panel's About section links to the guide too, for the
+  card on its own.
+
+### Changed
+
+- **The page's title** reads **ZHA Bindings Manager**, the product's name, instead of "ZHA Bindings". The sidebar entry
+  keeps its shorter name.
+
 ## [1.13.3]
 
 ### Fixed

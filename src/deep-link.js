@@ -54,3 +54,21 @@ export function viewFromHash(hash) {
 export function hashForView(view) {
   return `#${TAB_NAMES[view] || TAB_NAMES.graph}`;
 }
+
+// The guide page for each tab (1.13.4), so the Guide link opens the page
+// about what you're looking at. Anything unknown opens the guide's home.
+const GUIDE_PAGES = {
+  graph: "features/map/",
+  floorplan: "how-to/floor-plan/",
+  table: "features/bindings/",
+  devices: "features/devices/",
+  groups: "features/groups/",
+  capexplorer: "features/capability-explorer/",
+  advanced: "features/advanced/",
+  mesh: "features/network/",
+};
+
+/** The guide address for a view id (the guide's home for anything unknown). */
+export function guideUrlFor(view, base = "https://lab.solgaard.uk/zha-bindings-manager/") {
+  return base + (GUIDE_PAGES[view] || "");
+}

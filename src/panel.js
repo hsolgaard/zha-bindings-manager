@@ -10,6 +10,9 @@
  *
  * Home Assistant sets hass, narrow, route and panel on this element.
  */
+import { GUIDE_URL } from "./constants.js";
+import { viewFromHash, guideUrlFor } from "./deep-link.js";
+
 const STYLE = `
 :host { display: block; min-height: 100vh; background: var(--primary-background-color); }
 .header {
@@ -19,7 +22,16 @@ const STYLE = `
   border-bottom: var(--app-header-border-bottom, none);
   box-sizing: border-box; position: sticky; top: 0; z-index: 2;
 }
-.title { font-size: 20px; font-weight: 400; margin-left: 8px; }
+.title { font-size: 20px; font-weight: 400; margin-left: 8px; flex: 1; min-width: 0;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.guide {
+  display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0;
+  color: inherit; text-decoration: none; font-size: 15px;
+  padding: 6px 12px; border-radius: 18px; border: 1px solid currentColor; opacity: 0.9;
+}
+.guide:hover, .guide:focus-visible { opacity: 1; background: rgba(127,127,127,0.15); }
+.guide ha-icon { --mdc-icon-size: 20px; }
+@media (max-width: 480px) { .guide span { display: none; } .guide { padding: 6px 8px; } }
 .content { padding: 8px; box-sizing: border-box; }
 `;
 
@@ -36,10 +48,18 @@ export class ZhaBindingsPanel extends HTMLElement {
   connectedCallback() {
     if (this._card) return;
     this.shadowRoot.innerHTML = `<style>${STYLE}</style>
-      <div class="header"><span class="menu"></span><div class="title">ZHA Bindings</div></div>
+      <div class="header"><span class="menu"></span><div class="title">ZHA Bindings Manager</div>
+        <a class="guide" id="guide" href="${GUIDE_URL}" target="_blank" rel="noopener"
+           title="Open the guide to this tab, in a new browser tab"><ha-icon icon="mdi:book-open-variant"></ha-icon><span>Guide</span></a></div>
       <div class="content"></div>`;
     // ha-menu-button is Home Assistant's own sidebar toggle; it only shows
     // itself when it's needed (narrow screens or a hidden sidebar).
+    // The Guide link opens the guide's page for the tab you're on; the tab is
+    // in this page's address (#bindings…). Set just before it's followed, so
+    // an ordinary click, a middle-click and "open in new tab" all get it.
+    const guide = this.shadowRoot.querySelector("#guide");
+    const aim = () => { guide.href = guideUrlFor(viewFromHash(window.location.hash) || "graph", GUIDE_URL); };
+    for (const ev of ["pointerdown", "focus", "click"]) guide.addEventListener(ev, aim);
     this._menu = document.createElement("ha-menu-button");
     this.shadowRoot.querySelector(".menu").appendChild(this._menu);
     this._card = document.createElement("zha-binding-map-card");

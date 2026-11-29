@@ -38,3 +38,20 @@ describe("tab in the address (1.10.2)", () => {
     expect(hashForView("nonsense")).toBe("#map");
   });
 });
+
+describe("guideUrlFor", () => {
+  it("opens the guide page for each tab", async () => {
+    const { guideUrlFor } = await import("../src/deep-link.js");
+    const base = "https://lab.solgaard.uk/zha-bindings-manager/";
+    expect(guideUrlFor("graph", base)).toBe(base + "features/map/");
+    expect(guideUrlFor("table", base)).toBe(base + "features/bindings/");
+    expect(guideUrlFor("floorplan", base)).toBe(base + "how-to/floor-plan/");
+    expect(guideUrlFor("advanced", base)).toBe(base + "features/advanced/");
+    expect(guideUrlFor("mesh", base)).toBe(base + "features/network/");
+  });
+  it("opens the guide's home for anything unknown", async () => {
+    const { guideUrlFor } = await import("../src/deep-link.js");
+    expect(guideUrlFor("nope")).toBe("https://lab.solgaard.uk/zha-bindings-manager/");
+    expect(guideUrlFor(null)).toBe("https://lab.solgaard.uk/zha-bindings-manager/");
+  });
+});

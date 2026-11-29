@@ -1,4 +1,4 @@
-import { DEFAULT_SCAN_BATCH_SIZE, DEFAULT_RETRY_COUNT, CARD_VERSION, CHANGELOG_URL } from "./constants.js";
+import { DEFAULT_SCAN_BATCH_SIZE, DEFAULT_RETRY_COUNT, CARD_VERSION, CHANGELOG_URL, GUIDE_URL } from "./constants.js";
 
 export const SHELL_HTML = `
 <div class="card">
@@ -59,6 +59,7 @@ export const SHELL_HTML = `
     <div class="filter-group">
       <div class="filter-group-title">About</div>
       <div class="hint">ZHA Bindings Manager v${CARD_VERSION} ·
+        <a href="${GUIDE_URL}" target="_blank" rel="noopener">Guide</a> ·
         <a href="${CHANGELOG_URL}" target="_blank" rel="noopener">Changelog</a></div>
       <div id="backend-version-line" class="hint"></div>
     </div>

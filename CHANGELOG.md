@@ -3,6 +3,20 @@
 All notable changes to ZHA Bindings Manager are documented here.
 
 
+## [1.13.5]
+
+### Fixed
+
+- **"New capabilities since your version" listed commands the device already had.** Firmware comparison matched
+  commands and attributes by name, and older shared scans (card 0.20 and earlier) recorded raw names such as `add`
+  where newer ones say **Add to group**. The same command then looked new on the newer firmware. Commands and
+  attributes are now matched by cluster and number. This also affects the Capability Explorer's **Compare
+  firmware**, which now shows only real differences.
+- **"Differs by firmware" flags on devices with more than one endpoint.** A command on endpoint 2 but not endpoint 1
+  was counted as changing between firmware versions, even on a single firmware. Only the same endpoint on different
+  firmware is compared now.
+- Capability lists show each command once, by its readable name, instead of both `add` and **Add to group**.
+
 ## [1.13.4]
 
 ### Added

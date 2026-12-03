@@ -444,31 +444,78 @@ export function confidenceStars(entries) {
   return { stars, conflicting: false, totalScans };
 }
 
+// Commands and attributes are matched by cluster and number, never by
+// name alone: older scans (card 0.20 and earlier) recorded raw zigpy names
+// ("add", "reset_fact_default") where newer ones have readable names ("Add
+// to group", "Reset to factory defaults"). Matching by name made the same
+// command look new on the newer firmware (1.13.5 fix). Rows without a
+// numeric id fall back to the lower-cased name.
+export function capabilityRowKey(clusterId, row) {
+  const id = row && row.id;
+  return Number.isFinite(Number(id)) && id !== null && id !== ""
+    ? `${clusterId}#${Number(id)}`
+    : `${clusterId}:${String((row && row.name) || "").toLowerCase()}`;
+}
+
+// Of two names for the same command, the readable one ("Add to group"
+// rather than "add").
+export function readableName(a, b) {
+  if (!a) return b;
+  if (!b) return a;
+  const score = (n) => (/\s/.test(n) ? 2 : 0) + (/[A-Z]/.test(n) ? 1 : 0);
+  return score(b) > score(a) ? b : a;
+}
+
+// key -> readable name, for every command any entry has a row for.
+function commandNames(entries) {
+  const names = new Map();
+  entries.forEach((entry) => {
+    Object.entries(entry.clusters || {}).forEach(([clusterId, cl]) => {
+      (cl.commands_received || []).forEach((row) => {
+        const k = capabilityRowKey(clusterId, row);
+        names.set(k, readableName(names.get(k), row.name));
+      });
+    });
+  });
+  return names;
+}
+
+// Keys of commands confirmed on some firmware versions but not others, on
+// the same endpoint. Entries are per endpoint and firmware, so comparing
+// across endpoints (a multi-endpoint device on one firmware) isn't a
+// firmware difference at all (1.13.5 fix).
+function firmwareDependentKeys(entries) {
+  const out = new Set();
+  const byEndpoint = new Map();
+  entries.forEach((e) => {
+    const k = String(e.endpoint);
+    if (!byEndpoint.has(k)) byEndpoint.set(k, []);
+    byEndpoint.get(k).push(e);
+  });
+  byEndpoint.forEach((group) => {
+    if (new Set(group.map((e) => String(e.firmware))).size < 2) return;
+    const presentKeys = group.map((entry) => {
+      const set = new Set();
+      Object.entries(entry.clusters || {}).forEach(([clusterId, cl]) => {
+        (cl.commands_received || []).filter((r) => r.present === true).forEach((r) => set.add(capabilityRowKey(clusterId, r)));
+      });
+      return set;
+    });
+    commandNames(group).forEach((_, k) => {
+      if (new Set(presentKeys.map((set) => set.has(k))).size > 1) out.add(k);
+    });
+  });
+  return out;
+}
+
 // Given every community entry for one device (all firmware versions), finds
 // capability names (commands or reporting-only cluster names) that aren't
 // consistently present across every firmware version that confirmed them —
 // i.e. capabilities worth flagging as firmware-dependent in Explore mode,
 // rather than listed flatly alongside ones that have never changed.
 export function firmwareDependentCapabilities(entries) {
-  if (entries.length < 2) return new Set();
-
-  // Every command name any entry has an opinion on at all (present or
-  // explicitly not-reported), so a command that vanishes entirely in a
-  // later firmware still counts as "differs" rather than being silently
-  // skipped just because it's absent from that entry's rows.
-  const allNames = new Set();
-  entries.forEach((entry) => {
-    Object.values(entry.clusters || {}).forEach((cl) => {
-      (cl.commands_received || []).forEach((row) => allNames.add(row.name));
-    });
-  });
-
-  const result = new Set();
-  allNames.forEach((name) => {
-    const states = new Set(entries.map((entry) => confirmedCommands(entry).some((c) => c.name === name)));
-    if (states.size > 1) result.add(name);
-  });
-  return result;
+  const names = commandNames(entries);
+  return new Set([...firmwareDependentKeys(entries)].map((k) => names.get(k)));
 }
 
 // Capability Outcomes (PRD v2, Phase 2): turns a device's confirmed
@@ -487,7 +534,8 @@ export function firmwareDependentCapabilities(entries) {
 // capability, matching how the flat-list version showed the bare cluster
 // name as a single tag.
 export function groupCapabilitiesByOutcome(entries) {
-  const fwDependent = firmwareDependentCapabilities(entries);
+  const fwDependent = firmwareDependentKeys(entries);
+  const names = commandNames(entries);
   // All entries passed in here are for one device (one manufacturer/model
   // — see groupByDevice), so any entry's manufacturer works; needed to
   // resolve vendor-private manufacturer-specific cluster names correctly
@@ -502,7 +550,7 @@ export function groupCapabilitiesByOutcome(entries) {
     const outSet = new Set(entry.out_clusters || []);
     Object.entries(entry.clusters || {}).forEach(([clusterId, cluster]) => {
       if (!groups.has(clusterId)) {
-        groups.set(clusterId, { clusterName: cluster.name || clusterId, items: new Set(), isInput: false, isOutput: false });
+        groups.set(clusterId, { clusterName: cluster.name || clusterId, items: new Map(), isInput: false, isOutput: false });
       }
       const g = groups.get(clusterId);
       if (cluster.name) g.clusterName = cluster.name;
@@ -510,7 +558,10 @@ export function groupCapabilitiesByOutcome(entries) {
       if (outSet.has(clusterId)) g.isOutput = true;
       (cluster.commands_received || [])
         .filter((r) => r.present === true)
-        .forEach((r) => g.items.add(r.name));
+        .forEach((r) => {
+          const k = capabilityRowKey(clusterId, r);
+          g.items.set(k, names.get(k) || r.name);
+        });
     });
     // Second pass: seed groups for output-only clusters that never appear
     // in entry.clusters at all (since that's built only from in_clusters)
@@ -520,15 +571,15 @@ export function groupCapabilitiesByOutcome(entries) {
     // formatting applies.
     outSet.forEach((clusterId) => {
       if (groups.has(clusterId)) return;
-      groups.set(clusterId, { clusterName: null, items: new Set(), isInput: false, isOutput: true, unscanned: true });
+      groups.set(clusterId, { clusterName: null, items: new Map(), isInput: false, isOutput: true, unscanned: true });
     });
   });
 
   return [...groups.entries()]
     .map(([clusterId, g]) => {
       const items = [...g.items]
-        .sort()
-        .map((name) => ({ name, firmwareDependent: fwDependent.has(name) }));
+        .map(([k, name]) => ({ name, firmwareDependent: fwDependent.has(k) }))
+        .sort((x, y) => String(x.name).localeCompare(String(y.name)));
       const label = capabilityOutcomePhrase(clusterId, g.clusterName, manufacturer);
       return {
         clusterId,
@@ -1124,16 +1175,24 @@ export function diffFirmware(entryA, entryB) {
       return;
     }
 
-    const presentA = new Set((a.commands_received || []).filter((r) => r.present === true).map((r) => r.name));
-    const presentB = new Set((b.commands_received || []).filter((r) => r.present === true).map((r) => r.name));
-    const addedCommands = [...presentB].filter((n) => !presentA.has(n));
-    const removedCommands = [...presentA].filter((n) => !presentB.has(n));
+    // Keyed by cluster and number (see capabilityRowKey), named with the
+    // readable name either side has.
+    const byKey = (rows) => new Map(rows.map((r) => [capabilityRowKey(clusterId, r), r.name]));
+    const presentA = byKey((a.commands_received || []).filter((r) => r.present === true));
+    const presentB = byKey((b.commands_received || []).filter((r) => r.present === true));
+    const allCmdNames = byKey([...(a.commands_received || []), ...(b.commands_received || [])]);
+    [...(a.commands_received || []), ...(b.commands_received || [])].forEach((r) => {
+      const k = capabilityRowKey(clusterId, r);
+      allCmdNames.set(k, readableName(allCmdNames.get(k), r.name));
+    });
+    const addedCommands = [...presentB.keys()].filter((k) => !presentA.has(k)).map((k) => allCmdNames.get(k));
+    const removedCommands = [...presentA.keys()].filter((k) => !presentB.has(k)).map((k) => allCmdNames.get(k));
 
-    const attrA = new Set((a.attributes_confirmed || []).map((x) => x.name));
-    const attrB = new Set((b.attributes_confirmed || []).map((x) => x.name));
+    const attrA = byKey(a.attributes_confirmed || []);
+    const attrB = byKey(b.attributes_confirmed || []);
     const attributeChanges = [
-      ...[...attrB].filter((n) => !attrA.has(n)).map((n) => ({ name: n, change: "added" })),
-      ...[...attrA].filter((n) => !attrB.has(n)).map((n) => ({ name: n, change: "removed" })),
+      ...[...attrB.keys()].filter((k) => !attrA.has(k)).map((k) => ({ name: attrB.get(k), change: "added" })),
+      ...[...attrA.keys()].filter((k) => !attrB.has(k)).map((k) => ({ name: attrA.get(k), change: "removed" })),
     ];
 
     if (addedCommands.length || removedCommands.length || attributeChanges.length) {

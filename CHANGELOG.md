@@ -3,6 +3,10 @@
 All notable changes to ZHA Bindings Manager are documented here.
 
 
+## [1.14.0b3]
+
+No card changes; released with integration 1.14.0b3 (the card and integration share one version).
+
 ## [1.14.0b2]
 
 ### Fixed

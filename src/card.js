@@ -63,7 +63,7 @@ import { lostSummary, lostFor, lostBindings, repairedDevices, putBackMessage, pu
 import * as Settings from "./settings.js";
 import * as Cols from "./device-columns.js";
 import { SHELL_HTML } from "./template.js";
-import { SUBMISSION_SCHEMA, installationId, environmentOf, deviceFacts, bindingSummary, updateServerFact } from "./submission-context.js";
+import { SUBMISSION_SCHEMA, installationId, environmentOf, deviceFacts, bindingSummary, updateServerFact, roleOf } from "./submission-context.js";
 import { LocalStorageProvider } from "./storage/local-storage-provider.js";
 import { HaStorageProvider } from "./storage/ha-storage-provider.js";
 import {
@@ -8267,7 +8267,13 @@ export class ZhaBindingMapCard extends HTMLElement {
 
     this._q("#dialog-title").textContent = `Endpoints and clusters: ${this._deviceLabel(d)}`;
     const epCount = this._deviceEndpointsIncludingGP(d).length;
-    const checkAllBtn = epCount
+    // 1.14.0: the coordinator can't be scanned (it doesn't answer discovery
+    // questions about itself; they time out), and its make, model and
+    // firmware already go with every shared result.
+    const isCoord = roleOf(d) === "coordinator";
+    const checkAllBtn = isCoord
+      ? `<div class="ep-check-all"><span class="muted">The coordinator can't be scanned: it doesn't answer these questions about itself, so a check would only time out. Its make, model and firmware are included with everything you share anyway.</span></div>`
+      : epCount
       ? `<div class="ep-check-all">${
           this._checkingAll && normIeee(this._checkingAll) === normIeee(d.ieee)
             ? `<span class="muted">Checking each endpoint's supported commands in turn…</span>`
@@ -8696,7 +8702,7 @@ export class ZhaBindingMapCard extends HTMLElement {
     // (zigbee-capabilities#387). Once any check has ended, its declared
     // endpoints and clusters can still be shared, so the device isn't stuck.
     const endedCount = epIds.filter((ep) => ["done", "timeout", "stopped", "error"].includes(statusOf(ep))).length;
-    if (!endedCount) return "";
+    if (!endedCount || roleOf(d) === "coordinator") return "";
 
     if (this._shareDraft && this._shareDraft.key === d.ieee) {
       return `<div class="device-share-section">${this._shareDraftHtml(this._shareDraft)}</div>`;

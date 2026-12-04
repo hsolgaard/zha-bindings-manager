@@ -3,18 +3,7 @@
 All notable changes to ZHA Bindings Manager are documented here.
 
 
-## [1.14.0b3]
-
-No card changes; released with integration 1.14.0b3 (the card and integration share one version).
-
-## [1.14.0b2]
-
-### Fixed
-
-- **Shared results showed the coordinator's firmware blank.** Home Assistant doesn't keep firmware for the
-  coordinator, so it's now read from zigpy by the integration (1.14.0b2 or later).
-
-## [1.14.0b1]
+## [1.14.0]
 
 ### Changed
 
@@ -32,12 +21,16 @@ No card changes; released with integration 1.14.0b3 (the card and integration sh
   groups or the coordinator, which clusters, and the make and model of the devices it's bound to, never which ones)
   and whether it gets firmware updates from the coordinator or another device.
 - **Network reports count presses made after a light's address changed**, not just the ones that were missed, so the
-  database can tell whether address changes make misses more likely. Needs integration 1.14.0b1.
+  database can tell whether address changes make misses more likely. Needs the integration.
 - **Capability Explorer:** no more confidence stars. Evidence is shown as counts (scans and firmware versions), as on
   the website; stars only ever mean owners' ratings. Scans that disagree with each other are still flagged.
 - **Capability Explorer scan counts** no longer add up every endpoint: a 4-endpoint device scanned twice showed 8.
 - Clearer capability names, matching the website: **Colour control**, **Light level sensing**, **Security and
   contact sensing**, **Firmware update support**.
+- **The coordinator's firmware** is included in what you share. Home Assistant doesn't keep it, so the integration
+  reads it from zigpy.
+- **The coordinator's endpoints view no longer offers a scan.** A coordinator doesn't answer these questions about
+  itself, so the check only timed out; its details already go with everything you share.
 
 Still never shared: Zigbee or IP addresses, device or area names, entity IDs, or the names of what a device is bound
 to.

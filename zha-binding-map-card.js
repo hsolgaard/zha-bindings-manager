@@ -21,7 +21,7 @@
  * zha_toolkit MUST be installed (via HACS) and working for bind/unbind/scan
  * to function. See README.md for details.
  *
- * Version: 1.14.0b1
+ * Version: 1.14.0b2
  */
 (() => {
   // src/capexplorer-constants.js
@@ -79,7 +79,7 @@
 
   // src/constants.js
   var ZTK_DOMAIN = "zha_toolkit";
-  var CARD_VERSION = "1.14.0b1";
+  var CARD_VERSION = "1.14.0b2";
   var GUIDE_URL = "https://lab.solgaard.uk/zha-bindings-manager/";
   var CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
   var DEFAULT_BINDABLE_OUT_CLUSTERS = [5, 6, 8, 258, 768];
@@ -2491,7 +2491,7 @@
       card_version: cardVersion,
       period: { days: Math.round((nowMs - since) / (24 * HOUR) * 10) / 10 },
       system: "zha",
-      coordinator: { manufacturer: coord.manufacturer || "", model: coord.model || "", firmware: firmwareOf(coord) || "" },
+      coordinator: { manufacturer: coord.manufacturer || "", model: coord.model || "", firmware: firmwareOf(coord) || context && context.environment && context.environment.coordinator && context.environment.coordinator.firmware || "" },
       network: {
         devices: list2.length,
         routers: list2.filter((d) => roleOf(d) === "router").length,
@@ -3240,7 +3240,9 @@
       ha_version: hassVersion || "",
       zigpy_version: integration.zigpy_version || "",
       radio_type: integration.radio_type || "",
-      coordinator: { manufacturer: coord.manufacturer || "", model: coord.model || "", firmware: firmwareOf(coord) || "" },
+      // Home Assistant keeps no firmware for the coordinator; the integration
+      // (1.14.0b2+) reads it from zigpy.
+      coordinator: { manufacturer: coord.manufacturer || "", model: coord.model || "", firmware: firmwareOf(coord) || integration.coordinator_firmware || "" },
       card_version: cardVersion || "",
       integration_version: integration.version || ""
     };
@@ -3423,7 +3425,7 @@
      *  - bundledCardVersion: the card version the integration ships (1.0.0+).
      *  Unknown values are null. */
     static async probe(hass) {
-      const none = { installed: false, available: false, version: null, bundledCardVersion: null, experimental: false, watch: false, replace: false, evidence: false, directUnbind: false, settingsBackup: false, otaServer: false, lqi: null, installationId: null, radioType: null, zigpyVersion: null };
+      const none = { installed: false, available: false, version: null, bundledCardVersion: null, experimental: false, watch: false, replace: false, evidence: false, directUnbind: false, settingsBackup: false, otaServer: false, lqi: null, installationId: null, radioType: null, zigpyVersion: null, coordinatorFirmware: null };
       try {
         const res = await hass.connection.sendMessagePromise({ type: WS_GET_CAPABILITIES });
         if (!res || !res.available) return none;
@@ -3451,6 +3453,7 @@
           installationId: str(res.installation_id),
           radioType: str(res.environment && res.environment.radio_type),
           zigpyVersion: str(res.environment && res.environment.zigpy_version),
+          coordinatorFirmware: str(res.environment && res.environment.coordinator_firmware),
           lqi: res.lqi_thresholds && Number.isInteger(res.lqi_thresholds.good) && Number.isInteger(res.lqi_thresholds.weak) ? { good: res.lqi_thresholds.good, weak: res.lqi_thresholds.weak } : null
         };
       } catch (e) {
@@ -5824,7 +5827,7 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
       this._directUnbind = !!probe.directUnbind;
       this._settingsEnabled = !!probe.settingsBackup;
       this._otaEnabled = !!probe.otaServer;
-      this._integrationEnv = { version: probe.version || "", radio_type: probe.radioType || "", zigpy_version: probe.zigpyVersion || "" };
+      this._integrationEnv = { version: probe.version || "", radio_type: probe.radioType || "", zigpy_version: probe.zigpyVersion || "", coordinator_firmware: probe.coordinatorFirmware || "" };
       this._installationIdFromIntegration = probe.installationId || null;
       if (this._api) {
         this._api.watchEnabled = this._watchEnabled;

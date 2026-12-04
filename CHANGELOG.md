@@ -3,6 +3,13 @@
 All notable changes to ZHA Bindings Manager are documented here.
 
 
+## [1.14.0b2]
+
+### Fixed
+
+- **Shared results showed the coordinator's firmware blank.** Home Assistant doesn't keep firmware for the
+  coordinator, so it's now read from zigpy by the integration (1.14.0b2 or later).
+
 ## [1.14.0b1]
 
 ### Changed

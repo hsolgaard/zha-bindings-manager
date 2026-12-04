@@ -51,7 +51,7 @@ export class HaStorageProvider extends StorageProvider {
    *  - bundledCardVersion: the card version the integration ships (1.0.0+).
    *  Unknown values are null. */
   static async probe(hass) {
-    const none = { installed: false, available: false, version: null, bundledCardVersion: null, experimental: false, watch: false, replace: false, evidence: false, directUnbind: false, settingsBackup: false, otaServer: false, lqi: null, installationId: null, radioType: null, zigpyVersion: null };
+    const none = { installed: false, available: false, version: null, bundledCardVersion: null, experimental: false, watch: false, replace: false, evidence: false, directUnbind: false, settingsBackup: false, otaServer: false, lqi: null, installationId: null, radioType: null, zigpyVersion: null, coordinatorFirmware: null };
     try {
       const res = await hass.connection.sendMessagePromise({ type: WS_GET_CAPABILITIES });
       if (!res || !res.available) return none;
@@ -79,6 +79,7 @@ export class HaStorageProvider extends StorageProvider {
         installationId: str(res.installation_id),
         radioType: str(res.environment && res.environment.radio_type),
         zigpyVersion: str(res.environment && res.environment.zigpy_version),
+        coordinatorFirmware: str(res.environment && res.environment.coordinator_firmware),
         lqi:
           res.lqi_thresholds && Number.isInteger(res.lqi_thresholds.good) && Number.isInteger(res.lqi_thresholds.weak)
             ? { good: res.lqi_thresholds.good, weak: res.lqi_thresholds.weak }

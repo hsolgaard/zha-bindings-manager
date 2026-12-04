@@ -3,6 +3,34 @@
 All notable changes to ZHA Bindings Manager are documented here.
 
 
+## [1.14.0b1]
+
+### Changed
+
+- **What you share with the community database now says more** (schema 2). Every shared scan, binding test, device
+  answers and network report includes:
+  - **An installation ID:** a random code made once for your Home Assistant (once per browser without the
+    integration). It only links your own submissions together, so the database can count homes instead of
+    submissions. It isn't based on any address and can't identify you.
+  - **What it ran on:** Home Assistant and zigpy versions, radio type, the coordinator's make, model and firmware,
+    and the card and integration versions.
+- **Shared scans now include firmware even when the device couldn't be read** (a sleeping remote, for example). The
+  firmware and hardware version Home Assistant already holds for the device are added.
+- **Shared scans also say** whether the device is a router or end device, its power source, its manufacturer code
+  and the quirk applied (name only), and, when they've been read, a summary of its bindings (how many, to devices,
+  groups or the coordinator, which clusters, and the make and model of the devices it's bound to, never which ones)
+  and whether it gets firmware updates from the coordinator or another device.
+- **Network reports count presses made after a light's address changed**, not just the ones that were missed, so the
+  database can tell whether address changes make misses more likely. Needs integration 1.14.0b1.
+- **Capability Explorer:** no more confidence stars. Evidence is shown as counts (scans and firmware versions), as on
+  the website; stars only ever mean owners' ratings. Scans that disagree with each other are still flagged.
+- **Capability Explorer scan counts** no longer add up every endpoint: a 4-endpoint device scanned twice showed 8.
+- Clearer capability names, matching the website: **Colour control**, **Light level sensing**, **Security and
+  contact sensing**, **Firmware update support**.
+
+Still never shared: Zigbee or IP addresses, device or area names, entity IDs, or the names of what a device is bound
+to.
+
 ## [1.13.5]
 
 ### Fixed

@@ -63,6 +63,7 @@ import { lostSummary, lostFor, lostBindings, repairedDevices, putBackMessage, pu
 import * as Settings from "./settings.js";
 import * as Cols from "./device-columns.js";
 import { SHELL_HTML } from "./template.js";
+import { SUBMISSION_SCHEMA, installationId, environmentOf, deviceFacts, bindingSummary, updateServerFact } from "./submission-context.js";
 import { LocalStorageProvider } from "./storage/local-storage-provider.js";
 import { HaStorageProvider } from "./storage/ha-storage-provider.js";
 import {
@@ -141,6 +142,7 @@ import {
   discoveryForDevice,
   useCaseTags,
   confidenceStars,
+  scansOf,
   deviceOverview,
   CAPABILITY_ROLE_LABEL,
   CAPABILITY_ROLE_EXPLANATION,
@@ -660,6 +662,9 @@ export class ZhaBindingMapCard extends HTMLElement {
     this._directUnbind = !!probe.directUnbind;
     this._settingsEnabled = !!probe.settingsBackup;
     this._otaEnabled = !!probe.otaServer;
+    // 1.14.0: submission schema 2 (installation ID and environment).
+    this._integrationEnv = { version: probe.version || "", radio_type: probe.radioType || "", zigpy_version: probe.zigpyVersion || "" };
+    this._installationIdFromIntegration = probe.installationId || null;
     if (this._api) {
       this._api.watchEnabled = this._watchEnabled;
       this._api.directUnbind = this._directUnbind;
@@ -2102,6 +2107,7 @@ export class ZhaBindingMapCard extends HTMLElement {
       const record = buildNetworkReport(res, this._devices.filter((d) => !this._isRemovedDevice(d.ieee)), {
         firmwareOf: (d) => this._firmwareOf(d),
         cardVersion: CARD_VERSION,
+        context: this._submissionContext(),
       });
       const issue = reportIssue(record);
       body.innerHTML = `<div class="flow">
@@ -2820,7 +2826,7 @@ export class ZhaBindingMapCard extends HTMLElement {
         }
         const mine = this._answersStoreRead("zbm-device-answers")[ieee];
         const fwText = fw.sw_build_id || fw.registry_sw_version;
-        const record = buildRecord(q, d, fw, { ...draft, firmwareChanged: !!(mine && mine.firmware && mine.firmware !== fwText) }, CARD_VERSION);
+        const record = { ...buildRecord(q, d, fw, { ...draft, firmwareChanged: !!(mine && mine.firmware && mine.firmware !== fwText) }, CARD_VERSION), ...this._submissionContext() };
         window.open(answersIssueUrl(record), "_blank", "noopener");
         const all = this._answersStoreRead("zbm-device-answers");
         const { ieee: _i, ...keep } = draft;
@@ -5907,7 +5913,7 @@ export class ZhaBindingMapCard extends HTMLElement {
   _flowReport() {
     const f = this._flow;
     const src = this._flowSource();
-    return buildBehaviourReport({
+    const report = buildBehaviourReport({
       manufacturer: src.manufacturer,
       model: src.model,
       firmware: this._flowFirmware(),
@@ -5918,6 +5924,7 @@ export class ZhaBindingMapCard extends HTMLElement {
       result: f.result,
       cardVersion: CARD_VERSION,
     });
+    return { ...report, schema: SUBMISSION_SCHEMA, ...this._submissionContext() };
   }
 
   _flowShareKey() {
@@ -8902,6 +8909,22 @@ export class ZhaBindingMapCard extends HTMLElement {
     return [...new Set(clusters.map((c) => c.endpoint_id))].sort((a, b) => a - b);
   }
 
+  /** 1.14.0 (schema 2): which home a submission came from, as a random
+   *  installation ID, and what it ran on. Added to every kind of
+   *  submission so the database can count homes, not submissions. */
+  _submissionContext() {
+    return {
+      installation_id: installationId(this._installationIdFromIntegration),
+      environment: environmentOf({
+        hassVersion: (this._hass && this._hass.config && this._hass.config.version) || "",
+        devices: this._devices,
+        firmwareOf: (d) => this._firmwareOf(d),
+        cardVersion: CARD_VERSION,
+        integration: this._integrationEnv || {},
+      }),
+    };
+  }
+
   /** Assembles the shareable capability record for a whole device — one
    *  GitHub issue covers every endpoint, not one issue per endpoint.
    *  MattWestb's STARKVIND example showed the old one-record-per-endpoint
@@ -8957,11 +8980,25 @@ export class ZhaBindingMapCard extends HTMLElement {
       };
     });
 
+    // Schema 2: when the device couldn't be read during the scan (a sleeping
+    // remote), the firmware Home Assistant's device registry holds for it.
+    const reg = this._haDeviceRegistryEntry(d.ieee);
+    if (reg && reg.sw_version) identity = { ...identity, registry_firmware: String(reg.sw_version) };
+    if (reg && reg.hw_version && !identity.hw_version) identity = { ...identity, hw_version: String(reg.hw_version) };
+    const observed = {};
+    const bindings = bindingSummary(this._bindings.has(normIeee(d.ieee)) ? this._bindings.get(normIeee(d.ieee)) : null, this._devices);
+    if (bindings) observed.bindings = bindings;
+    const ota = updateServerFact(this._otaServers && this._otaServers.get(normIeee(d.ieee)));
+    if (ota) observed.update_server = ota;
     return {
+      schema: SUBMISSION_SCHEMA,
       manufacturer: d.manufacturer || null,
       model: d.model || null,
       identity,
+      device: deviceFacts(d),
+      ...(Object.keys(observed).length ? { observed } : {}),
       endpoints,
+      ...this._submissionContext(),
       provenance: {
         submitted_at: new Date().toISOString(),
         card_version: CARD_VERSION,
@@ -11671,22 +11708,14 @@ export class ZhaBindingMapCard extends HTMLElement {
     return d.toLocaleDateString(undefined, { month: "short", year: "numeric" });
   }
 
-  // Renders confidenceStars()' rating as a filled/empty star string (★★★★☆)
-  // — or, when the community's own scans conflict with each other, a
-  // distinct "Conflicting" callout instead of a star count, since that's a
-  // data-quality flag rather than simply "less mature evidence" (see
-  // confidenceStars' own doc comment). The full scan count is always in
-  // the tooltip, never hidden — this is a friendlier headline, not a
-  // replacement for the real evidence.
+  // 1.14.0: no stars for evidence. Stars only ever mean owner ratings (as on
+  // the website); evidence is shown as plain counts. Scans that disagree with
+  // each other still get a callout, since that's a data-quality flag.
   _capExpStarsHtml(rating) {
     if (rating.conflicting) {
-      return `<span class="capexp-trust-stars capexp-trust-conflict" title="Community confidence: the community's own scans disagree with each other for this device — see Technical evidence below">⚠ Conflicting</span>`;
+      return `<span class="capexp-trust-stars capexp-trust-conflict" title="The community's own scans disagree with each other for this device. See Technical evidence below.">⚠ Scans disagree</span>`;
     }
-    const filled = "★".repeat(rating.stars);
-    const empty = "☆".repeat(5 - rating.stars);
-    return `<span class="capexp-trust-stars" title="Community confidence: ${rating.stars}/5, based on ${
-      rating.totalScans
-    } scan${rating.totalScans === 1 ? "" : "s"}">${filled}${empty}</span>`;
+    return "";
   }
 
   // Shared by Explore My Devices and Find a Device — one compact
@@ -11696,11 +11725,11 @@ export class ZhaBindingMapCard extends HTMLElement {
     return `<div class="capexp-trust-panel">
       ${this._capExpStarsHtml(rating)}
       <div class="capexp-trust-text">
-        <span class="capexp-trust-label">Community confidence</span>
+        <span class="capexp-trust-label">Community evidence</span>
         <span class="capexp-evidence-tag" title="Evidence level: this is based on what the device itself reported during a scan. Community-observed, function-verified and integration-confirmed evidence aren't tracked yet — this is the only evidence tier that exists so far.">Reported by device</span>
         <div class="capexp-trust-detail muted">
           ${fwCount} firmware version${fwCount === 1 ? "" : "s"}${fwLabel ? ` (${escapeHtml(fwLabel)})` : ""} ·
-          ${totalScans} observation${totalScans === 1 ? "" : "s"}${
+          ${totalScans} scan${totalScans === 1 ? "" : "s"}${
       lastSeen ? ` · last confirmed ${escapeHtml(this._capExpFormatDate(lastSeen))}` : ""
     }
         </div>
@@ -11982,7 +12011,7 @@ export class ZhaBindingMapCard extends HTMLElement {
             const expanded = this._capExpExpanded.has(key);
             const fw = firmwareVersions(m.entries);
             const fwLabel = fw.length ? fw.map((f) => (f === null ? "unknown" : f)).join(", ") : "unknown";
-            const totalScans = m.entries.reduce((sum, e) => sum + (e.scan_count || 0), 0);
+            const totalScans = scansOf(m.entries);
 
             // "Supports" = every confirmed command, grouped under a plain-
             // English outcome heading per cluster (see

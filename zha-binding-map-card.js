@@ -21,13 +21,14 @@
  * zha_toolkit MUST be installed (via HACS) and working for bind/unbind/scan
  * to function. See README.md for details.
  *
- * Version: 1.13.5
+ * Version: 1.14.0b1
  */
 (() => {
   // src/capexplorer-constants.js
   var CAPABILITY_DB_REPO = "hsolgaard/zigbee-capabilities";
   var CAPABILITY_OUTCOME_PHRASE = {
     5: "Scene control",
+    25: "Firmware update support",
     6: "On/off control",
     7: "On/off switch configuration",
     8: "Brightness control",
@@ -37,16 +38,16 @@
     513: "Thermostat control",
     514: "Fan speed control",
     515: "Dehumidification control",
-    768: "Color control",
+    768: "Colour control",
     769: "Ballast control",
-    1024: "Illuminance sensing",
-    1025: "Illuminance level sensing",
+    1024: "Light level sensing",
+    1025: "Light level sensing (levels)",
     1026: "Temperature sensing",
     1027: "Pressure sensing",
     1028: "Flow sensing",
     1029: "Humidity sensing",
     1030: "Occupancy sensing",
-    1280: "Motion/intrusion alarm",
+    1280: "Security and contact sensing",
     1281: "Alarm control (ACE)",
     1282: "Siren/warning device",
     1794: "Energy metering",
@@ -78,7 +79,7 @@
 
   // src/constants.js
   var ZTK_DOMAIN = "zha_toolkit";
-  var CARD_VERSION = "1.13.5";
+  var CARD_VERSION = "1.14.0b1";
   var GUIDE_URL = "https://lab.solgaard.uk/zha-bindings-manager/";
   var CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
   var DEFAULT_BINDABLE_OUT_CLUSTERS = [5, 6, 8, 258, 768];
@@ -1136,6 +1137,16 @@
   };
 
   // src/capexplorer.js
+  function scansOf(entries) {
+    const perFw = /* @__PURE__ */ new Map();
+    (entries || []).forEach((e) => {
+      const k = String(e.firmware || "unknown");
+      perFw.set(k, Math.max(perFw.get(k) || 0, e.scan_count || 0));
+    });
+    let n = 0;
+    perFw.forEach((v) => n += v);
+    return n;
+  }
   function slugify(s) {
     return (s || "unknown").toString().toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "unknown";
   }
@@ -1326,7 +1337,7 @@
       const first = entries[0];
       const rating = confidenceStars(entries);
       const fw = firmwareVersions(entries);
-      const totalScans = entries.reduce((sum, e) => sum + (e.scan_count || 0), 0);
+      const totalScans = scansOf(entries);
       const lastSeenTimes = entries.map((e) => e.last_seen).filter(Boolean).sort();
       results.push({
         manufacturerSlug: first.manufacturer_slug,
@@ -1372,7 +1383,7 @@
         (cluster) => (cluster.commands_received || []).some((row) => row.conflicting)
       )
     );
-    const totalScans = (entries || []).reduce((sum, e) => sum + (e.scan_count || 0), 0);
+    const totalScans = scansOf(entries);
     if (anyConflicting) return { stars: null, conflicting: true, totalScans };
     let stars;
     if (totalScans >= 20) stars = 5;
@@ -1499,7 +1510,7 @@
   var USE_CASE_RULES = [
     { id: "switch-onoff", clusterId: "0x0006", kind: "command", label: "Switch things on/off", attribute: "on/off state" },
     { id: "dimmer", clusterId: "0x0008", kind: "command", label: "Dim brightness / adjust level", attribute: "brightness" },
-    { id: "color", clusterId: "0x0300", kind: "command", label: "Color control", attribute: "color" },
+    { id: "color", clusterId: "0x0300", kind: "command", label: "Colour control", attribute: "color" },
     { id: "lock", clusterId: "0x0101", kind: "command", label: "Lock / unlock", attribute: "lock state" },
     { id: "cover", clusterId: "0x0102", kind: "command", label: "Open / close covers", attribute: "open/close position" },
     { id: "thermostat", clusterId: "0x0201", kind: "command", label: "Control heating / cooling", attribute: "heating/cooling setpoint" },
@@ -1624,7 +1635,7 @@
     let mostConfirmed = null;
     byDevice.forEach((entries, deviceKey2) => {
       if (!entries[0].manufacturer || !entries[0].model) return;
-      const total = entries.reduce((sum, e) => sum + (e.scan_count || 0), 0);
+      const total = scansOf(entries);
       if (total >= minScansForMostConfirmed && (!mostConfirmed || total > mostConfirmed.total)) {
         mostConfirmed = { deviceKey: deviceKey2, manufacturer: entries[0].manufacturer, model: entries[0].model, total };
       }
@@ -2465,7 +2476,7 @@
     if (t.includes("end")) return "end_device";
     return "unknown";
   };
-  function buildNetworkReport(res, devices, { firmwareOf = () => "", cardVersion = "", nowMs = Date.now() } = {}) {
+  function buildNetworkReport(res, devices, { firmwareOf = () => "", cardVersion = "", nowMs = Date.now(), context = null } = {}) {
     const since = Date.parse(res && res.since || "") || nowMs;
     const list2 = [...devices || []].sort((a, b) => roleOf(a).localeCompare(roleOf(b)) || String(a.model || "").localeCompare(String(b.model || "")));
     const ids2 = /* @__PURE__ */ new Map();
@@ -2475,7 +2486,8 @@
     const coord = list2.find((d) => roleOf(d) === "coordinator") || {};
     const record = {
       kind: "network_report",
-      schema: 1,
+      schema: context ? 2 : 1,
+      ...context || {},
       card_version: cardVersion,
       period: { days: Math.round((nowMs - since) / (24 * HOUR) * 10) / 10 },
       system: "zha",
@@ -2505,7 +2517,13 @@
       const [remote, light] = key.split("|");
       const r = ids2.get(normIeee(remote));
       const l = ids2.get(normIeee(light));
-      if (r && l) record.pairs.push({ remote: r, light: l, presses: p.presses || 0, followed: p.followed || 0, missed: p.missed || 0 });
+      if (!r || !l) continue;
+      const pair = { remote: r, light: l, presses: p.presses || 0, followed: p.followed || 0, missed: p.missed || 0 };
+      if (Number.isInteger(p.presses_after_change)) {
+        pair.presses_after_change = p.presses_after_change;
+        pair.missed_after_change = p.missed_after_change || 0;
+      }
+      record.pairs.push(pair);
     }
     for (const m of res && res.misses || []) {
       const r = ids2.get(normIeee(m.remote));
@@ -3182,6 +3200,93 @@
   </div>
 </div>`;
 
+  // src/submission-context.js
+  var SUBMISSION_SCHEMA = 2;
+  var LOCAL_ID_KEY = "zha-bindings-manager:installation-id";
+  var ID = /^[0-9a-f]{16}$/;
+  function randomId() {
+    const bytes = new Uint8Array(8);
+    (globalThis.crypto || window.crypto).getRandomValues(bytes);
+    return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  function installationId(fromIntegration, storage = globalThis.localStorage) {
+    if (typeof fromIntegration === "string" && ID.test(fromIntegration)) return fromIntegration;
+    try {
+      let id = storage && storage.getItem(LOCAL_ID_KEY);
+      if (!ID.test(id || "")) {
+        id = randomId();
+        if (storage) storage.setItem(LOCAL_ID_KEY, id);
+      }
+      return id;
+    } catch (e) {
+      return null;
+    }
+  }
+  var roleOf2 = (d) => {
+    const t = String(d && d.device_type || "").toLowerCase();
+    if (t.includes("coordinator")) return "coordinator";
+    if (t.includes("router")) return "router";
+    if (t.includes("end")) return "end_device";
+    return "unknown";
+  };
+  var powerOf = (d) => {
+    const p = String(d && d.power_source || "");
+    return /battery/i.test(p) ? "battery" : /mains/i.test(p) ? "mains" : p ? "other" : "unknown";
+  };
+  function environmentOf({ hassVersion, devices, firmwareOf = () => "", cardVersion, integration = {} }) {
+    const coord = (devices || []).find((d) => roleOf2(d) === "coordinator") || {};
+    const env = {
+      system: "zha",
+      ha_version: hassVersion || "",
+      zigpy_version: integration.zigpy_version || "",
+      radio_type: integration.radio_type || "",
+      coordinator: { manufacturer: coord.manufacturer || "", model: coord.model || "", firmware: firmwareOf(coord) || "" },
+      card_version: cardVersion || "",
+      integration_version: integration.version || ""
+    };
+    return env;
+  }
+  function deviceFacts(d) {
+    const code = Number(d && d.manufacturer_code);
+    return {
+      role: roleOf2(d),
+      power_source: powerOf(d),
+      manufacturer_code: Number.isInteger(code) && code > 0 ? code : null,
+      quirk: d && d.quirk_applied ? String(d.quirk_class || "applied").split(".").pop().slice(0, 80) : null
+    };
+  }
+  function bindingSummary(bindings, devices) {
+    if (!Array.isArray(bindings)) return null;
+    const byIeee = new Map((devices || []).map((d) => [normIeee(d.ieee), d]));
+    const out = { count: bindings.length, to: { device: 0, group: 0, coordinator: 0 }, clusters: {}, target_models: [] };
+    const models = /* @__PURE__ */ new Set();
+    for (const b of bindings) {
+      const hex2 = `0x${Number(b.clusterId).toString(16).padStart(4, "0")}`;
+      out.clusters[hex2] = (out.clusters[hex2] || 0) + 1;
+      if (b.isGroup) {
+        out.to.group++;
+        continue;
+      }
+      const t = byIeee.get(normIeee(b.targetIeee));
+      if (t && roleOf2(t) === "coordinator") {
+        out.to.coordinator++;
+        continue;
+      }
+      out.to.device++;
+      if (t && (t.manufacturer || t.model)) models.add(`${t.manufacturer || ""}|${t.model || ""}`);
+    }
+    out.target_models = [...models].sort().slice(0, 20).map((k) => {
+      const [manufacturer, model] = k.split("|");
+      return { manufacturer, model };
+    });
+    return out;
+  }
+  function updateServerFact(res) {
+    if (!res || res.status !== "ok") return null;
+    if (res.not_set) return "not_set";
+    return res.is_coordinator ? "coordinator" : "another_device";
+  }
+
   // src/storage/storage-provider.js
   var StorageProvider = class {
     /**
@@ -3318,7 +3423,7 @@
      *  - bundledCardVersion: the card version the integration ships (1.0.0+).
      *  Unknown values are null. */
     static async probe(hass) {
-      const none = { installed: false, available: false, version: null, bundledCardVersion: null, experimental: false, watch: false, replace: false, evidence: false, directUnbind: false, settingsBackup: false, otaServer: false, lqi: null };
+      const none = { installed: false, available: false, version: null, bundledCardVersion: null, experimental: false, watch: false, replace: false, evidence: false, directUnbind: false, settingsBackup: false, otaServer: false, lqi: null, installationId: null, radioType: null, zigpyVersion: null };
       try {
         const res = await hass.connection.sendMessagePromise({ type: WS_GET_CAPABILITIES });
         if (!res || !res.available) return none;
@@ -3342,6 +3447,10 @@
           // 1.12.0: device configuration backups and update-server reads.
           settingsBackup: !!(res.features && res.features.settings_backup === true),
           otaServer: !!(res.features && res.features.ota_server === true),
+          // 1.14.0: submission schema 2.
+          installationId: str(res.installation_id),
+          radioType: str(res.environment && res.environment.radio_type),
+          zigpyVersion: str(res.environment && res.environment.zigpy_version),
           lqi: res.lqi_thresholds && Number.isInteger(res.lqi_thresholds.good) && Number.isInteger(res.lqi_thresholds.weak) ? { good: res.lqi_thresholds.good, weak: res.lqi_thresholds.weak } : null
         };
       } catch (e) {
@@ -5715,6 +5824,8 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
       this._directUnbind = !!probe.directUnbind;
       this._settingsEnabled = !!probe.settingsBackup;
       this._otaEnabled = !!probe.otaServer;
+      this._integrationEnv = { version: probe.version || "", radio_type: probe.radioType || "", zigpy_version: probe.zigpyVersion || "" };
+      this._installationIdFromIntegration = probe.installationId || null;
       if (this._api) {
         this._api.watchEnabled = this._watchEnabled;
         this._api.directUnbind = this._directUnbind;
@@ -6939,7 +7050,8 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
       if (this._evidenceShare) {
         const record = buildNetworkReport(res, this._devices.filter((d) => !this._isRemovedDevice(d.ieee)), {
           firmwareOf: (d) => this._firmwareOf(d),
-          cardVersion: CARD_VERSION
+          cardVersion: CARD_VERSION,
+          context: this._submissionContext()
         });
         const issue = reportIssue(record);
         body.innerHTML = `<div class="flow">
@@ -7533,7 +7645,7 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
           }
           const mine = this._answersStoreRead("zbm-device-answers")[ieee];
           const fwText = fw.sw_build_id || fw.registry_sw_version;
-          const record = buildRecord(q, d, fw, { ...draft, firmwareChanged: !!(mine && mine.firmware && mine.firmware !== fwText) }, CARD_VERSION);
+          const record = { ...buildRecord(q, d, fw, { ...draft, firmwareChanged: !!(mine && mine.firmware && mine.firmware !== fwText) }, CARD_VERSION), ...this._submissionContext() };
           window.open(issueUrl(record), "_blank", "noopener");
           const all = this._answersStoreRead("zbm-device-answers");
           const { ieee: _i, ...keep } = draft;
@@ -10163,7 +10275,7 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
     _flowReport() {
       const f = this._flow;
       const src = this._flowSource();
-      return buildBehaviourReport({
+      const report = buildBehaviourReport({
         manufacturer: src.manufacturer,
         model: src.model,
         firmware: this._flowFirmware(),
@@ -10174,6 +10286,7 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
         result: f.result,
         cardVersion: CARD_VERSION
       });
+      return { ...report, schema: SUBMISSION_SCHEMA, ...this._submissionContext() };
     }
     _flowShareKey() {
       return `zbm:flow-shared:${this._flowSlugKey()}|${firmwareKey2(this._flowFirmware())}|${this._flowBehaviour()}`;
@@ -12685,6 +12798,21 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
       const clusters = this._clusterCache.get(d.ieee) || [];
       return [...new Set(clusters.map((c) => c.endpoint_id))].sort((a, b) => a - b);
     }
+    /** 1.14.0 (schema 2): which home a submission came from, as a random
+     *  installation ID, and what it ran on. Added to every kind of
+     *  submission so the database can count homes, not submissions. */
+    _submissionContext() {
+      return {
+        installation_id: installationId(this._installationIdFromIntegration),
+        environment: environmentOf({
+          hassVersion: this._hass && this._hass.config && this._hass.config.version || "",
+          devices: this._devices,
+          firmwareOf: (d) => this._firmwareOf(d),
+          cardVersion: CARD_VERSION,
+          integration: this._integrationEnv || {}
+        })
+      };
+    }
     /** Assembles the shareable capability record for a whole device — one
      *  GitHub issue covers every endpoint, not one issue per endpoint.
      *  MattWestb's STARKVIND example showed the old one-record-per-endpoint
@@ -12733,11 +12861,23 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
           scanned: false
         };
       });
+      const reg = this._haDeviceRegistryEntry(d.ieee);
+      if (reg && reg.sw_version) identity = { ...identity, registry_firmware: String(reg.sw_version) };
+      if (reg && reg.hw_version && !identity.hw_version) identity = { ...identity, hw_version: String(reg.hw_version) };
+      const observed = {};
+      const bindings = bindingSummary(this._bindings.has(normIeee(d.ieee)) ? this._bindings.get(normIeee(d.ieee)) : null, this._devices);
+      if (bindings) observed.bindings = bindings;
+      const ota = updateServerFact(this._otaServers && this._otaServers.get(normIeee(d.ieee)));
+      if (ota) observed.update_server = ota;
       return {
+        schema: SUBMISSION_SCHEMA,
         manufacturer: d.manufacturer || null,
         model: d.model || null,
         identity,
+        device: deviceFacts(d),
+        ...Object.keys(observed).length ? { observed } : {},
         endpoints,
+        ...this._submissionContext(),
         provenance: {
           submitted_at: (/* @__PURE__ */ new Date()).toISOString(),
           card_version: CARD_VERSION
@@ -15011,20 +15151,14 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
       if (isNaN(d.getTime())) return iso;
       return d.toLocaleDateString(void 0, { month: "short", year: "numeric" });
     }
-    // Renders confidenceStars()' rating as a filled/empty star string (★★★★☆)
-    // — or, when the community's own scans conflict with each other, a
-    // distinct "Conflicting" callout instead of a star count, since that's a
-    // data-quality flag rather than simply "less mature evidence" (see
-    // confidenceStars' own doc comment). The full scan count is always in
-    // the tooltip, never hidden — this is a friendlier headline, not a
-    // replacement for the real evidence.
+    // 1.14.0: no stars for evidence. Stars only ever mean owner ratings (as on
+    // the website); evidence is shown as plain counts. Scans that disagree with
+    // each other still get a callout, since that's a data-quality flag.
     _capExpStarsHtml(rating) {
       if (rating.conflicting) {
-        return `<span class="capexp-trust-stars capexp-trust-conflict" title="Community confidence: the community's own scans disagree with each other for this device \u2014 see Technical evidence below">\u26A0 Conflicting</span>`;
+        return `<span class="capexp-trust-stars capexp-trust-conflict" title="The community's own scans disagree with each other for this device. See Technical evidence below.">\u26A0 Scans disagree</span>`;
       }
-      const filled = "\u2605".repeat(rating.stars);
-      const empty = "\u2606".repeat(5 - rating.stars);
-      return `<span class="capexp-trust-stars" title="Community confidence: ${rating.stars}/5, based on ${rating.totalScans} scan${rating.totalScans === 1 ? "" : "s"}">${filled}${empty}</span>`;
+      return "";
     }
     // Shared by Explore My Devices and Find a Device — one compact
     // "Community confidence" panel (star rating + firmware/observation
@@ -15033,11 +15167,11 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
       return `<div class="capexp-trust-panel">
       ${this._capExpStarsHtml(rating)}
       <div class="capexp-trust-text">
-        <span class="capexp-trust-label">Community confidence</span>
+        <span class="capexp-trust-label">Community evidence</span>
         <span class="capexp-evidence-tag" title="Evidence level: this is based on what the device itself reported during a scan. Community-observed, function-verified and integration-confirmed evidence aren't tracked yet \u2014 this is the only evidence tier that exists so far.">Reported by device</span>
         <div class="capexp-trust-detail muted">
           ${fwCount} firmware version${fwCount === 1 ? "" : "s"}${fwLabel ? ` (${escapeHtml(fwLabel)})` : ""} \xB7
-          ${totalScans} observation${totalScans === 1 ? "" : "s"}${lastSeen ? ` \xB7 last confirmed ${escapeHtml(this._capExpFormatDate(lastSeen))}` : ""}
+          ${totalScans} scan${totalScans === 1 ? "" : "s"}${lastSeen ? ` \xB7 last confirmed ${escapeHtml(this._capExpFormatDate(lastSeen))}` : ""}
         </div>
       </div>
     </div>`;
@@ -15259,7 +15393,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
         const expanded = this._capExpExpanded.has(key);
         const fw = firmwareVersions(m.entries);
         const fwLabel = fw.length ? fw.map((f) => f === null ? "unknown" : f).join(", ") : "unknown";
-        const totalScans = m.entries.reduce((sum, e) => sum + (e.scan_count || 0), 0);
+        const totalScans = scansOf(m.entries);
         const capGroups = groupCapabilitiesByOutcome(m.entries);
         const reports = m.entries.some((entry) => reportsState(entry));
         const lastSeenTimes = m.entries.map((e) => e.last_seen).filter(Boolean).sort();

@@ -56,7 +56,7 @@ const roleOf = (d) => {
  * remote/light pairs with presses, and the missed presses. Devices become
  * d1, d2…; no IEEE or network addresses, names, areas or times of day.
  */
-export function buildNetworkReport(res, devices, { firmwareOf = () => "", cardVersion = "", nowMs = Date.now() } = {}) {
+export function buildNetworkReport(res, devices, { firmwareOf = () => "", cardVersion = "", nowMs = Date.now(), context = null } = {}) {
   const since = Date.parse((res && res.since) || "") || nowMs;
   const list = [...(devices || [])].sort((a, b) => roleOf(a).localeCompare(roleOf(b)) || String(a.model || "").localeCompare(String(b.model || "")));
   const ids = new Map();
@@ -66,7 +66,8 @@ export function buildNetworkReport(res, devices, { firmwareOf = () => "", cardVe
   const coord = list.find((d) => roleOf(d) === "coordinator") || {};
   const record = {
     kind: "network_report",
-    schema: 1,
+    schema: context ? 2 : 1,
+    ...(context || {}),
     card_version: cardVersion,
     period: { days: Math.round(((nowMs - since) / (24 * HOUR)) * 10) / 10 },
     system: "zha",
@@ -96,7 +97,16 @@ export function buildNetworkReport(res, devices, { firmwareOf = () => "", cardVe
     const [remote, light] = key.split("|");
     const r = ids.get(normIeee(remote));
     const l = ids.get(normIeee(light));
-    if (r && l) record.pairs.push({ remote: r, light: l, presses: p.presses || 0, followed: p.followed || 0, missed: p.missed || 0 });
+    if (!r || !l) continue;
+    const pair = { remote: r, light: l, presses: p.presses || 0, followed: p.followed || 0, missed: p.missed || 0 };
+    // 1.14.0: presses made after the light's address had changed since its
+    // last followed press (counted by integration 1.14.0+), so misses after
+    // a change have a denominator.
+    if (Number.isInteger(p.presses_after_change)) {
+      pair.presses_after_change = p.presses_after_change;
+      pair.missed_after_change = p.missed_after_change || 0;
+    }
+    record.pairs.push(pair);
   }
   for (const m of (res && res.misses) || []) {
     const r = ids.get(normIeee(m.remote));

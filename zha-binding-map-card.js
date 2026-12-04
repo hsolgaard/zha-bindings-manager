@@ -21,7 +21,7 @@
  * zha_toolkit MUST be installed (via HACS) and working for bind/unbind/scan
  * to function. See README.md for details.
  *
- * Version: 1.14.0b3
+ * Version: 1.14.0
  */
 (() => {
   // src/capexplorer-constants.js
@@ -79,7 +79,7 @@
 
   // src/constants.js
   var ZTK_DOMAIN = "zha_toolkit";
-  var CARD_VERSION = "1.14.0b3";
+  var CARD_VERSION = "1.14.0";
   var GUIDE_URL = "https://lab.solgaard.uk/zha-bindings-manager/";
   var CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
   var DEFAULT_BINDABLE_OUT_CLUSTERS = [5, 6, 8, 258, 768];
@@ -12293,7 +12293,8 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
            through the endpoint cards below to see which one is which.</p>` : "";
       this._q("#dialog-title").textContent = `Endpoints and clusters: ${this._deviceLabel(d)}`;
       const epCount = this._deviceEndpointsIncludingGP(d).length;
-      const checkAllBtn = epCount ? `<div class="ep-check-all">${this._checkingAll && normIeee(this._checkingAll) === normIeee(d.ieee) ? `<span class="muted">Checking each endpoint's supported commands in turn\u2026</span>` : `<button class="btn btn-small" id="ep-check-all" title="Runs Check supported commands on every endpoint, one after another">Check all endpoints</button>
+      const isCoord = roleOf2(d) === "coordinator";
+      const checkAllBtn = isCoord ? `<div class="ep-check-all"><span class="muted">The coordinator can't be scanned: it doesn't answer these questions about itself, so a check would only time out. Its make, model and firmware are included with everything you share anyway.</span></div>` : epCount ? `<div class="ep-check-all">${this._checkingAll && normIeee(this._checkingAll) === normIeee(d.ieee) ? `<span class="muted">Checking each endpoint's supported commands in turn\u2026</span>` : `<button class="btn btn-small" id="ep-check-all" title="Runs Check supported commands on every endpoint, one after another">Check all endpoints</button>
                <span class="muted">then share the result with the community database below.</span>`}</div>` : "";
       this._q("#dialog-body").innerHTML = `
       ${checkAllBtn}
@@ -12616,7 +12617,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
       };
       const scannedCount = epIds.filter((ep) => statusOf(ep) === "done").length;
       const endedCount = epIds.filter((ep) => ["done", "timeout", "stopped", "error"].includes(statusOf(ep))).length;
-      if (!endedCount) return "";
+      if (!endedCount || roleOf2(d) === "coordinator") return "";
       if (this._shareDraft && this._shareDraft.key === d.ieee) {
         return `<div class="device-share-section">${this._shareDraftHtml(this._shareDraft)}</div>`;
       }

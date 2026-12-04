@@ -44,6 +44,13 @@ describe("environmentOf", () => {
   });
 });
 
+describe("coordinator firmware", () => {
+  it("falls back to what the integration read from zigpy", () => {
+    const env = environmentOf({ devices: [{ device_type: "Coordinator", model: "Dongle-M" }], firmwareOf: () => "", integration: { coordinator_firmware: "7.4.4.0 build 0" } });
+    expect(env.coordinator.firmware).toBe("7.4.4.0 build 0");
+  });
+});
+
 describe("deviceFacts", () => {
   it("reads role, power, manufacturer code and quirk name", () => {
     expect(deviceFacts({ device_type: "EndDevice", power_source: "Battery or Unknown", manufacturer_code: 4742, quirk_applied: true, quirk_class: "zhaquirks.sonoff.snzb01m.SonoffOrb" })).toEqual({

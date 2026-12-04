@@ -663,7 +663,7 @@ export class ZhaBindingMapCard extends HTMLElement {
     this._settingsEnabled = !!probe.settingsBackup;
     this._otaEnabled = !!probe.otaServer;
     // 1.14.0: submission schema 2 (installation ID and environment).
-    this._integrationEnv = { version: probe.version || "", radio_type: probe.radioType || "", zigpy_version: probe.zigpyVersion || "" };
+    this._integrationEnv = { version: probe.version || "", radio_type: probe.radioType || "", zigpy_version: probe.zigpyVersion || "", coordinator_firmware: probe.coordinatorFirmware || "" };
     this._installationIdFromIntegration = probe.installationId || null;
     if (this._api) {
       this._api.watchEnabled = this._watchEnabled;

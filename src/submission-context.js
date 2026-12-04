@@ -57,7 +57,9 @@ export function environmentOf({ hassVersion, devices, firmwareOf = () => "", car
     ha_version: hassVersion || "",
     zigpy_version: integration.zigpy_version || "",
     radio_type: integration.radio_type || "",
-    coordinator: { manufacturer: coord.manufacturer || "", model: coord.model || "", firmware: firmwareOf(coord) || "" },
+    // Home Assistant keeps no firmware for the coordinator; the integration
+    // (1.14.0b2+) reads it from zigpy.
+    coordinator: { manufacturer: coord.manufacturer || "", model: coord.model || "", firmware: firmwareOf(coord) || integration.coordinator_firmware || "" },
     card_version: cardVersion || "",
     integration_version: integration.version || "",
   };

@@ -22,6 +22,10 @@
  * to function. See README.md for details.
  *
  * Version: 1.14.0
+ *
+ * Copyright (C) 2026 Hans Solgaard
+ * SPDX-License-Identifier: AGPL-3.0-only
+ * Source: https://github.com/hsolgaard/zha-bindings-manager
  */
 (() => {
   var __defProp = Object.defineProperty;

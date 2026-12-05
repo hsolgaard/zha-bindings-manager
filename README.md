@@ -4,7 +4,7 @@ See and manage the direct Zigbee bindings in your Home Assistant ZHA network: wh
 
 ![release](https://img.shields.io/github/v/release/hsolgaard/zha-bindings-manager)
 ![HACS](https://img.shields.io/badge/HACS-Default-41BDF5)
-![license](https://img.shields.io/badge/license-MIT-blue)
+![license](https://img.shields.io/badge/license-AGPL--3.0-blue)
 
 **📖 [Read the guide](https://lab.solgaard.uk/zha-bindings-manager/)**: every feature, step-by-step how-tos, and help when something's wrong.
 
@@ -186,4 +186,12 @@ Built on [ZHA](https://www.home-assistant.io/integrations/zha/) in Home Assistan
 
 ## Licence
 
-ZHA Bindings Manager is open source and released under the [MIT Licence](LICENSE).
+ZHA Bindings Manager and Zigbee Network Manager are open source, released under the [GNU Affero General Public License v3.0](LICENSE) from version 1.15.0. You can use, study, change and share them. If you share a changed version, or run one for others, you must publish your source under the same licence and keep the credits intact.
+
+Versions up to and including 1.14.0 were released under the MIT Licence, and those releases stay under it.
+
+Copyright © 2026 Hans Solgaard.
+
+## Contributing
+
+Contributions are welcome. Before a pull request can be merged, you'll be asked to agree to a contributor licence agreement. You keep the copyright in your work; the agreement lets me keep offering the project under its licence and, if it's ever wanted, offer it to Home Assistant's own ZHA under a licence it can use. See [CONTRIBUTING.md](CONTRIBUTING.md).

@@ -59,6 +59,10 @@ const BANNER = `/**
  * to function. See README.md for details.
  *
  * Version: ${pkg.version}
+ *
+ * Copyright (C) 2026 Hans Solgaard
+ * SPDX-License-Identifier: AGPL-3.0-only
+ * Source: https://github.com/hsolgaard/zha-bindings-manager
  */`;
 
 const options = {
@@ -83,6 +87,10 @@ const Z2M_BANNER = `/**
  * Dashboard YAML: \`type: custom:zigbee-network-manager-card\`
  *
  * Version: ${pkg.version}
+ *
+ * Copyright (C) 2026 Hans Solgaard
+ * SPDX-License-Identifier: AGPL-3.0-only
+ * Source: https://github.com/hsolgaard/zha-bindings-manager
  */`;
 const z2mOptions = {
   ...options,

@@ -2,6 +2,14 @@
 
 All notable changes to ZHA Bindings Manager are documented here.
 
+## [Unreleased]
+
+### Changed
+
+- **New licence: GNU AGPL v3.0** (from 1.15.0). It keeps the project open source and makes sure changed versions,
+  including ones run for others, stay open with the credits intact. Releases up to 1.14.0 stay under MIT.
+  Contributions now need a contributor licence agreement (see CONTRIBUTING.md).
+
 
 ## [1.14.0]
 

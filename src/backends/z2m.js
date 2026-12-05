@@ -802,7 +802,10 @@ export class Z2mApi {
   callToolkit = notAvailable("The Advanced tab (zha-toolkit)");
   nativeBindDevices = notAvailable("Binding every matching cluster at once");
   nativeUnbindDevices = notAvailable("Removing every binding at once");
-  removeZhaDevice = notAvailable("Removing a device from here");
+  /** Removes a device from Zigbee2MQTT (as its frontend's Remove does). */
+  async removeZhaDevice(ieee) {
+    return this.mqtt.request("device/remove", { id: ieeeToZ2m(ieee), force: false, block: false });
+  }
   // Zigbee2MQTT handles firmware updates itself.
   otaClaimants = async () => ({ claimants: [] });
 }
@@ -810,6 +813,9 @@ export class Z2mApi {
 // The integration's commands are the same as ZHA Bindings Manager's, under
 // this backend's domain (this.domain), so they're shared rather than copied.
 [
+  "replacePlan",
+  "replaceRun",
+  "replaceCleanup",
   "evidenceGet",
   "settingsGet",
   "settingsBackup",

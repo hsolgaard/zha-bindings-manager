@@ -2297,7 +2297,7 @@ export class ZhaBindingMapCard extends HTMLElement {
     ];
     const stepsHtml = `<ol class="flow-steps">${steps.map(([k, v]) => `<li class="${k === r.step ? "active" : ""}">${v}</li>`).join("")}</ol>`;
     const needs = !this._replaceEnabled
-      ? `<div class="flow-callout flow-result-warning">Replacing a device needs the ZHA Bindings Manager integration (1.9.0 or later) with
+      ? `<div class="flow-callout flow-result-warning">Replacing a device needs the ${PRODUCT.name} integration${IS_ZHA ? " (1.9.0 or later)" : ""} with
           "Watch for lost bindings" on: it reads the saved scans, copies the bindings and checks each one.</div>`
       : "";
     let html = "";
@@ -2415,7 +2415,7 @@ export class ZhaBindingMapCard extends HTMLElement {
       <div class="drawer-section-title">Clean up</div>
       ${hasSources ? `<label class="flow-target"><input type="checkbox" id="replace-unbind-old" checked> Remove the bindings that still point at ${escapeHtml(old.name || this._deviceLabel(old))}</label>` : ""}
       ${!old.gone && groups.length ? `<label class="flow-target"><input type="checkbox" id="replace-leave-groups" checked> Take ${escapeHtml(this._deviceLabel(old))} out of its groups</label>` : ""}
-      ${!old.gone ? `<label class="flow-target"><input type="checkbox" id="replace-remove-old"> Remove ${escapeHtml(this._deviceLabel(old))} from ZHA <span class="muted">(leave unticked if you'll reuse it)</span></label>` : ""}
+      ${!old.gone ? `<label class="flow-target"><input type="checkbox" id="replace-remove-old"> Remove ${escapeHtml(this._deviceLabel(old))} from ${PRODUCT.system} <span class="muted">(leave unticked if you'll reuse it)</span></label>` : ""}
       <p class="hint">Until then both devices stay bound, so nothing goes dark. The old device's bindings won't be reported as lost.</p>
       ${this._replaceSettingsHtml(old)}
       <div class="dialog-actions"><button class="btn btn-primary" id="replace-cleanup">Clean up</button><button class="btn" id="replace-close">Not now</button></div>`;
@@ -2503,7 +2503,7 @@ export class ZhaBindingMapCard extends HTMLElement {
       }
       if (removeOld) {
         await this._api.removeZhaDevice(old.ieee);
-        done.push("removed the old device from ZHA");
+        done.push(`removed the old device from ${PRODUCT.system}`);
       }
       r.cleaned = done.length ? `Done: ${done.join(", ")}.` : "Nothing to clean up.";
     } catch (err) {
@@ -6894,7 +6894,7 @@ export class ZhaBindingMapCard extends HTMLElement {
             : ""
         }
         <button class="btn" id="drawer-endpoints" title="Per-endpoint layout: clusters, bindings and supported commands">Show endpoints…</button>
-        ${IS_ZHA ? `<button class="btn" id="drawer-replace" title="Swapping this device for another one: copies its bindings and groups to the new device, after checking it can do the same job">Replace this device…</button>` : ""}
+        ${IS_ZHA || this._backendInstalled ? `<button class="btn" id="drawer-replace" title="Swapping this device for another one: copies its bindings and groups to the new device, after checking it can do the same job">Replace this device…</button>` : ""}
         ${haUrl ? `<a class="btn" href="${escapeHtml(haUrl)}" target="_blank" rel="noopener" title="Opens this device's page in Home Assistant, in a new tab">Open in Home Assistant</a>` : ""}
       </div>`;
     const on = (sel, fn) => {
@@ -10045,7 +10045,7 @@ export class ZhaBindingMapCard extends HTMLElement {
         sources === 1 ? "" : "s"
       } point to devices that are no longer in ${PRODUCT.system}. They use binding-table slots and send commands to nobody.</span>
           <button class="btn btn-small" id="btn-stale-show">Show</button>
-          ${IS_ZHA ? `<button class="btn btn-small" id="btn-stale-move" title="Replaced it with a new device? Point these bindings at the new one instead">Move to a new device…</button>` : ""}
+          ${IS_ZHA || this._backendInstalled ? `<button class="btn btn-small" id="btn-stale-move" title="Replaced it with a new device? Point these bindings at the new one instead">Move to a new device…</button>` : ""}
           <button class="btn btn-small btn-danger" id="btn-stale-unbind-all">Unbind all</button>
         </div>`);
     }

@@ -442,6 +442,8 @@ export class Z2mApi {
   }
 
   async _zcl(ieee, endpoint, clusterId, commandKey, payload, timeoutMs = 10000) {
+    // Zigbee2MQTT reports a device timeout as an error ("… timed out after
+    // 10000ms"); mqtt.request turns that into a thrown Error.
     const reply = await this._raw(
       {
         ieee_address: ieeeToZ2m(ieee),
@@ -472,23 +474,42 @@ export class Z2mApi {
     return ids;
   }
 
-  /** ZCL Discover Attributes Extended: [{id, access}]. Asks for 16 at a
-   *  time: a larger answer may not fit in one Zigbee frame, and some
-   *  devices refuse rather than send fewer. */
+  /** ZCL attribute discovery: [{id, access}] (access only from the
+   *  extended request). Some versions of zigbee-herdsman don't know the
+   *  extended request's answer and wait for a Default Response instead,
+   *  which never comes; once that's seen, the plain request (which they
+   *  do know) is used for the rest of the session. 16 at a time, so an
+   *  answer fits in one Zigbee frame. */
   async _discoverAttributes(ieee, ep, clusterId) {
+    if (this._extDiscovery !== false) {
+      try {
+        const res = await this._discoverAttributesWith(ieee, ep, clusterId, true);
+        this._extDiscovery = true;
+        if (res) return res;
+        // The device declined the extended request: try the plain one.
+      } catch (err) {
+        if (!/timed out/i.test(String(err.message || err)) || this._extDiscovery === true) throw err;
+        this._extDiscovery = false;
+      }
+    }
+    return this._discoverAttributesWith(ieee, ep, clusterId, false);
+  }
+
+  async _discoverAttributesWith(ieee, ep, clusterId, extended) {
     const out = [];
     let start = 0;
+    const size = extended ? 4 : 3;
     for (let page = 0; page < 32; page++) {
-      const f = await this._zcl(ieee, ep, clusterId, "discoverExt", { startAttrId: start, maxAttrIds: 16 });
+      const f = await this._zcl(ieee, ep, clusterId, extended ? "discoverExt" : "discover", { startAttrId: start, maxAttrIds: 16 }, extended ? 5000 : 10000);
       if (!f || f.command === 0x0b) {
         if (!out.length) console.info(`Zigbee Network Manager: attribute discovery on ${hex(clusterId)} declined`, f);
         return out.length ? out : null;
       }
       const [complete, ...rest] = f.payload;
       let last = -1;
-      for (let i = 0; i + 4 <= rest.length; i += 4) {
+      for (let i = 0; i + size <= rest.length; i += size) {
         const id = rest[i] | (rest[i + 1] << 8);
-        out.push({ id, access: rest[i + 3] });
+        out.push(extended ? { id, access: rest[i + 3] } : { id });
         last = id;
       }
       if (complete === 1 || last < 0) break;
@@ -547,12 +568,17 @@ export class Z2mApi {
         const names = ZCL_NAMES[cid] || [null, {}, {}, {}];
         const key = hex(cid);
         const entry = { cluster_id: cid, title: names[0] || ownName(cid), name: names[0] || ownName(cid), attributes: {}, commands_received: {}, commands_generated: {} };
-        const received = await this._discoverCommands(ieee, ep, cid, false).catch(() => null);
-        (received || []).forEach((id) => (entry.commands_received[hex(id, 2)] = { command_id: id, command_name: names[2][id] || hex(id, 2) }));
-        const generated = await this._discoverCommands(ieee, ep, cid, true).catch(() => null);
-        (generated || []).forEach((id) => (entry.commands_generated[hex(id, 2)] = { command_id: id, command_name: names[3][id] || hex(id, 2) }));
+        // Command discovery isn't asked: zigbee-herdsman's raw requests wait
+        // for a Default Response to it, and a device that supports it sends
+        // its own answer instead, so every request would time out
+        // (Hans's S60ZBTPG, Zigbee2MQTT 2.14.4). commands_checked: false
+        // tells the card to say so rather than "no commands confirmed".
         const attrs = await this._discoverAttributes(ieee, ep, cid).catch(() => null);
-        (attrs || []).forEach((a) => (entry.attributes[hex(a.id)] = { attribute_id: a.id, attribute_name: names[1][a.id] || hex(a.id), access: ACCESS(a.access) }));
+        (attrs || []).forEach((a) => {
+          const row = { attribute_id: a.id, attribute_name: names[1][a.id] || hex(a.id) };
+          if (a.access != null) row.access = ACCESS(a.access);
+          entry.attributes[hex(a.id)] = row;
+        });
         if (cid === 0) {
           const values = await this._readBasic(ieee, ep, [3, 6, 0x4000]).catch(() => ({}));
           Object.entries(values).forEach(([id, v]) => {
@@ -568,7 +594,7 @@ export class Z2mApi {
       }
       endpoints.push(epOut);
     }
-    return { ieee, nwk: hex(e.network_address), model: e.model_id || "", manufacturer: e.manufacturer || "", endpoints };
+    return { ieee, nwk: hex(e.network_address), model: e.model_id || "", manufacturer: e.manufacturer || "", commands_checked: false, endpoints };
   }
 
   async simpleDescriptor(ieee, endpoint) {

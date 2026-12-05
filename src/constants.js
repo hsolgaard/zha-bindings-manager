@@ -27,6 +27,9 @@ export const PRODUCT = IS_ZHA
   : { name: "Zigbee Network Manager", subtitle: "for Zigbee2MQTT", system: "Zigbee2MQTT", tag: "zigbee-network-manager-card", defaultCardId: "znm" };
 
 export const CARD_VERSION = "1.14.0";
+/* global __BUILD_TAG__ */
+/** Branch and commit of a test build (set by build.js), empty for releases. */
+export const BUILD_TAG = typeof __BUILD_TAG__ !== "undefined" ? __BUILD_TAG__ : "";
 
 // Where the toolbar version label and the ⚙ panel's About line link to.
 export const GUIDE_URL = "https://lab.solgaard.uk/zha-bindings-manager/";

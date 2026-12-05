@@ -8789,8 +8789,11 @@ export class ZhaBindingMapCard extends HTMLElement {
     // this stops short of stating it as fact, but it's an honest,
     // specific steer instead of six identical "no response" rows that
     // read like six separate failures.
-    const discoveryNote =
-      scanned && relevantIds.length > 0 && confirmedClusterCount === 0
+    const commandsUnavailable = scanned && entry.scan && entry.scan.commands_checked === false;
+    const discoveryNote = commandsUnavailable
+      ? `<p class="hint ep-cmd-discovery-note">Zigbee2MQTT can't ask a device which commands it supports yet (its raw requests
+          don't wait for that answer), so commands weren't checked. The clusters and attributes below were read from the device.</p>`
+      : scanned && relevantIds.length > 0 && confirmedClusterCount === 0
         ? `<p class="hint ep-cmd-discovery-note">This scan didn't confirm any commands across ${relevantIds.length} cluster${
             relevantIds.length === 1 ? "" : "s"
           } checked. That usually means this device's firmware doesn't implement Zigbee's command-discovery request at all

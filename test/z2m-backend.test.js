@@ -217,15 +217,15 @@ describe("Zigbee2MQTT backend", () => {
     ]);
   });
 
-  it("checks supported commands in zha-toolkit's scan shape, with zigpy's names", async () => {
+  it("reads attributes in zha-toolkit's scan shape, with zigpy's names", async () => {
     const frame = (cmd, payload) => ({ status: "ok", data: { data: { type: "Buffer", data: [0x18, 1, cmd, ...payload] } } });
+    const sent = [];
     const { hass } = fakeHass({
       answer: (body) => {
         const p = body.params;
         if (p.profile_id === 0) return { status: "ok", data: [0, { profileId: 0x0104, deviceId: 0x010a, inClusterList: [0, 6], outClusterList: [25] }] };
         const k = p.zcl.command_key;
-        if (k === "discoverCommands") return p.cluster_key === 6 ? frame(0x12, [1, 0, 1, 2]) : frame(0x0b, [0x11, 0x82]);
-        if (k === "discoverCommandsGen") return frame(0x0b, [0x13, 0x82]);
+        sent.push(k);
         if (k === "discoverExt") return p.cluster_key === 0 ? frame(0x16, [1, 0x00, 0x40, 0x42, 0x01]) : frame(0x16, [1, 0, 0, 0x10, 0x05]);
         if (k === "read") return frame(0x01, [0x00, 0x40, 0x00, 0x42, 5, ...Buffer.from("1.0.2")]);
         throw new Error(k);
@@ -234,18 +234,41 @@ describe("Zigbee2MQTT backend", () => {
     const api = createBackend(hass, "zigbee2mqtt");
     await api.fetchDevices();
     const scan = await api.scanDeviceCommands(PLUG, { endpoint: 1 });
+    expect(scan.commands_checked).toBe(false);
+    expect(sent).not.toContain("discoverCommands");
     const ep = scan.endpoints[0];
     expect(ep).toMatchObject({ id: 1, profile: "0x0104", device_type: "0x010a" });
     expect(Object.keys(ep.out_clusters)).toEqual(["0x0019"]);
-    expect(ep.in_clusters["0x0006"]).toMatchObject({
-      title: "On/Off",
-      commands_received: { "0x00": { command_id: 0, command_name: "off" }, "0x01": { command_name: "on" }, "0x02": { command_name: "toggle" } },
-      commands_generated: {},
-      attributes: { "0x0000": { attribute_name: "on_off", access: "READ|REPORT" } },
-    });
-    expect(ep.in_clusters["0x0000"].commands_received).toEqual({});
+    expect(ep.in_clusters["0x0006"]).toMatchObject({ title: "On/Off", commands_received: {}, attributes: { "0x0000": { attribute_name: "on_off", access: "READ|REPORT" } } });
     expect(ep.in_clusters["0x0000"].attributes["0x4000"]).toMatchObject({ attribute_name: "sw_build_id", access: "READ", attribute_value: "1.0.2" });
   });
+
+  it("falls back to plain attribute discovery when the extended request times out", async () => {
+    const frame = (cmd, payload) => ({ status: "ok", data: { data: { type: "Buffer", data: [0x18, 1, cmd, ...payload] } } });
+    const sent = [];
+    const { hass } = fakeHass({
+      answer: (body) => {
+        const p = body.params;
+        if (p.profile_id === 0) return { status: "ok", data: [0, { profileId: 0x0104, deviceId: 0x0051, inClusterList: [6, 0x0702], outClusterList: [] }] };
+        const k = p.zcl.command_key;
+        sent.push(k);
+        if (k === "discoverExt") return { status: "error", error: '{"commandIdentifier":11} timed out after 10000ms' };
+        if (k === "discover") return p.cluster_key === 6 ? frame(0x0d, [1, 0x00, 0x00, 0x10, 0x03, 0x40, 0x30]) : frame(0x0d, [1, 0x00, 0x00, 0x25]);
+        throw new Error(k);
+      },
+    });
+    const api = createBackend(hass, "zigbee2mqtt");
+    await api.fetchDevices();
+    const ep = (await api.scanDeviceCommands(PLUG, { endpoint: 1 })).endpoints[0];
+    expect(ep.in_clusters["0x0006"].attributes).toEqual({
+      "0x0000": { attribute_id: 0, attribute_name: "on_off" },
+      "0x4003": { attribute_id: 0x4003, attribute_name: "start_up_on_off" },
+    });
+    expect(ep.in_clusters["0x0702"].attributes["0x0000"].attribute_name).toBe("current_summ_delivered");
+    // The extended request is tried once, then the plain one for the rest.
+    expect(sent.filter((k) => k === "discoverExt")).toHaveLength(1);
+  });
+
 });
 
 import { needsName, nameProblem, areaChoices } from "../src/name-room.js";

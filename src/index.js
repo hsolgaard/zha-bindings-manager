@@ -12,14 +12,14 @@
 
 import { ZhaBindingMapCard } from "./card.js";
 import { ZhaBindingsPanel } from "./panel.js";
-import { CARD_VERSION, IS_ZHA, PRODUCT } from "./constants.js";
+import { CARD_VERSION, BUILD_TAG, IS_ZHA, PRODUCT } from "./constants.js";
 
 // Logged once per script load (not per card instance) so you can confirm
 // which build is actually active straight from the browser console —
 // useful given HACS caches a pre-gzipped copy of this file that can go
 // stale if you ever drop a replacement in manually.
 console.info(
-  `%c ${PRODUCT.tag.toUpperCase()} %c v${CARD_VERSION} `,
+  `%c ${PRODUCT.tag.toUpperCase()} %c v${CARD_VERSION}${BUILD_TAG ? ` ${BUILD_TAG}` : ""} `,
   "color: white; background: #039be5; font-weight: 700; border-radius: 3px 0 0 3px;",
   "color: #039be5; background: white; font-weight: 700; border-radius: 0 3px 3px 0;"
 );

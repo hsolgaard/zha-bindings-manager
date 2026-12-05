@@ -1,4 +1,4 @@
-import { DEFAULT_SCAN_BATCH_SIZE, DEFAULT_RETRY_COUNT, CARD_VERSION, CHANGELOG_URL, GUIDE_URL, IS_ZHA, PRODUCT } from "./constants.js";
+import { DEFAULT_SCAN_BATCH_SIZE, DEFAULT_RETRY_COUNT, CARD_VERSION, BUILD_TAG, CHANGELOG_URL, GUIDE_URL, IS_ZHA, PRODUCT } from "./constants.js";
 
 export const SHELL_HTML = `
 <div class="card">
@@ -19,7 +19,7 @@ export const SHELL_HTML = `
     <button class="btn btn-primary" id="btn-scan" title="Read current bindings from your Zigbee devices">Scan bindings</button>
     <button class="btn btn-small" id="btn-rescan-settings" title="Scan settings">⚙</button>
     <a id="card-version" class="card-version muted" href="${CHANGELOG_URL}" target="_blank" rel="noopener"
-      title="${PRODUCT.name} v${CARD_VERSION}. Click to open the changelog.">v${CARD_VERSION}</a>
+      title="${PRODUCT.name} v${CARD_VERSION}${BUILD_TAG ? ` (test build ${BUILD_TAG})` : ""}. Click to open the changelog.">v${CARD_VERSION}${BUILD_TAG ? ` · ${BUILD_TAG}` : ""}</a>
   </div>
   <div id="rescan-settings-panel" class="filter-panel">
     <div class="filter-group">

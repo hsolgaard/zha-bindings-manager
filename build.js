@@ -8,6 +8,22 @@ const esbuild = require("esbuild");
 const fs = require("fs");
 const path = require("path");
 const pkg = require("./package.json");
+const { execSync } = require("child_process");
+
+// Builds from any branch other than main or a release branch carry a tag
+// (branch and commit) next to the version, so a test build can be told
+// apart from the release on screen. Releases carry none.
+function buildTag() {
+  try {
+    const branch = execSync("git rev-parse --abbrev-ref HEAD", { stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
+    if (branch === "main" || branch.startsWith("release/")) return "";
+    const sha = execSync("git rev-parse --short HEAD", { stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
+    return `${branch.replace(/^.*\//, "")}@${sha}`;
+  } catch (e) {
+    return "";
+  }
+}
+const BUILD_TAG = JSON.stringify(buildTag());
 const watch = process.argv.includes("--watch");
 
 // docs/ is the standalone zigbee-capabilities website (GitHub Pages, see
@@ -74,7 +90,7 @@ const options = {
   minify: false,
   legalComments: "none",
   banner: { js: BANNER },
-  define: { __ZIGBEE_SYSTEM__: JSON.stringify("zha") },
+  define: { __ZIGBEE_SYSTEM__: JSON.stringify("zha"), __BUILD_TAG__: BUILD_TAG },
 };
 
 // Zigbee Network Manager for Zigbee2MQTT: the same source with the
@@ -96,7 +112,7 @@ const z2mOptions = {
   ...options,
   outfile: "zigbee-network-manager.js",
   banner: { js: Z2M_BANNER },
-  define: { __ZIGBEE_SYSTEM__: JSON.stringify("zigbee2mqtt") },
+  define: { __ZIGBEE_SYSTEM__: JSON.stringify("zigbee2mqtt"), __BUILD_TAG__: BUILD_TAG },
 };
 
 async function run() {

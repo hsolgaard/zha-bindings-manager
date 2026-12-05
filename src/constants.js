@@ -81,7 +81,9 @@ export const CARD_VERSION = __CARD_VERSION__;
 export const BUILD_TAG = typeof __BUILD_TAG__ !== "undefined" ? __BUILD_TAG__ : "";
 
 // Where the toolbar version label and the ⚙ panel's About line link to.
-export const GUIDE_URL = "https://lab.solgaard.uk/zha-bindings-manager/";
+// Each manager has its own guide, built from the same pages.
+export const GUIDE_URL =
+  ZIGBEE_SYSTEM === "zigbee2mqtt" ? "https://lab.solgaard.uk/zigbee-network-manager/" : "https://lab.solgaard.uk/zha-bindings-manager/";
 export const CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
 
 // Clusters zha-toolkit binds by default when no explicit cluster is given.

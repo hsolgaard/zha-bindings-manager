@@ -22,6 +22,8 @@ All notable changes to ZHA Bindings Manager are documented here.
 - **Advanced tab:** the cluster list follows the target you pick (a device, a group or the coordinator), grouped
   into the commands the source sends and the readings it reports.
 - **Check and share capabilities** now scrolls its steps into view, so it's clear something happened.
+- **Zigbee Network Manager has its own guide**, at lab.solgaard.uk/zigbee-network-manager, linked from its sidebar
+  page. Its Devices tab no longer offers columns Zigbee2MQTT doesn't fill (quirk, LQI, RSSI, last seen).
 
 ### Fixed
 

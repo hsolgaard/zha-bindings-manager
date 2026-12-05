@@ -10968,7 +10968,7 @@ export class ZhaBindingMapCard extends HTMLElement {
 
   /** What the optional columns need, and whether it's there. */
   _deviceColumnsHave() {
-    return { ota: !!this._otaEnabled, watch: !!this._watchEnabled, mesh: !!this._experimental };
+    return { ota: !!this._otaEnabled, watch: !!this._watchEnabled, mesh: !!this._experimental, zha: IS_ZHA };
   }
 
   /** One cell: { html, sort, title, cls }. html is already escaped. */
@@ -11188,7 +11188,7 @@ export class ZhaBindingMapCard extends HTMLElement {
     const hidden = new Set(layout.hidden);
     const offered = Cols.availableColumns(layout, have);
     const notOffered = Cols.DEVICE_COLUMNS.filter((c) => c.needs && !have[c.needs]);
-    const why = { ota: "needs the integration 1.12.0 or newer", watch: "needs Watch for lost bindings on", mesh: "needs Experimental features on" };
+    const why = { ota: IS_ZHA ? "needs the integration 1.12.0 or newer" : "Zigbee2MQTT handles firmware updates itself", watch: "needs Watch for lost bindings on", mesh: "needs Experimental features on", zha: "not reported by Zigbee2MQTT" };
     const movable = offered.filter((c) => !c.fixed);
     // Redrawn on every change: keep the list (and the dialog) where it was.
     const oldList = body.querySelector("#col-picker");

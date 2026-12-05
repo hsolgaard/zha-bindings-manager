@@ -102,7 +102,7 @@
   }
   var CARD_VERSION = "1.15.0b1";
   var BUILD_TAG = true ? "" : "";
-  var GUIDE_URL = "https://lab.solgaard.uk/zha-bindings-manager/";
+  var GUIDE_URL = ZIGBEE_SYSTEM === "zigbee2mqtt" ? "https://lab.solgaard.uk/zigbee-network-manager/" : "https://lab.solgaard.uk/zha-bindings-manager/";
   var CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
   var DEFAULT_BINDABLE_OUT_CLUSTERS = [5, 6, 8, 258, 768];
   var MEMBERSHIP_EDGE_COLOR = "#8e24aa";
@@ -4086,10 +4086,10 @@
     { id: "lastScan", label: "Last scan", show: true, needs: null, title: "When its bindings were last read, and how it answered." },
     { id: "ota", label: "OTA server", show: true, needs: "ota", title: "The device it asks for firmware updates. It should be the coordinator. Click a cell to check it." },
     { id: "firmware", label: "Firmware", show: false, needs: null, title: "Firmware version, from Home Assistant's device registry." },
-    { id: "quirk", label: "Quirk", show: false, needs: null, title: "The ZHA quirk that adapts the device, if any. Point at it for the full name." },
-    { id: "lqi", label: "LQI", show: false, needs: null, title: `Link quality of the last message ${PRODUCT.system} received from it (0\u2013255, higher is better).` },
-    { id: "rssi", label: "RSSI", show: false, needs: null, title: `Signal strength of the last message ${PRODUCT.system} received from it, in dBm (closer to 0 is better).` },
-    { id: "lastSeen", label: "Last seen", show: false, needs: null, title: `When ${PRODUCT.system} last heard from it.` },
+    { id: "quirk", label: "Quirk", show: false, needs: "zha", title: "The ZHA quirk that adapts the device, if any. Point at it for the full name." },
+    { id: "lqi", label: "LQI", show: false, needs: "zha", title: `Link quality of the last message ${PRODUCT.system} received from it (0\u2013255, higher is better).` },
+    { id: "rssi", label: "RSSI", show: false, needs: "zha", title: `Signal strength of the last message ${PRODUCT.system} received from it, in dBm (closer to 0 is better).` },
+    { id: "lastSeen", label: "Last seen", show: false, needs: "zha", title: `When ${PRODUCT.system} last heard from it.` },
     { id: "available", label: "Available", show: false, needs: null, title: `Whether ${PRODUCT.system} currently considers it available.` },
     { id: "parent", label: "Parent", show: false, needs: "mesh", title: "For a battery device: the router it talks through, from the last network scan." },
     { id: "community", label: "Community database", show: false, needs: null, title: "Whether its model is in the community capabilities database." },
@@ -15739,7 +15739,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
     }
     /** What the optional columns need, and whether it's there. */
     _deviceColumnsHave() {
-      return { ota: !!this._otaEnabled, watch: !!this._watchEnabled, mesh: !!this._experimental };
+      return { ota: !!this._otaEnabled, watch: !!this._watchEnabled, mesh: !!this._experimental, zha: IS_ZHA };
     }
     /** One cell: { html, sort, title, cls }. html is already escaped. */
     _deviceCell(id, d, ctx) {
@@ -15934,7 +15934,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
       const hidden = new Set(layout.hidden);
       const offered = availableColumns(layout, have);
       const notOffered = DEVICE_COLUMNS.filter((c) => c.needs && !have[c.needs]);
-      const why = { ota: "needs the integration 1.12.0 or newer", watch: "needs Watch for lost bindings on", mesh: "needs Experimental features on" };
+      const why = { ota: IS_ZHA ? "needs the integration 1.12.0 or newer" : "Zigbee2MQTT handles firmware updates itself", watch: "needs Watch for lost bindings on", mesh: "needs Experimental features on", zha: "not reported by Zigbee2MQTT" };
       const movable = offered.filter((c) => !c.fixed);
       const oldList = body.querySelector("#col-picker");
       const listTop = oldList ? oldList.scrollTop : 0;
@@ -17939,8 +17939,8 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
       if (this._card) return;
       this.shadowRoot.innerHTML = `<style>${STYLE2}</style>
       <div class="header"><span class="menu"></span><div class="title">${PRODUCT.name}</div>
-        ${// The guide is ZHA Bindings Manager's; Zigbee Network Manager has none yet.
-      IS_ZHA ? `<a class="guide" id="guide" href="${GUIDE_URL}" target="_blank" rel="noopener"
+        ${// Each manager links to its own guide (GUIDE_URL).
+      PRODUCT.panelTag ? `<a class="guide" id="guide" href="${GUIDE_URL}" target="_blank" rel="noopener"
            title="Open the guide to this tab, in a new browser tab"><ha-icon icon="mdi:book-open-variant"></ha-icon><span>Guide</span></a>` : ""}</div>
       <div class="content"></div>`;
       const guide = this.shadowRoot.querySelector("#guide");

@@ -10,7 +10,7 @@
  *
  * Home Assistant sets hass, narrow, route and panel on this element.
  */
-import { GUIDE_URL, IS_ZHA, PRODUCT } from "./constants.js";
+import { GUIDE_URL, PRODUCT } from "./constants.js";
 import { viewFromHash, guideUrlFor } from "./deep-link.js";
 
 const STYLE = `
@@ -50,8 +50,8 @@ export class ZhaBindingsPanel extends HTMLElement {
     this.shadowRoot.innerHTML = `<style>${STYLE}</style>
       <div class="header"><span class="menu"></span><div class="title">${PRODUCT.name}</div>
         ${
-          // The guide is ZHA Bindings Manager's; Zigbee Network Manager has none yet.
-          IS_ZHA
+          // Each manager links to its own guide (GUIDE_URL).
+          PRODUCT.panelTag
             ? `<a class="guide" id="guide" href="${GUIDE_URL}" target="_blank" rel="noopener"
            title="Open the guide to this tab, in a new browser tab"><ha-icon icon="mdi:book-open-variant"></ha-icon><span>Guide</span></a>`
             : ""

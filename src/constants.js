@@ -75,7 +75,7 @@ export function bothSystems(hass) {
 
 /* global __CARD_VERSION__ */
 /** This build's version (set per product by build.js from package.json). */
-export const CARD_VERSION = typeof __CARD_VERSION__ !== "undefined" ? __CARD_VERSION__ : "1.15.0";
+export const CARD_VERSION = __CARD_VERSION__;
 /* global __BUILD_TAG__ */
 /** Branch and commit of a test build (set by build.js), empty for releases. */
 export const BUILD_TAG = typeof __BUILD_TAG__ !== "undefined" ? __BUILD_TAG__ : "";

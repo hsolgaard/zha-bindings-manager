@@ -57,37 +57,69 @@ export class MqttBridge {
     }
   }
 
+  /** One standing subscription to every bridge reply. Home Assistant
+   *  passes new MQTT subscriptions to the broker after a short delay, so a
+   *  reply that comes back quickly can arrive before a fresh subscription
+   *  is live and be lost. Listening once, and confirming the line is open
+   *  with Zigbee2MQTT's health check before the first real request, avoids
+   *  that. */
+  async _ensureResponses() {
+    if (this._responses) return this._responses;
+    this._pending = new Map();
+    this._responses = (async () => {
+      await this._subscribe(`${this.base}/bridge/response/#`, (msg) => {
+        const body = MqttBridge.parse(msg.payload);
+        const done = body && this._pending.get(body.transaction);
+        if (done) done(body);
+      });
+      const deadline = Date.now() + 10000;
+      while (Date.now() < deadline) {
+        try {
+          await this._send("health_check", {}, 700);
+          return true;
+        } catch (e) {
+          // Not live yet: ask again.
+        }
+      }
+      return true;
+    })().catch((err) => {
+      this._responses = null;
+      throw err;
+    });
+    return this._responses;
+  }
+
+  _send(suffix, payload, timeoutMs) {
+    const transaction = nextTransaction();
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this._pending.delete(transaction);
+        reject(new Error(`Zigbee2MQTT didn't answer ${suffix} within ${Math.round(timeoutMs / 1000)} s.`));
+      }, timeoutMs);
+      this._pending.set(transaction, (body) => {
+        clearTimeout(timer);
+        this._pending.delete(transaction);
+        resolve(body);
+      });
+      Promise.resolve(
+        this.hass.callService("mqtt", "publish", {
+          topic: `${this.base}/bridge/request/${suffix}`,
+          payload: JSON.stringify({ ...payload, transaction }),
+        })
+      ).catch((err) => {
+        clearTimeout(timer);
+        this._pending.delete(transaction);
+        reject(err);
+      });
+    });
+  }
+
   /** Sends bridge/request/<suffix> and resolves with the reply's data.
    *  Rejects with Zigbee2MQTT's own error text when status is "error". */
   async request(suffix, payload = {}, timeoutMs = 30000) {
-    const transaction = nextTransaction();
-    const responseTopic = `${this.base}/bridge/response/${suffix}`;
-    let unsub = null;
-    try {
-      const reply = await new Promise((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error(`Zigbee2MQTT didn't answer ${suffix} within ${Math.round(timeoutMs / 1000)} s.`)), timeoutMs);
-        this._subscribe(responseTopic, (msg) => {
-          const body = MqttBridge.parse(msg.payload);
-          if (!body || body.transaction !== transaction) return;
-          clearTimeout(timer);
-          resolve(body);
-        })
-          .then((u) => {
-            unsub = u;
-            return this.hass.callService("mqtt", "publish", {
-              topic: `${this.base}/bridge/request/${suffix}`,
-              payload: JSON.stringify({ ...payload, transaction }),
-            });
-          })
-          .catch((err) => {
-            clearTimeout(timer);
-            reject(err);
-          });
-      });
-      if (reply.status !== "ok") throw new Error(reply.error || `Zigbee2MQTT reported an error for ${suffix}.`);
-      return reply.data;
-    } finally {
-      if (unsub) Promise.resolve(unsub()).catch(() => {});
-    }
+    await this._ensureResponses();
+    const reply = await this._send(suffix, payload, timeoutMs);
+    if (reply.status !== "ok") throw new Error(reply.error || `Zigbee2MQTT reported an error for ${suffix}.`);
+    return reply.data;
   }
 }

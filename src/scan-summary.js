@@ -71,7 +71,7 @@ export function summarizeScan({ okCount, partialCount, failures, skippedNames = 
   if (partialCount) parts.push(`${partialCount} partial (a later page timed out — rescan for the rest)`);
   if (mains.length) {
     parts.push(
-      `${mains.length} mains-powered device(s) did not respond (check they're online in ZHA): ${nameList(
+      `${mains.length} mains-powered device(s) did not respond (check they're online): ${nameList(
         mains.map((f) => f.name)
       )}`
     );

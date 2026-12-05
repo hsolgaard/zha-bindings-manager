@@ -25,6 +25,7 @@ const PAGES = {
 function fakeHass({ groups = [], answer } = {}) {
   const subs = new Map();
   const published = [];
+  let healthChecks = 0;
   const hass = {
     devices: {
       reg1: { id: "reg1", identifiers: [["mqtt", "zigbee2mqtt_0xa4c1380000000002"]], name: "S60ZBTPG", name_by_user: "Desk plug", area_id: "office" },
@@ -41,10 +42,17 @@ function fakeHass({ groups = [], answer } = {}) {
     },
     async callService(domain, service, { topic, payload }) {
       const body = JSON.parse(payload);
-      published.push({ topic, body });
       const suffix = topic.replace("zigbee2mqtt/bridge/request/", "");
+      // Like Home Assistant: the first health check goes out before the
+      // subscription reaches the broker, so its reply is lost.
+      if (suffix === "health_check") {
+        if (healthChecks++ === 0) return;
+        setTimeout(() => subs.get("zigbee2mqtt/bridge/response/#")({ payload: JSON.stringify({ status: "ok", data: { healthy: true }, transaction: body.transaction }) }));
+        return;
+      }
+      published.push({ topic, body });
       const reply = answer(body);
-      setTimeout(() => subs.get(`zigbee2mqtt/bridge/response/${suffix}`)({ payload: JSON.stringify({ ...reply, transaction: body.transaction }) }));
+      setTimeout(() => subs.get("zigbee2mqtt/bridge/response/#")({ payload: JSON.stringify({ ...reply, transaction: body.transaction }) }));
     },
   };
   return { hass, published };

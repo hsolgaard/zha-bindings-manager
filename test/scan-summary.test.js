@@ -57,7 +57,7 @@ describe("summarizeScan", () => {
     });
     expect(r.level).toBe("error");
     expect(r.message).toBe(
-      "Scan complete: 20 device(s) read, 1 mains-powered device(s) did not respond (check they're online in ZHA): Kettle, " +
+      "Scan complete: 20 device(s) read, 1 mains-powered device(s) did not respond (check they're online): Kettle, " +
         "2 battery device(s) did not respond (normal, they sleep: wake one and use its Rescan)."
     );
   });

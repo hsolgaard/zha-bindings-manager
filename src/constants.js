@@ -73,7 +73,7 @@ export function bothSystems(hass) {
   return has.zha && has.zigbee2mqtt;
 }
 
-export const CARD_VERSION = "1.14.0";
+export const CARD_VERSION = "1.15.0b1";
 /* global __BUILD_TAG__ */
 /** Branch and commit of a test build (set by build.js), empty for releases. */
 export const BUILD_TAG = typeof __BUILD_TAG__ !== "undefined" ? __BUILD_TAG__ : "";

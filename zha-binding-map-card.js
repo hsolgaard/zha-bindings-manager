@@ -21,7 +21,7 @@
  * zha_toolkit MUST be installed (via HACS) and working for bind/unbind/scan
  * to function. See README.md for details.
  *
- * Version: 1.14.0
+ * Version: 1.15.0b1
  *
  * Copyright (C) 2026 Hans Solgaard
  * SPDX-License-Identifier: AGPL-3.0-only
@@ -116,8 +116,8 @@
     const has = systemsPresent(hass);
     return has.zha && has.zigbee2mqtt;
   }
-  var CARD_VERSION = "1.14.0";
-  var BUILD_TAG = true ? "stage-0@6b933f6" : "";
+  var CARD_VERSION = "1.15.0b1";
+  var BUILD_TAG = true ? "" : "";
   var GUIDE_URL = "https://lab.solgaard.uk/zha-bindings-manager/";
   var CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
   var DEFAULT_BINDABLE_OUT_CLUSTERS = [5, 6, 8, 258, 768];
@@ -1593,7 +1593,7 @@
   var ZDO_UNBIND_REQUEST = 34;
   var ADDR_MODE_GROUP = 1;
   var ADDR_MODE_IEEE = 3;
-  var ZDO_STATUS = { 0: "SUCCESS", 130: "INVALID_EP", 132: "NOT_SUPPORTED", 136: "NO_ENTRY", 140: "TABLE_FULL", 141: "NOT_AUTHORIZED" };
+  var ZDO_STATUS = { 0: "SUCCESS", 128: "INV_REQUESTTYPE", 130: "INVALID_EP", 132: "NOT_SUPPORTED", 133: "TIMEOUT", 136: "NO_ENTRY", 138: "INSUFFICIENT_SPACE", 139: "NOT_PERMITTED", 140: "TABLE_FULL", 141: "NOT_AUTHORIZED" };
   var NotAvailableError = class extends Error {
   };
   var notAvailable = (what) => async () => {
@@ -1707,7 +1707,6 @@
       __publicField(this, "callToolkit", notAvailable("The Advanced tab (zha-toolkit)"));
       __publicField(this, "nativeBindDevices", notAvailable("Binding every matching cluster at once"));
       __publicField(this, "nativeUnbindDevices", notAvailable("Removing every binding at once"));
-      __publicField(this, "removeZhaDevice", notAvailable("Removing a device from here"));
       // Zigbee2MQTT handles firmware updates itself.
       __publicField(this, "otaClaimants", async () => ({ claimants: [] }));
       this.hass = hass;
@@ -2264,10 +2263,17 @@
     async renameDevice(ieee, name) {
       return this.mqtt.request("device/rename", { from: ieeeToZ2m(ieee), to: String(name).trim(), homeassistant_rename: true });
     }
+    /** Removes a device from Zigbee2MQTT (as its frontend's Remove does). */
+    async removeZhaDevice(ieee) {
+      return this.mqtt.request("device/remove", { id: ieeeToZ2m(ieee), force: false, block: false });
+    }
   };
   __publicField(_Z2mApi, "system", "zigbee2mqtt");
   var Z2mApi = _Z2mApi;
   [
+    "replacePlan",
+    "replaceRun",
+    "replaceCleanup",
     "evidenceGet",
     "settingsGet",
     "settingsBackup",
@@ -6069,6 +6075,9 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
     if (real.some((e) => /NO_ENTRY/.test(e))) {
       return "The device answered NO_ENTRY: it says it has no such binding, although its binding table lists it. Some devices won't remove a binding they created themselves. A factory reset of the device clears it.";
     }
+    if (real.some((e) => /NOT_PERMITTED|NOT_AUTHORIZED/.test(e))) {
+      return "The device refused (NOT_PERMITTED): it won't let this binding be removed by request. Some newer firmware only accepts binding changes for a short time after joining. A factory reset of the device clears its bindings.";
+    }
     if (real.some((e) => /NOT_SUPPORTED/.test(e))) {
       return "The device answered NOT_SUPPORTED: it doesn't let bindings be removed this way. A factory reset of the device clears them.";
     }
@@ -8405,7 +8414,7 @@ Cancel \u2014 keep using this browser only`
         ["done", "4. Clean up"]
       ];
       const stepsHtml = `<ol class="flow-steps">${steps.map(([k, v]) => `<li class="${k === r.step ? "active" : ""}">${v}</li>`).join("")}</ol>`;
-      const needs = !this._replaceEnabled ? `<div class="flow-callout flow-result-warning">Replacing a device needs the ZHA Bindings Manager integration (1.9.0 or later) with
+      const needs = !this._replaceEnabled ? `<div class="flow-callout flow-result-warning">Replacing a device needs the ${PRODUCT.name} integration${IS_ZHA ? " (1.9.0 or later)" : ""} with
           "Watch for lost bindings" on: it reads the saved scans, copies the bindings and checks each one.</div>` : "";
       let html = "";
       if (r.step === "old") {
@@ -8489,7 +8498,7 @@ Cancel \u2014 keep using this browser only`
       <div class="drawer-section-title">Clean up</div>
       ${hasSources ? `<label class="flow-target"><input type="checkbox" id="replace-unbind-old" checked> Remove the bindings that still point at ${escapeHtml(old.name || this._deviceLabel(old))}</label>` : ""}
       ${!old.gone && groups.length ? `<label class="flow-target"><input type="checkbox" id="replace-leave-groups" checked> Take ${escapeHtml(this._deviceLabel(old))} out of its groups</label>` : ""}
-      ${!old.gone ? `<label class="flow-target"><input type="checkbox" id="replace-remove-old"> Remove ${escapeHtml(this._deviceLabel(old))} from ZHA <span class="muted">(leave unticked if you'll reuse it)</span></label>` : ""}
+      ${!old.gone ? `<label class="flow-target"><input type="checkbox" id="replace-remove-old"> Remove ${escapeHtml(this._deviceLabel(old))} from ${PRODUCT.system} <span class="muted">(leave unticked if you'll reuse it)</span></label>` : ""}
       <p class="hint">Until then both devices stay bound, so nothing goes dark. The old device's bindings won't be reported as lost.</p>
       ${this._replaceSettingsHtml(old)}
       <div class="dialog-actions"><button class="btn btn-primary" id="replace-cleanup">Clean up</button><button class="btn" id="replace-close">Not now</button></div>`;
@@ -8576,7 +8585,7 @@ Cancel \u2014 keep using this browser only`
         }
         if (removeOld) {
           await this._api.removeZhaDevice(old.ieee);
-          done.push("removed the old device from ZHA");
+          done.push(`removed the old device from ${PRODUCT.system}`);
         }
         r.cleaned = done.length ? `Done: ${done.join(", ")}.` : "Nothing to clean up.";
       } catch (err) {
@@ -12341,7 +12350,7 @@ Cancel \u2014 keep using this browser only`
         ${share}
         ${this._experimental && rel.controls.length ? `<button class="btn" id="drawer-route" title="Experimental: the likely path each of its bindings takes through the mesh, and the weakest link">Check route\u2026</button>${this._drawerRouteHtml(d, rel)}` : ""}
         <button class="btn" id="drawer-endpoints" title="Per-endpoint layout: clusters, bindings and supported commands">Show endpoints\u2026</button>
-        ${IS_ZHA ? `<button class="btn" id="drawer-replace" title="Swapping this device for another one: copies its bindings and groups to the new device, after checking it can do the same job">Replace this device\u2026</button>` : ""}
+        ${IS_ZHA || this._backendInstalled ? `<button class="btn" id="drawer-replace" title="Swapping this device for another one: copies its bindings and groups to the new device, after checking it can do the same job">Replace this device\u2026</button>` : ""}
         ${haUrl ? `<a class="btn" href="${escapeHtml(haUrl)}" target="_blank" rel="noopener" title="Opens this device's page in Home Assistant, in a new tab">Open in Home Assistant</a>` : ""}
       </div>`;
       const on = (sel, fn) => {
@@ -14909,7 +14918,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
         <div class="stale-row">
           <span><strong>${dead.length} binding${dead.length === 1 ? "" : "s"}</strong> on ${sources} device${sources === 1 ? "" : "s"} point to devices that are no longer in ${PRODUCT.system}. They use binding-table slots and send commands to nobody.</span>
           <button class="btn btn-small" id="btn-stale-show">Show</button>
-          ${IS_ZHA ? `<button class="btn btn-small" id="btn-stale-move" title="Replaced it with a new device? Point these bindings at the new one instead">Move to a new device\u2026</button>` : ""}
+          ${IS_ZHA || this._backendInstalled ? `<button class="btn btn-small" id="btn-stale-move" title="Replaced it with a new device? Point these bindings at the new one instead">Move to a new device\u2026</button>` : ""}
           <button class="btn btn-small btn-danger" id="btn-stale-unbind-all">Unbind all</button>
         </div>`);
       }

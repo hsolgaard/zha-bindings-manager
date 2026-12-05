@@ -45,6 +45,7 @@ import { bindingMatches, bindingMatchesLoose, bindingKey, isIeee, sanitizeStored
 import { activityRows, clusterLabel, coordinatorOwnMessages, interestingCounters, timesTypical, TOP_ROWS } from "./activity.js";
 import { createBackend } from "./backends/index.js";
 import { needsName, nameProblem, areaChoices } from "./name-room.js";
+import { bindableClusterGroups } from "./advanced-clusters.js";
 import { MANUFACTURER_SPECIFIC_CLUSTER_NAMES } from "./capexplorer-constants.js";
 import {
   detectDeviceType,
@@ -12821,7 +12822,10 @@ export class ZhaBindingMapCard extends HTMLElement {
       this._advRenderSourceBindings();
     });
     this._q("#adv-target-device").addEventListener("change", () => this._advPopulateTargetEndpoints());
-    this._q("#adv-dst-ep").addEventListener("change", () => this._advRenderTargetBindings());
+    this._q("#adv-dst-ep").addEventListener("change", () => {
+      this._advPopulateClusterOptions();
+      this._advRenderTargetBindings();
+    });
     this._q("#adv-cluster").addEventListener("change", () => this._advUpdateCustomClusterState());
     this._q("#adv-target-group").addEventListener("change", () => this._advRenderGroupSupport());
     this._q("#adv-cluster-custom").addEventListener("input", () => this._advUpdateCustomClusterState());
@@ -13082,6 +13086,7 @@ export class ZhaBindingMapCard extends HTMLElement {
     this._q("#adv-target-ep-wrap").style.display = type === "device" ? "" : "none";
     this._q("#adv-target-panel-wrap").style.display = type === "device" ? "" : "none";
     if (type === "device") this._advPopulateTargetEndpoints();
+    this._advPopulateClusterOptions();
     this._advRenderGroupSupport();
   }
 
@@ -13137,6 +13142,7 @@ export class ZhaBindingMapCard extends HTMLElement {
       : endpoints.length
       ? endpoints.map((ep) => `<option value="${ep}">${ep}</option>`).join("")
       : `<option value="">(none found)</option>`;
+    this._advPopulateClusterOptions();
     this._advRenderTargetBindings();
   }
 
@@ -13165,18 +13171,47 @@ export class ZhaBindingMapCard extends HTMLElement {
    *  anything, no matter what binding table entry exists — Custom cluster
    *  ID remains for attempting one anyway on a hunch, not as a hidden
    *  "real" list this dropdown was previously failing to show.
-   *  See _advUpdateCustomClusterState(). */
+   *  See _advUpdateCustomClusterState().
+   *
+   *  1.15 adds the endpoint's INPUT clusters back, but in their own
+   *  "Readings it reports" group, never mixed in with commands: for the
+   *  coordinator (a plug's Metering, so Home Assistant gets its readings)
+   *  and for a device that takes them as an output (a thermostat taking a
+   *  sensor's temperature). That's the reporting mechanism described above,
+   *  named for what it is. */
   _advPopulateClusterOptions() {
     const clusterSel = this._q("#adv-cluster");
     const ieee = this._q("#adv-source").value;
     const ep = Number(this._q("#adv-src-ep").value);
     if (!clusterSel) return;
     const clusters = this._clusterCache.get(ieee) || [];
-    const outClusters = uniqueClusters(clusters.filter((c) => c.type === "out" && c.endpoint_id === ep));
+    // 1.15: the list follows the target. Commands it sends, and the
+    // readings it can report (to the coordinator, or to a device that
+    // takes them), in separate groups. See advanced-clusters.js.
+    const typeSel = this._q("#adv-target-type");
+    const targetType = typeSel ? typeSel.value : "device";
+    const targetIeee = targetType === "device" ? (this._q("#adv-target-device") || {}).value : null;
+    const targetEpVal = (this._q("#adv-dst-ep") || {}).value;
+    const groups = bindableClusterGroups(
+      clusters,
+      ep,
+      targetType,
+      targetIeee ? this._clusterCache.get(targetIeee) || [] : [],
+      targetEpVal ? Number(targetEpVal) : null
+    );
+    const previous = clusterSel.value;
     const opts = [`<option value="">${IS_ZHA ? "— zha-toolkit default —" : "— every cluster that fits (Zigbee2MQTT picks) —"}</option>`]
-      .concat(outClusters.map((c) => `<option value="${c.id}">${escapeHtml(clusterName(c.id))} (${hex4(c.id)})</option>`))
+      .concat(
+        groups.map(
+          (g) =>
+            `<optgroup label="${escapeHtml(g.label)}">${g.clusters
+              .map((c) => `<option value="${c.id}">${escapeHtml(this._clusterNameFor(c.id, ieee))} (${hex4(c.id)})</option>`)
+              .join("")}</optgroup>`
+        )
+      )
       .concat([`<option value="__custom__">Custom cluster ID…</option>`]);
     clusterSel.innerHTML = opts.join("");
+    if (previous && [...clusterSel.options].some((o) => o.value === previous)) clusterSel.value = previous;
     // A custom cluster picked for a different endpoint/device likely doesn't
     // apply here — reset rather than carry stale state across selections.
     const customInput = this._q("#adv-cluster-custom");

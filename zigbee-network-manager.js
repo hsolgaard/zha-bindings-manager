@@ -2080,6 +2080,28 @@
     return groups;
   }
 
+  // src/advanced-clusters.js
+  var NOT_REPORTED = /* @__PURE__ */ new Set([0, 3, 4, 5, 10, 25, 32, 33, 4096]);
+  var HOUSEKEEPING_OUT = /* @__PURE__ */ new Set([0, 3, 10, 25, 32, 33]);
+  function bindableClusterGroups(sourceClusters, sourceEp, targetType, targetClusters = [], targetEp = null) {
+    const onEp = (sourceClusters || []).filter((c) => c.endpoint_id === Number(sourceEp));
+    const commands = uniqueClusters(onEp.filter((c) => c.type === "out"));
+    let readings = uniqueClusters(onEp.filter((c) => c.type === "in" && !NOT_REPORTED.has(Number(c.id))));
+    if (targetType === "device") {
+      const accepts = new Set(
+        (targetClusters || []).filter((c) => c.type === "out" && (targetEp == null || c.endpoint_id === Number(targetEp))).map((c) => Number(c.id))
+      );
+      readings = readings.filter((c) => accepts.has(Number(c.id)));
+    }
+    const groups = [
+      { key: "commands", label: "Commands it sends", clusters: commands },
+      { key: "readings", label: "Readings it reports", clusters: readings }
+    ];
+    const controls = commands.filter((c) => !HOUSEKEEPING_OUT.has(Number(c.id)));
+    if (targetType === "coordinator" && !controls.length) groups.reverse();
+    return groups.filter((g) => g.clusters.length);
+  }
+
   // src/capexplorer.js
   function scansOf(entries) {
     const perFw = /* @__PURE__ */ new Map();
@@ -16970,7 +16992,10 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
         this._advRenderSourceBindings();
       });
       this._q("#adv-target-device").addEventListener("change", () => this._advPopulateTargetEndpoints());
-      this._q("#adv-dst-ep").addEventListener("change", () => this._advRenderTargetBindings());
+      this._q("#adv-dst-ep").addEventListener("change", () => {
+        this._advPopulateClusterOptions();
+        this._advRenderTargetBindings();
+      });
       this._q("#adv-cluster").addEventListener("change", () => this._advUpdateCustomClusterState());
       this._q("#adv-target-group").addEventListener("change", () => this._advRenderGroupSupport());
       this._q("#adv-cluster-custom").addEventListener("input", () => this._advUpdateCustomClusterState());
@@ -17164,6 +17189,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
       this._q("#adv-target-ep-wrap").style.display = type === "device" ? "" : "none";
       this._q("#adv-target-panel-wrap").style.display = type === "device" ? "" : "none";
       if (type === "device") this._advPopulateTargetEndpoints();
+      this._advPopulateClusterOptions();
       this._advRenderGroupSupport();
     }
     /** Unique endpoint ids present on a device, from its cluster list (source of truth: zha/devices/clusters). */
@@ -17205,6 +17231,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
       }
       if (reqId !== this._advTargetReqId) return;
       sel.innerHTML = failed ? `<option value="">(failed to load)</option>` : endpoints.length ? endpoints.map((ep) => `<option value="${ep}">${ep}</option>`).join("") : `<option value="">(none found)</option>`;
+      this._advPopulateClusterOptions();
       this._advRenderTargetBindings();
     }
     /** Cluster dropdown = the selected source endpoint's declared OUTPUT
@@ -17232,16 +17259,39 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
      *  anything, no matter what binding table entry exists — Custom cluster
      *  ID remains for attempting one anyway on a hunch, not as a hidden
      *  "real" list this dropdown was previously failing to show.
-     *  See _advUpdateCustomClusterState(). */
+     *  See _advUpdateCustomClusterState().
+     *
+     *  1.15 adds the endpoint's INPUT clusters back, but in their own
+     *  "Readings it reports" group, never mixed in with commands: for the
+     *  coordinator (a plug's Metering, so Home Assistant gets its readings)
+     *  and for a device that takes them as an output (a thermostat taking a
+     *  sensor's temperature). That's the reporting mechanism described above,
+     *  named for what it is. */
     _advPopulateClusterOptions() {
       const clusterSel = this._q("#adv-cluster");
       const ieee = this._q("#adv-source").value;
       const ep = Number(this._q("#adv-src-ep").value);
       if (!clusterSel) return;
       const clusters = this._clusterCache.get(ieee) || [];
-      const outClusters = uniqueClusters(clusters.filter((c) => c.type === "out" && c.endpoint_id === ep));
-      const opts = [`<option value="">${IS_ZHA ? "\u2014 zha-toolkit default \u2014" : "\u2014 every cluster that fits (Zigbee2MQTT picks) \u2014"}</option>`].concat(outClusters.map((c) => `<option value="${c.id}">${escapeHtml(clusterName(c.id))} (${hex4(c.id)})</option>`)).concat([`<option value="__custom__">Custom cluster ID\u2026</option>`]);
+      const typeSel = this._q("#adv-target-type");
+      const targetType = typeSel ? typeSel.value : "device";
+      const targetIeee = targetType === "device" ? (this._q("#adv-target-device") || {}).value : null;
+      const targetEpVal = (this._q("#adv-dst-ep") || {}).value;
+      const groups = bindableClusterGroups(
+        clusters,
+        ep,
+        targetType,
+        targetIeee ? this._clusterCache.get(targetIeee) || [] : [],
+        targetEpVal ? Number(targetEpVal) : null
+      );
+      const previous = clusterSel.value;
+      const opts = [`<option value="">${IS_ZHA ? "\u2014 zha-toolkit default \u2014" : "\u2014 every cluster that fits (Zigbee2MQTT picks) \u2014"}</option>`].concat(
+        groups.map(
+          (g) => `<optgroup label="${escapeHtml(g.label)}">${g.clusters.map((c) => `<option value="${c.id}">${escapeHtml(this._clusterNameFor(c.id, ieee))} (${hex4(c.id)})</option>`).join("")}</optgroup>`
+        )
+      ).concat([`<option value="__custom__">Custom cluster ID\u2026</option>`]);
       clusterSel.innerHTML = opts.join("");
+      if (previous && [...clusterSel.options].some((o) => o.value === previous)) clusterSel.value = previous;
       const customInput = this._q("#adv-cluster-custom");
       if (customInput) customInput.value = "";
       this._advUpdateCustomClusterState();

@@ -11,6 +11,7 @@ import {
   ENDPOINT_CONTROL_TYPES,
   CLUSTER_COMMANDS,
   CARD_VERSION,
+  ZIGBEE_SYSTEM,
   CAPABILITY_DB_REPO,
   clusterFriendlyPhrase,
   HEALTH_ICON,
@@ -39,7 +40,7 @@ import {
 } from "./utils.js";
 import { bindingMatches, bindingMatchesLoose, bindingKey, isIeee, sanitizeStoredBindings } from "./parser.js";
 import { activityRows, clusterLabel, coordinatorOwnMessages, interestingCounters, timesTypical, TOP_ROWS } from "./activity.js";
-import { ZhaApi } from "./api-client.js";
+import { createBackend } from "./backends/index.js";
 import {
   detectDeviceType,
   useAnswers,
@@ -400,7 +401,7 @@ export class ZhaBindingMapCard extends HTMLElement {
   set hass(hass) {
     const first = !this._hass;
     this._hass = hass;
-    this._api = new ZhaApi(hass);
+    this._api = createBackend(hass, ZIGBEE_SYSTEM);
     this._api.watchEnabled = !!this._watchEnabled;
     this._api.directUnbind = !!this._directUnbind;
     if (first) {
@@ -2773,7 +2774,7 @@ export class ZhaBindingMapCard extends HTMLElement {
           other: { ...(prev.other || {}) },
           rating: prev.rating != null ? prev.rating : null,
           tip: prev.tip || "",
-          context: { system: "zha", ...(prev.context || {}) },
+          context: { system: this._api.system, ...(prev.context || {}) },
         };
         this._renderDrawer();
       });
@@ -3602,11 +3603,7 @@ export class ZhaBindingMapCard extends HTMLElement {
   _haDeviceRegistryEntry(ieee) {
     if (!this._hass || !this._hass.devices) return null;
     const target = normIeee(ieee);
-    return (
-      Object.values(this._hass.devices).find((dev) =>
-        (dev.identifiers || []).some(([domain, id]) => domain === "zha" && normIeee(id) === target)
-      ) || null
-    );
+    return Object.values(this._hass.devices).find((dev) => this._api.registryMatches(dev.identifiers, target)) || null;
   }
 
   /** Device header info for the exploded view. Manufacturer, model,
@@ -8927,6 +8924,7 @@ export class ZhaBindingMapCard extends HTMLElement {
         firmwareOf: (d) => this._firmwareOf(d),
         cardVersion: CARD_VERSION,
         integration: this._integrationEnv || {},
+        system: this._api ? this._api.system : ZIGBEE_SYSTEM,
       }),
     };
   }

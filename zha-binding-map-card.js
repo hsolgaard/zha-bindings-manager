@@ -24,6 +24,10 @@
  * Version: 1.14.0
  */
 (() => {
+  var __defProp = Object.defineProperty;
+  var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+  var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
+
   // src/capexplorer-constants.js
   var CAPABILITY_DB_REPO = "hsolgaard/zigbee-capabilities";
   var CAPABILITY_OUTCOME_PHRASE = {
@@ -79,6 +83,7 @@
 
   // src/constants.js
   var ZTK_DOMAIN = "zha_toolkit";
+  var ZIGBEE_SYSTEM = "zha";
   var CARD_VERSION = "1.14.0";
   var GUIDE_URL = "https://lab.solgaard.uk/zha-bindings-manager/";
   var CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
@@ -743,11 +748,18 @@
     return (snapshot && snapshot.coordinator_counters || []).filter((c) => c && Number(c.value) > 0).sort((a, b) => b.value - a.value);
   }
 
-  // src/api-client.js
-  var ZhaApi = class {
+  // src/backends/zha.js
+  var _ZhaApi = class _ZhaApi {
     constructor(hass) {
       this.hass = hass;
+      this.system = _ZhaApi.system;
       this.watchEnabled = false;
+    }
+    /** Does a Home Assistant device-registry entry belong to this Zigbee
+     *  device? ZHA registers devices with a ["zha", "<ieee>"] identifier. */
+    registryMatches(identifiers, ieee) {
+      const target = normIeee(ieee);
+      return (identifiers || []).some(([domain, id]) => domain === "zha" && normIeee(id) === target);
     }
     /** 1.10.0: short-address history and missed presses. */
     async evidenceGet() {
@@ -1135,6 +1147,18 @@
       return res;
     }
   };
+  /** Which Zigbee system this backend talks to. Shared code asks the
+   *  backend instead of assuming ZHA (see ./index.js). */
+  __publicField(_ZhaApi, "system", "zha");
+  var ZhaApi = _ZhaApi;
+
+  // src/backends/index.js
+  var BACKENDS = { zha: ZhaApi };
+  function createBackend(hass, system = "zha") {
+    const Backend = BACKENDS[system];
+    if (!Backend) throw new Error(`Unknown Zigbee system: ${system}`);
+    return new Backend(hass);
+  }
 
   // src/capexplorer.js
   function scansOf(entries) {
@@ -2490,7 +2514,7 @@
       ...context || {},
       card_version: cardVersion,
       period: { days: Math.round((nowMs - since) / (24 * HOUR) * 10) / 10 },
-      system: "zha",
+      system: context && context.environment && context.environment.system || "zha",
       coordinator: { manufacturer: coord.manufacturer || "", model: coord.model || "", firmware: firmwareOf(coord) || context && context.environment && context.environment.coordinator && context.environment.coordinator.firmware || "" },
       network: {
         devices: list2.length,
@@ -3233,10 +3257,10 @@
     const p = String(d && d.power_source || "");
     return /battery/i.test(p) ? "battery" : /mains/i.test(p) ? "mains" : p ? "other" : "unknown";
   };
-  function environmentOf({ hassVersion, devices, firmwareOf = () => "", cardVersion, integration = {} }) {
+  function environmentOf({ hassVersion, devices, firmwareOf = () => "", cardVersion, integration = {}, system = "zha" }) {
     const coord = (devices || []).find((d) => roleOf2(d) === "coordinator") || {};
     const env = {
-      system: "zha",
+      system,
       ha_version: hassVersion || "",
       zigpy_version: integration.zigpy_version || "",
       radio_type: integration.radio_type || "",
@@ -5584,7 +5608,7 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
     set hass(hass) {
       const first = !this._hass;
       this._hass = hass;
-      this._api = new ZhaApi(hass);
+      this._api = createBackend(hass, ZIGBEE_SYSTEM);
       this._api.watchEnabled = !!this._watchEnabled;
       this._api.directUnbind = !!this._directUnbind;
       if (first) {
@@ -7595,7 +7619,7 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
             other: { ...prev.other || {} },
             rating: prev.rating != null ? prev.rating : null,
             tip: prev.tip || "",
-            context: { system: "zha", ...prev.context || {} }
+            context: { system: this._api.system, ...prev.context || {} }
           };
           this._renderDrawer();
         });
@@ -8306,9 +8330,7 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
     _haDeviceRegistryEntry(ieee) {
       if (!this._hass || !this._hass.devices) return null;
       const target = normIeee(ieee);
-      return Object.values(this._hass.devices).find(
-        (dev) => (dev.identifiers || []).some(([domain, id]) => domain === "zha" && normIeee(id) === target)
-      ) || null;
+      return Object.values(this._hass.devices).find((dev) => this._api.registryMatches(dev.identifiers, target)) || null;
     }
     /** Device header info for the exploded view. Manufacturer, model,
      *  quirk_applied/quirk_class, power_source, area, availability come from
@@ -12813,7 +12835,8 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
           devices: this._devices,
           firmwareOf: (d) => this._firmwareOf(d),
           cardVersion: CARD_VERSION,
-          integration: this._integrationEnv || {}
+          integration: this._integrationEnv || {},
+          system: this._api ? this._api.system : ZIGBEE_SYSTEM
         })
       };
     }

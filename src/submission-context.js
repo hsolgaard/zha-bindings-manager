@@ -50,10 +50,10 @@ const powerOf = (d) => {
 };
 
 /** What the database is told about the system a submission came from. */
-export function environmentOf({ hassVersion, devices, firmwareOf = () => "", cardVersion, integration = {} }) {
+export function environmentOf({ hassVersion, devices, firmwareOf = () => "", cardVersion, integration = {}, system = "zha" }) {
   const coord = (devices || []).find((d) => roleOf(d) === "coordinator") || {};
   const env = {
-    system: "zha",
+    system,
     ha_version: hassVersion || "",
     zigpy_version: integration.zigpy_version || "",
     radio_type: integration.radio_type || "",

@@ -70,7 +70,7 @@ export function buildNetworkReport(res, devices, { firmwareOf = () => "", cardVe
     ...(context || {}),
     card_version: cardVersion,
     period: { days: Math.round(((nowMs - since) / (24 * HOUR)) * 10) / 10 },
-    system: "zha",
+    system: (context && context.environment && context.environment.system) || "zha",
     coordinator: { manufacturer: coord.manufacturer || "", model: coord.model || "", firmware: firmwareOf(coord) || (context && context.environment && context.environment.coordinator && context.environment.coordinator.firmware) || "" },
     network: {
       devices: list.length,

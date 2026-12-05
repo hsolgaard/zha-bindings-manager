@@ -14,6 +14,10 @@ export const ZTK_DOMAIN = "zha_toolkit";
 // provenance, so a community-database record can be judged against what the
 // scanning card actually knew how to verify at the time. Keep in sync with
 // package.json's "version" when cutting a release.
+/** Which Zigbee system this build of the card is for. The ZHA Bindings
+ *  Manager build is always "zha"; a Zigbee2MQTT build sets "zigbee2mqtt". */
+export const ZIGBEE_SYSTEM = "zha";
+
 export const CARD_VERSION = "1.14.0";
 
 // Where the toolbar version label and the ⚙ panel's About line link to.

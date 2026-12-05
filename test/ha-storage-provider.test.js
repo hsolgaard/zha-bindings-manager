@@ -3,7 +3,7 @@
 // one piece of real logic this class has (whole-state caching, debounced
 // save, and the stale_write conflict retry), not an exhaustive suite.
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { HaStorageProvider } from "../src/storage/ha-storage-provider.js";
+import { HaStorageProvider, mergeChanged } from "../src/storage/ha-storage-provider.js";
 
 /** A fake hass.connection whose sendMessagePromise is driven by a queue
  *  of canned responses/errors per message type, and which records every
@@ -263,5 +263,48 @@ describe("HaStorageProvider.probe experimental (1.5.0 local)", () => {
     const p = await HaStorageProvider.probe({ connection });
     expect(p.experimental).toBe(false);
     expect(p.lqi).toBeNull();
+  });
+});
+
+
+describe("HaStorageProvider — conflicts keep changes made elsewhere", () => {
+  it("mergeChanged lays only this browser's changed keys over the other version", () => {
+    const fresh = { items: { filters: { hideCoordinatorBindings: true }, positions: { a: 1 } }, scanState: { s: 2 }, history: { h: 2 } };
+    const mine = { items: { filters: { hideCoordinatorBindings: false }, positions: { a: 9 } }, scanState: { s: 1 }, history: { h: 1 } };
+    const out = mergeChanged(fresh, mine, { items: new Set(["positions"]) });
+    expect(out.items.filters.hideCoordinatorBindings).toBe(true);
+    expect(out.items.positions).toEqual({ a: 9 });
+    expect(out.scanState).toEqual({ s: 2 });
+    expect(mergeChanged(null, mine, { history: true }).history).toEqual({ h: 1 });
+  });
+
+  it("a stale save keeps another browser's filters and saves only what changed here", async () => {
+    vi.useFakeTimers();
+    const connection = makeFakeConnection();
+    let gets = 0;
+    connection.on("zha_bindings_manager/get_state", async () => {
+      gets++;
+      return gets === 1
+        ? { updated_at: "v1", state: { items: { filters: { hideCoordinatorBindings: false } }, scanState: null, history: {} } }
+        : { updated_at: "v2", state: { items: { filters: { hideCoordinatorBindings: true } }, scanState: null, history: {} } };
+    });
+    const saved = [];
+    connection.on("zha_bindings_manager/save_state", async (msg) => {
+      saved.push(msg);
+      if (saved.length === 1) {
+        const err = new Error("stale");
+        err.code = "stale_write";
+        throw err;
+      }
+      return { updated_at: "v3" };
+    });
+    const storage = new HaStorageProvider({ connection }, "card1");
+    await storage.setItem("card1", "positions", { a: 1 });
+    await vi.runAllTimersAsync();
+    expect(saved).toHaveLength(2);
+    expect(saved[1].state.items.filters.hideCoordinatorBindings).toBe(true);
+    expect(saved[1].state.items.positions).toEqual({ a: 1 });
+    expect(await storage.getItem("card1", "filters")).toEqual({ hideCoordinatorBindings: true });
+    vi.useRealTimers();
   });
 });

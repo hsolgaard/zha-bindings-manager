@@ -22,6 +22,20 @@ const SAVE_DEBOUNCE_MS = 1500;
  * localStorage. This provider is what reshapes that single blob into the
  * same items/scanState/history split LocalStorageProvider exposes.
  */
+/** Another browser's saved state with this browser's changes laid over it:
+ *  the item keys it changed, and scan state and history if it changed them. */
+export function mergeChanged(fresh, mine, { items = new Set(), scanState = false, history = false } = {}) {
+  const base = fresh && typeof fresh === "object" ? fresh : { items: {}, scanState: null, history: {} };
+  const out = { ...base, items: { ...(base.items || {}) } };
+  const myItems = (mine && mine.items) || {};
+  items.forEach((k) => {
+    if (k in myItems) out.items[k] = myItems[k];
+  });
+  if (scanState) out.scanState = mine ? mine.scanState : null;
+  if (history) out.history = mine ? mine.history : {};
+  return out;
+}
+
 export class HaStorageProvider extends StorageProvider {
   constructor(hass, cardId) {
     super();
@@ -33,6 +47,21 @@ export class HaStorageProvider extends StorageProvider {
     this._saveTimer = null;
     this._savePromise = null;
     this._resolveSave = null;
+    // What this browser changed since its last successful save. When
+    // another browser saved in between, only these are laid over its
+    // version, so a stale copy here can't undo changes made elsewhere.
+    this._dirtyItems = new Set();
+    this._dirtyScanState = false;
+    this._dirtyHistory = false;
+    // A reload straight after a change (within the debounce) used to lose
+    // it: save as the page goes away or out of sight.
+    if (typeof window !== "undefined" && window.addEventListener) {
+      const now = () => {
+        if (this._saveTimer) this.flush();
+      };
+      window.addEventListener("pagehide", now);
+      if (typeof document !== "undefined") document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && now());
+    }
   }
 
   /** Feature detection — a static-ish helper rather than an instance
@@ -124,41 +153,47 @@ export class HaStorageProvider extends StorageProvider {
 
   async _flushSave() {
     this._saveTimer = null;
-    try {
-      const res = await this._hass.connection.sendMessagePromise({
+    const items = new Set(this._dirtyItems);
+    const scanState = this._dirtyScanState;
+    const history = this._dirtyHistory;
+    this._dirtyItems.clear();
+    this._dirtyScanState = false;
+    this._dirtyHistory = false;
+    const save = () =>
+      this._hass.connection.sendMessagePromise({
         type: ws("save_state"),
         card_id: this._cardId,
         state: this._state,
         base_updated_at: this._updatedAt,
       });
+    try {
+      const res = await save();
       this._updatedAt = res.updated_at;
     } catch (e) {
       if (e && e.code === "stale_write") {
         // Something else saved in between (another browser, most likely).
-        // Re-fetch its version to learn the real current updated_at, then
-        // retry once with whatever's currently in our in-memory state —
-        // no merge beyond that, matching the backend's own "last write
-        // wins, reload and retry" design rather than inventing frontend
-        // conflict resolution for a problem that needs real evidence
-        // before it's worth building.
+        // Take its version and lay over it only what this browser changed,
+        // then save that. A whole stale copy from here used to win, which
+        // could undo a change made elsewhere (a filter switched back on in
+        // another tab coming back after a reload, for example).
         try {
           const fresh = await this._hass.connection.sendMessagePromise({
             type: ws("get_state"),
             card_id: this._cardId,
           });
           this._updatedAt = fresh ? fresh.updated_at : null;
-          const res2 = await this._hass.connection.sendMessagePromise({
-            type: ws("save_state"),
-            card_id: this._cardId,
-            state: this._state,
-            base_updated_at: this._updatedAt,
-          });
+          this._state = mergeChanged((fresh && fresh.state) || null, this._state, { items, scanState, history });
+          const res2 = await save();
           this._updatedAt = res2.updated_at;
         } catch (e2) {
-          console.warn("ZHA Binding Map: shared save failed after a conflict retry:", e2.message || e2);
+          console.warn(`${PRODUCT.name}: shared save failed after a conflict retry:`, e2.message || e2);
         }
       } else {
-        console.warn("ZHA Binding Map: shared save failed:", e.message || e);
+        // Not saved: keep what changed for the next save.
+        items.forEach((k) => this._dirtyItems.add(k));
+        if (scanState) this._dirtyScanState = true;
+        if (history) this._dirtyHistory = true;
+        console.warn(`${PRODUCT.name}: shared save failed:`, e.message || e);
       }
     } finally {
       if (this._resolveSave) this._resolveSave();
@@ -190,6 +225,7 @@ export class HaStorageProvider extends StorageProvider {
     const state = await this._ensureLoaded();
     if (!state.items) state.items = {};
     state.items[key] = value;
+    this._dirtyItems.add(key);
     this._scheduleSave();
     return true;
   }
@@ -202,6 +238,7 @@ export class HaStorageProvider extends StorageProvider {
   async setScanState(cardId, scanState) {
     const state = await this._ensureLoaded();
     state.scanState = scanState;
+    this._dirtyScanState = true;
     this._scheduleSave();
     return true;
   }
@@ -214,6 +251,7 @@ export class HaStorageProvider extends StorageProvider {
   async setHistory(cardId, history) {
     const state = await this._ensureLoaded();
     state.history = history;
+    this._dirtyHistory = true;
     this._scheduleSave();
     return true;
   }

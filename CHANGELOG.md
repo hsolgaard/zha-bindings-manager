@@ -23,6 +23,14 @@ All notable changes to ZHA Bindings Manager are documented here.
   into the commands the source sends and the readings it reports.
 - **Check and share capabilities** now scrolls its steps into view, so it's clear something happened.
 
+### Fixed
+
+- **Map filters showed the wrong state after a reload.** A saved "off" left its box ticked, so coordinator bindings
+  showed with "Hide coordinator bindings" ticked. The boxes now follow the saved filters.
+- **Shared storage: one browser could undo another's changes.** When two browsers (or tabs) saved close together, the
+  later one wrote back its whole older copy. It now keeps the other browser's version and lays over only what it
+  changed itself. A change made just before reloading the page is also saved straight away instead of being lost.
+
 ## [1.14.0]
 
 ### Changed

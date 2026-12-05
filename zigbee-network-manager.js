@@ -4600,6 +4600,17 @@
   // src/storage/ha-storage-provider.js
   var ws = (what, domain = PRODUCT.integration) => `${domain}/${what}`;
   var SAVE_DEBOUNCE_MS = 1500;
+  function mergeChanged(fresh, mine, { items = /* @__PURE__ */ new Set(), scanState = false, history = false } = {}) {
+    const base = fresh && typeof fresh === "object" ? fresh : { items: {}, scanState: null, history: {} };
+    const out = { ...base, items: { ...base.items || {} } };
+    const myItems = mine && mine.items || {};
+    items.forEach((k) => {
+      if (k in myItems) out.items[k] = myItems[k];
+    });
+    if (scanState) out.scanState = mine ? mine.scanState : null;
+    if (history) out.history = mine ? mine.history : {};
+    return out;
+  }
   var HaStorageProvider = class _HaStorageProvider extends StorageProvider {
     constructor(hass, cardId) {
       super();
@@ -4611,6 +4622,16 @@
       this._saveTimer = null;
       this._savePromise = null;
       this._resolveSave = null;
+      this._dirtyItems = /* @__PURE__ */ new Set();
+      this._dirtyScanState = false;
+      this._dirtyHistory = false;
+      if (typeof window !== "undefined" && window.addEventListener) {
+        const now = () => {
+          if (this._saveTimer) this.flush();
+        };
+        window.addEventListener("pagehide", now);
+        if (typeof document !== "undefined") document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && now());
+      }
     }
     /** Feature detection — a static-ish helper rather than an instance
      *  method, since card.js needs an answer *before* deciding whether to
@@ -4691,13 +4712,20 @@
     }
     async _flushSave() {
       this._saveTimer = null;
+      const items = new Set(this._dirtyItems);
+      const scanState = this._dirtyScanState;
+      const history = this._dirtyHistory;
+      this._dirtyItems.clear();
+      this._dirtyScanState = false;
+      this._dirtyHistory = false;
+      const save = () => this._hass.connection.sendMessagePromise({
+        type: ws("save_state"),
+        card_id: this._cardId,
+        state: this._state,
+        base_updated_at: this._updatedAt
+      });
       try {
-        const res = await this._hass.connection.sendMessagePromise({
-          type: ws("save_state"),
-          card_id: this._cardId,
-          state: this._state,
-          base_updated_at: this._updatedAt
-        });
+        const res = await save();
         this._updatedAt = res.updated_at;
       } catch (e) {
         if (e && e.code === "stale_write") {
@@ -4707,18 +4735,17 @@
               card_id: this._cardId
             });
             this._updatedAt = fresh ? fresh.updated_at : null;
-            const res2 = await this._hass.connection.sendMessagePromise({
-              type: ws("save_state"),
-              card_id: this._cardId,
-              state: this._state,
-              base_updated_at: this._updatedAt
-            });
+            this._state = mergeChanged(fresh && fresh.state || null, this._state, { items, scanState, history });
+            const res2 = await save();
             this._updatedAt = res2.updated_at;
           } catch (e2) {
-            console.warn("ZHA Binding Map: shared save failed after a conflict retry:", e2.message || e2);
+            console.warn(`${PRODUCT.name}: shared save failed after a conflict retry:`, e2.message || e2);
           }
         } else {
-          console.warn("ZHA Binding Map: shared save failed:", e.message || e);
+          items.forEach((k) => this._dirtyItems.add(k));
+          if (scanState) this._dirtyScanState = true;
+          if (history) this._dirtyHistory = true;
+          console.warn(`${PRODUCT.name}: shared save failed:`, e.message || e);
         }
       } finally {
         if (this._resolveSave) this._resolveSave();
@@ -4747,6 +4774,7 @@
       const state = await this._ensureLoaded();
       if (!state.items) state.items = {};
       state.items[key] = value;
+      this._dirtyItems.add(key);
       this._scheduleSave();
       return true;
     }
@@ -4757,6 +4785,7 @@
     async setScanState(cardId, scanState) {
       const state = await this._ensureLoaded();
       state.scanState = scanState;
+      this._dirtyScanState = true;
       this._scheduleSave();
       return true;
     }
@@ -4767,6 +4796,7 @@
     async setHistory(cardId, history) {
       const state = await this._ensureLoaded();
       state.history = history;
+      this._dirtyHistory = true;
       this._scheduleSave();
       return true;
     }
@@ -10056,6 +10086,7 @@ Cancel \u2014 keep using this browser only`
       }
       this._renderStatus();
       this._renderToolbarState();
+      this._syncFilterInputs();
       if (this._view === "graph") this._renderGraph();
       if (this._view === "table") this._renderTable();
       if (this._view === "advanced") this._renderAdvanced();
@@ -10067,6 +10098,15 @@ Cancel \u2014 keep using this browser only`
       if (this._view === "scanner") this._renderScanner();
       this._toggleExperimentalUi();
       this._refreshDrawer();
+    }
+    /** The Map filter boxes show the filters in use. They're set once when
+     *  the card is drawn, before saved filters have loaded, so a saved "off"
+     *  used to leave a box ticked while the Map did the opposite. */
+    _syncFilterInputs() {
+      ["coordinator", "routers", "endDevices", "unbound", "groups", "hideCoordinatorBindings", "showReportingBindings"].forEach((key) => {
+        const el = this._q(`#f-${key}`);
+        if (el && el.checked !== !!this._filters[key]) el.checked = !!this._filters[key];
+      });
     }
     _q(sel) {
       return this.shadowRoot.querySelector(sel);

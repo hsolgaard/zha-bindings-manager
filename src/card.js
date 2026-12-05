@@ -4264,6 +4264,7 @@ export class ZhaBindingMapCard extends HTMLElement {
     }
     this._renderStatus();
     this._renderToolbarState();
+    this._syncFilterInputs();
     if (this._view === "graph") this._renderGraph();
     if (this._view === "table") this._renderTable();
     if (this._view === "advanced") this._renderAdvanced();
@@ -4275,6 +4276,16 @@ export class ZhaBindingMapCard extends HTMLElement {
     if (this._view === "scanner") this._renderScanner();
     this._toggleExperimentalUi();
     this._refreshDrawer();
+  }
+
+  /** The Map filter boxes show the filters in use. They're set once when
+   *  the card is drawn, before saved filters have loaded, so a saved "off"
+   *  used to leave a box ticked while the Map did the opposite. */
+  _syncFilterInputs() {
+    ["coordinator", "routers", "endDevices", "unbound", "groups", "hideCoordinatorBindings", "showReportingBindings"].forEach((key) => {
+      const el = this._q(`#f-${key}`);
+      if (el && el.checked !== !!this._filters[key]) el.checked = !!this._filters[key];
+    });
   }
 
   _q(sel) {

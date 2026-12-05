@@ -91,7 +91,7 @@
     return comps.includes("zha") && comps.includes("mqtt");
   }
   var CARD_VERSION = "1.14.0";
-  var BUILD_TAG = true ? "stage-0@8807bb4" : "";
+  var BUILD_TAG = true ? "stage-0@bf1c77f" : "";
   var GUIDE_URL = "https://lab.solgaard.uk/zha-bindings-manager/";
   var CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
   var DEFAULT_BINDABLE_OUT_CLUSTERS = [5, 6, 8, 258, 768];

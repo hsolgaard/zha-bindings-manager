@@ -9036,7 +9036,7 @@ export class ZhaBindingMapCard extends HTMLElement {
         devices: this._devices,
         firmwareOf: (d) => this._firmwareOf(d),
         cardVersion: CARD_VERSION,
-        integration: this._integrationEnv || {},
+        integration: !IS_ZHA && this._api && this._api.environmentInfo ? this._api.environmentInfo() : this._integrationEnv || {},
         system: this._api ? this._api.system : ZIGBEE_SYSTEM,
       }),
     };

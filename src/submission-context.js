@@ -63,6 +63,10 @@ export function environmentOf({ hassVersion, devices, firmwareOf = () => "", car
     card_version: cardVersion || "",
     integration_version: integration.version || "",
   };
+  // Zigbee2MQTT: the backend reads the adapter from bridge/info. Home
+  // Assistant's firmware for the bridge device is Zigbee2MQTT's version.
+  if (integration.coordinator) env.coordinator = { ...env.coordinator, ...integration.coordinator };
+  if (integration.stack_version) env.stack_version = integration.stack_version;
   return env;
 }
 

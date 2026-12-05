@@ -1643,7 +1643,9 @@
       this.system = _Z2mApi.system;
       this.watchEnabled = false;
       this.directUnbind = true;
-      this._clusterNames = /* @__PURE__ */ new Map();
+      this._deviceObjs = /* @__PURE__ */ new Map();
+      this._mfrCodes = /* @__PURE__ */ new Map();
+      this.bridgeInfo = null;
       this.mqtt = new MqttBridge(hass, baseTopic);
       this._z2mDevices = /* @__PURE__ */ new Map();
       this._clusterCache = /* @__PURE__ */ new Map();
@@ -1687,11 +1689,11 @@
         device_reg_id: reg ? reg.id : null,
         entities: this._entitiesFor(reg && reg.id),
         available: !e.disabled,
+        manufacturer_code: this._mfrCodes.get(ieee) ?? null,
         lqi: null,
         rssi: null,
         quirk_applied: false,
         quirk_class: null,
-        manufacturer_code: null,
         // Zigbee2MQTT extras, for the device panel and shared scans.
         z2m: {
           friendly_name: e.friendly_name,
@@ -1708,7 +1710,26 @@
       const list2 = await this.mqtt.retained("bridge/devices") || [];
       this._z2mDevices = new Map(list2.filter((e) => e && e.ieee_address).map((e) => [z2mToIeee(e.ieee_address), e]));
       this._clusterCache.clear();
-      return list2.filter((e) => e && e.ieee_address).map((e) => this.deviceFromZ2m(e));
+      this.mqtt.retained("bridge/info", 8e3).then((info) => this.bridgeInfo = info || this.bridgeInfo).catch(() => {
+      });
+      const devices = list2.filter((e) => e && e.ieee_address).map((e) => this.deviceFromZ2m(e));
+      this._deviceObjs = new Map(devices.map((d) => [d.ieee, d]));
+      return devices;
+    }
+    /** What shared submissions say this system runs on, from bridge/info:
+     *  the adapter type (ember, zstack …), its firmware, and the
+     *  Zigbee2MQTT version. Home Assistant only knows the Zigbee2MQTT
+     *  version, which isn't the coordinator's firmware. */
+    environmentInfo() {
+      const info = this.bridgeInfo || {};
+      const c = info.coordinator || {};
+      const meta = c.meta || {};
+      const firmware = meta.revision != null ? String(meta.revision) : [meta.majorrel, meta.minorrel, meta.maintrel].filter((v) => v != null).join(".");
+      return {
+        radio_type: c.type ? String(c.type) : "",
+        stack_version: info.version ? String(info.version) : "",
+        coordinator: { manufacturer: "", model: meta.product != null ? String(meta.product) : "", firmware: firmware || "" }
+      };
     }
     async fetchGroups() {
       const list2 = await this.mqtt.retained("bridge/groups") || [];
@@ -1764,9 +1785,11 @@
       this._clusterCache.set(ieee, clusters);
       return clusters;
     }
+    /** Zigbee2MQTT's name for a cluster number, only when exactly one name
+     *  has that number (custom clusters share numbers across makers). */
     _nameOf(id) {
-      const hit = Object.entries(Z2M_CLUSTER_IDS).find(([, v]) => v === id);
-      return hit ? hit[0] : hex(id);
+      const hits = Object.entries(Z2M_CLUSTER_IDS).filter(([, v]) => v === id);
+      return hits.length === 1 ? hits[0][0] : hex(id);
     }
     /** What to call a cluster in a Zigbee2MQTT request: the device's own
      *  name for it where known (custom clusters are named per device), else
@@ -1929,13 +1952,18 @@
       }
       return ids2;
     }
-    /** ZCL Discover Attributes Extended: [{id, access}]. */
+    /** ZCL Discover Attributes Extended: [{id, access}]. Asks for 16 at a
+     *  time: a larger answer may not fit in one Zigbee frame, and some
+     *  devices refuse rather than send fewer. */
     async _discoverAttributes(ieee, ep, clusterId) {
       const out = [];
       let start = 0;
-      for (let page = 0; page < 16; page++) {
-        const f = await this._zcl(ieee, ep, clusterId, "discoverExt", { startAttrId: start, maxAttrIds: 32 });
-        if (!f || f.command === 11) return out.length ? out : null;
+      for (let page = 0; page < 32; page++) {
+        const f = await this._zcl(ieee, ep, clusterId, "discoverExt", { startAttrId: start, maxAttrIds: 16 });
+        if (!f || f.command === 11) {
+          if (!out.length) console.info(`Zigbee Network Manager: attribute discovery on ${hex(clusterId)} declined`, f);
+          return out.length ? out : null;
+        }
         const [complete, ...rest] = f.payload;
         let last = -1;
         for (let i = 0; i + 4 <= rest.length; i += 4) {
@@ -1974,6 +2002,19 @@
       if (!e) throw new Error(`Zigbee2MQTT doesn't know a device ${ieee}.`);
       const eps = opts.endpoint != null ? [Number(opts.endpoint)] : Object.keys(e.endpoints || {}).map(Number).filter((n) => n !== 242);
       const endpoints = [];
+      if (!this._mfrCodes.has(ieee)) {
+        const node = await this.nodeDescriptor(ieee).catch(() => null);
+        if (node && node.manufacturerCode) {
+          this._mfrCodes.set(ieee, node.manufacturerCode);
+          const obj = this._deviceObjs.get(ieee);
+          if (obj) obj.manufacturer_code = node.manufacturerCode;
+        }
+      }
+      const own = await this.fetchClusters(ieee).catch(() => []);
+      const ownName = (cid) => {
+        const c = own.find((x) => x.id === cid && !/^0x/.test(x.name));
+        return c ? c.name : this._nameOf(cid);
+      };
       for (const ep of eps) {
         const desc = await this.simpleDescriptor(ieee, ep);
         if (!desc) throw new Error(`endpoint ${ep} didn't answer`);
@@ -1981,7 +2022,7 @@
         for (const cid of desc.inClusterList || []) {
           const names = ZCL_NAMES[cid] || [null, {}, {}, {}];
           const key = hex(cid);
-          const entry = { cluster_id: cid, title: names[0] || this._nameOf(cid), name: names[0] || this._nameOf(cid), attributes: {}, commands_received: {}, commands_generated: {} };
+          const entry = { cluster_id: cid, title: names[0] || ownName(cid), name: names[0] || ownName(cid), attributes: {}, commands_received: {}, commands_generated: {} };
           const received = await this._discoverCommands(ieee, ep, cid, false).catch(() => null);
           (received || []).forEach((id) => entry.commands_received[hex(id, 2)] = { command_id: id, command_name: names[2][id] || hex(id, 2) });
           const generated = await this._discoverCommands(ieee, ep, cid, true).catch(() => null);
@@ -1999,7 +2040,7 @@
         }
         for (const cid of desc.outClusterList || []) {
           const names = ZCL_NAMES[cid] || [null];
-          epOut.out_clusters[hex(cid)] = { cluster_id: cid, title: names[0] || this._nameOf(cid), name: names[0] || this._nameOf(cid) };
+          epOut.out_clusters[hex(cid)] = { cluster_id: cid, title: names[0] || ownName(cid), name: names[0] || ownName(cid) };
         }
         endpoints.push(epOut);
       }
@@ -4233,6 +4274,8 @@
       card_version: cardVersion || "",
       integration_version: integration.version || ""
     };
+    if (integration.coordinator) env.coordinator = { ...env.coordinator, ...integration.coordinator };
+    if (integration.stack_version) env.stack_version = integration.stack_version;
     return env;
   }
   function deviceFacts(d) {
@@ -13896,7 +13939,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
           devices: this._devices,
           firmwareOf: (d) => this._firmwareOf(d),
           cardVersion: CARD_VERSION,
-          integration: this._integrationEnv || {},
+          integration: !IS_ZHA && this._api && this._api.environmentInfo ? this._api.environmentInfo() : this._integrationEnv || {},
           system: this._api ? this._api.system : ZIGBEE_SYSTEM
         })
       };

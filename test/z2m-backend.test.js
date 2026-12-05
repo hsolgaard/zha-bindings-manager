@@ -37,6 +37,7 @@ function fakeHass({ groups = [], answer } = {}) {
         subs.set(topic, cb);
         if (topic === "zigbee2mqtt/bridge/devices") setTimeout(() => cb({ payload: JSON.stringify(DEVICES) }));
         if (topic === "zigbee2mqtt/bridge/groups") setTimeout(() => cb({ payload: JSON.stringify(groups) }));
+        if (topic === "zigbee2mqtt/bridge/info") setTimeout(() => cb({ payload: JSON.stringify({ version: "2.14.4", coordinator: { type: "ember", meta: { revision: "8.0.2.0 [GA]" } } }) }));
         return () => subs.delete(topic);
       },
     },
@@ -67,6 +68,14 @@ describe("Zigbee2MQTT backend", () => {
     expect(api).toBeInstanceOf(Z2mApi);
     expect(api.system).toBe("zigbee2mqtt");
     expect(api.mqtt.base).toBe("z2m");
+  });
+
+  it("reports the adapter from bridge/info, not Zigbee2MQTT's version, as coordinator firmware", async () => {
+    const { hass } = fakeHass();
+    const api = createBackend(hass, "zigbee2mqtt");
+    await api.fetchDevices();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(api.environmentInfo()).toEqual({ radio_type: "ember", stack_version: "2.14.4", coordinator: { manufacturer: "", model: "", firmware: "8.0.2.0 [GA]" } });
   });
 
   it("converts addresses both ways", () => {

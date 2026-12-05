@@ -12,14 +12,14 @@
 
 import { ZhaBindingMapCard } from "./card.js";
 import { ZhaBindingsPanel } from "./panel.js";
-import { CARD_VERSION } from "./constants.js";
+import { CARD_VERSION, IS_ZHA, PRODUCT } from "./constants.js";
 
 // Logged once per script load (not per card instance) so you can confirm
 // which build is actually active straight from the browser console —
 // useful given HACS caches a pre-gzipped copy of this file that can go
 // stale if you ever drop a replacement in manually.
 console.info(
-  `%c ZHA-BINDING-MAP-CARD %c v${CARD_VERSION} `,
+  `%c ${PRODUCT.tag.toUpperCase()} %c v${CARD_VERSION} `,
   "color: white; background: #039be5; font-weight: 700; border-radius: 3px 0 0 3px;",
   "color: #039be5; background: white; font-weight: 700; border-radius: 0 3px 3px 0;"
 );
@@ -29,11 +29,11 @@ console.info(
 // Manager integration ships), step aside instead of throwing, and say which
 // version is actually running. The integration raises a Repairs issue for
 // this case too.
-const CARD_TAG = "zha-binding-map-card";
+const CARD_TAG = PRODUCT.tag;
 const existingCard = customElements.get(CARD_TAG);
 if (existingCard) {
   console.warn(
-    `ZHA Bindings Manager: card v${CARD_VERSION} was not loaded because v${existingCard.cardVersion || "unknown"} ` +
+    `${PRODUCT.name}: card v${CARD_VERSION} was not loaded because v${existingCard.cardVersion || "unknown"} ` +
       "is already loaded on this page. This happens when the card is installed twice (from HACS and through " +
       "the ZHA Bindings Manager integration). See Settings → Repairs."
   );
@@ -45,7 +45,7 @@ if (existingCard) {
 
 // The integration's sidebar panel (see panel.js). Harmless in a card-only
 // install: nothing uses it unless the integration registers the panel.
-if (!customElements.get("zha-bindings-manager-panel")) {
+if (IS_ZHA && !customElements.get("zha-bindings-manager-panel")) {
   customElements.define("zha-bindings-manager-panel", ZhaBindingsPanel);
 }
 
@@ -56,8 +56,10 @@ function registerCardPicker() {
     // existing dashboards reference `custom:zha-binding-map-card` in their YAML.
     // Only the display name/description below (shown in the card picker and HACS)
     // reflect the "ZHA Bindings Manager" project name.
-    type: "zha-binding-map-card",
-    name: "ZHA Bindings Manager",
-    description: "Visual manager for ZHA Zigbee direct bindings — graph/table overview plus drag-and-drop bind/unbind, built on top of zha-toolkit.",
+    type: PRODUCT.tag,
+    name: PRODUCT.subtitle ? `${PRODUCT.name} ${PRODUCT.subtitle}` : PRODUCT.name,
+    description: IS_ZHA
+      ? "Visual manager for ZHA Zigbee direct bindings — graph/table overview plus drag-and-drop bind/unbind, built on top of zha-toolkit."
+      : "Your Zigbee2MQTT network in Home Assistant: devices, live bindings, groups and health, by room and floor.",
   });
 }

@@ -14,9 +14,17 @@ export const ZTK_DOMAIN = "zha_toolkit";
 // provenance, so a community-database record can be judged against what the
 // scanning card actually knew how to verify at the time. Keep in sync with
 // package.json's "version" when cutting a release.
-/** Which Zigbee system this build of the card is for. The ZHA Bindings
- *  Manager build is always "zha"; a Zigbee2MQTT build sets "zigbee2mqtt". */
-export const ZIGBEE_SYSTEM = "zha";
+/** Which Zigbee system this build of the card is for, set by build.js:
+ *  "zha" for ZHA Bindings Manager, "zigbee2mqtt" for Zigbee Network
+ *  Manager. Tests and unbundled use default to ZHA. */
+/* global __ZIGBEE_SYSTEM__ */
+export const ZIGBEE_SYSTEM = typeof __ZIGBEE_SYSTEM__ !== "undefined" ? __ZIGBEE_SYSTEM__ : "zha";
+export const IS_ZHA = ZIGBEE_SYSTEM === "zha";
+/** What the user sees: product name, subtitle, the system's own name, and
+ *  the custom element the build registers. */
+export const PRODUCT = IS_ZHA
+  ? { name: "ZHA Bindings Manager", subtitle: "", system: "ZHA", tag: "zha-binding-map-card", defaultCardId: null }
+  : { name: "Zigbee Network Manager", subtitle: "for Zigbee2MQTT", system: "Zigbee2MQTT", tag: "zigbee-network-manager-card", defaultCardId: "znm" };
 
 export const CARD_VERSION = "1.14.0";
 

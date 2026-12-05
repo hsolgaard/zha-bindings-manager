@@ -18,12 +18,15 @@
 // model, device_type, power_source, lqi, endpoints...), so a new backend
 // maps its own format into that shape rather than the card learning two.
 import { ZhaApi } from "./zha.js";
+import { Z2mApi } from "./z2m.js";
 
-export const BACKENDS = { zha: ZhaApi };
+export const BACKENDS = { zha: ZhaApi, zigbee2mqtt: Z2mApi };
 
-/** The backend for this build. The ZHA build always uses ZHA. */
-export function createBackend(hass, system = "zha") {
+/** The backend for this build: ZHA for ZHA Bindings Manager, Zigbee2MQTT
+ *  for Zigbee Network Manager. `options` go to the backend (for
+ *  Zigbee2MQTT: { baseTopic }). */
+export function createBackend(hass, system = "zha", options = {}) {
   const Backend = BACKENDS[system];
   if (!Backend) throw new Error(`Unknown Zigbee system: ${system}`);
-  return new Backend(hass);
+  return new Backend(hass, options);
 }

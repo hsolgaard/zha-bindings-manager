@@ -7,7 +7,7 @@ describe("backends (stage 0 of Zigbee2MQTT support)", () => {
     const api = createBackend({}, "zha");
     expect(api).toBeInstanceOf(ZhaApi);
     expect(api.system).toBe("zha");
-    expect(Object.keys(BACKENDS)).toEqual(["zha"]);
+    expect(Object.keys(BACKENDS)).toContain("zha");
   });
   it("refuses an unknown system", () => {
     expect(() => createBackend({}, "deconz")).toThrow(/Unknown Zigbee system/);

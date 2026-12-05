@@ -12,6 +12,8 @@ import {
   CLUSTER_COMMANDS,
   CARD_VERSION,
   ZIGBEE_SYSTEM,
+  IS_ZHA,
+  PRODUCT,
   CAPABILITY_DB_REPO,
   clusterFriendlyPhrase,
   HEALTH_ICON,
@@ -354,7 +356,10 @@ export class ZhaBindingMapCard extends HTMLElement {
   }
 
   setConfig(config) {
-    this._config = config || {};
+    this._config = { ...(config || {}) };
+    // Zigbee Network Manager keeps its own saved settings, apart from a ZHA
+    // Bindings Manager card on the same dashboard.
+    if (!this._config.id && PRODUCT.defaultCardId) this._config.id = PRODUCT.defaultCardId;
     // Async now that filters go through this._storage (see below) —
     // this._storage is still the local-only default at this point
     // (_resolveStorageProvider hasn't run yet, that happens later in
@@ -401,7 +406,10 @@ export class ZhaBindingMapCard extends HTMLElement {
   set hass(hass) {
     const first = !this._hass;
     this._hass = hass;
-    this._api = createBackend(hass, ZIGBEE_SYSTEM);
+    // The Zigbee2MQTT backend keeps what it has read from the bridge, so
+    // it's made once and handed each new hass; ZHA's is cheap to remake.
+    if (this._api && !IS_ZHA) this._api.setHass(hass);
+    else this._api = createBackend(hass, ZIGBEE_SYSTEM, { baseTopic: (this._config && this._config.base_topic) || "zigbee2mqtt" });
     this._api.watchEnabled = !!this._watchEnabled;
     this._api.directUnbind = !!this._directUnbind;
     if (first) {
@@ -651,7 +659,9 @@ export class ZhaBindingMapCard extends HTMLElement {
    *  inventing new dialog UI for something that happens at most once per
    *  browser. */
   async _resolveStorageProvider() {
-    const probe = await HaStorageProvider.probe(this._hass);
+    // The companion integration is ZHA-only for now: the Zigbee2MQTT build
+    // keeps everything in this browser until its own integration exists.
+    const probe = IS_ZHA ? await HaStorageProvider.probe(this._hass) : { available: false, installed: false };
     this._backendAvailable = probe.available;
     this._backendInstalled = probe.installed;
     this._backendVersion = probe.version;
@@ -3331,7 +3341,7 @@ export class ZhaBindingMapCard extends HTMLElement {
     if (this._scanState.running) return { ran: false, read };
     // Without zha-toolkit every device "fails", which used to be reported
     // as sleepy devices (integration issue #2). Say what's actually wrong.
-    if (!toolkitAvailable(this._hass)) {
+    if (IS_ZHA && !toolkitAvailable(this._hass)) {
       this._setStatus(
         "error",
         "Can't scan: zha-toolkit isn't installed or isn't loaded, and ZHA Bindings Manager uses it to read binding " +
@@ -3352,7 +3362,10 @@ export class ZhaBindingMapCard extends HTMLElement {
     await this._reloadDevices({ quiet: true });
     const live = new Set(this._devices.map((d) => d.ieee));
     const notInZha = !fullScan && this._devices.length ? ieeeList.filter((ieee) => !live.has(normIeee(ieee))) : [];
-    const targets = fullScan ? this._devices.map((d) => d.ieee) : ieeeList.filter((ieee) => !notInZha.includes(ieee));
+    // Zigbee2MQTT can't send the coordinator a binding-table request (it
+    // would be asking itself), so a full scan there leaves it out.
+    const scannable = IS_ZHA ? this._devices : this._devices.filter((d) => d.device_type !== "Coordinator");
+    const targets = fullScan ? scannable.map((d) => d.ieee) : ieeeList.filter((ieee) => !notInZha.includes(ieee));
     this._scanState.total = targets.length;
     this._renderStatus();
     let okCount = 0;

@@ -70,6 +70,25 @@ const options = {
   minify: false,
   legalComments: "none",
   banner: { js: BANNER },
+  define: { __ZIGBEE_SYSTEM__: JSON.stringify("zha") },
+};
+
+// Zigbee Network Manager for Zigbee2MQTT: the same source with the
+// Zigbee2MQTT backend, its own element name and its own file.
+const Z2M_BANNER = `/**
+ * Zigbee Network Manager for Zigbee2MQTT
+ * --------------------------------------
+ * GENERATED FILE — built from src/ via \`npm run build\` (see build.js).
+ * Talks to Zigbee2MQTT through Home Assistant's MQTT integration.
+ * Dashboard YAML: \`type: custom:zigbee-network-manager-card\`
+ *
+ * Version: ${pkg.version}
+ */`;
+const z2mOptions = {
+  ...options,
+  outfile: "zigbee-network-manager.js",
+  banner: { js: Z2M_BANNER },
+  define: { __ZIGBEE_SYSTEM__: JSON.stringify("zigbee2mqtt") },
 };
 
 async function run() {
@@ -85,6 +104,8 @@ async function run() {
   } else {
     await esbuild.build(options);
     console.log("Built zha-binding-map-card.js from src/index.js");
+    await esbuild.build(z2mOptions);
+    console.log("Built zigbee-network-manager.js from src/index.js");
     syncCapexplorerToDocs();
   }
 }

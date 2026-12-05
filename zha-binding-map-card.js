@@ -83,7 +83,9 @@
 
   // src/constants.js
   var ZTK_DOMAIN = "zha_toolkit";
-  var ZIGBEE_SYSTEM = "zha";
+  var ZIGBEE_SYSTEM = true ? "zha" : "zha";
+  var IS_ZHA = ZIGBEE_SYSTEM === "zha";
+  var PRODUCT = IS_ZHA ? { name: "ZHA Bindings Manager", subtitle: "", system: "ZHA", tag: "zha-binding-map-card", defaultCardId: null } : { name: "Zigbee Network Manager", subtitle: "for Zigbee2MQTT", system: "Zigbee2MQTT", tag: "zigbee-network-manager-card", defaultCardId: "znm" };
   var CARD_VERSION = "1.14.0";
   var GUIDE_URL = "https://lab.solgaard.uk/zha-bindings-manager/";
   var CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
@@ -1152,12 +1154,613 @@
   __publicField(_ZhaApi, "system", "zha");
   var ZhaApi = _ZhaApi;
 
+  // src/backends/mqtt.js
+  var counter = 0;
+  var nextTransaction = () => `znm-${Date.now().toString(36)}-${(counter++).toString(36)}`;
+  var MqttBridge = class _MqttBridge {
+    constructor(hass, baseTopic = "zigbee2mqtt") {
+      this.hass = hass;
+      this.base = String(baseTopic || "zigbee2mqtt").replace(/\/+$/, "");
+    }
+    async _subscribe(topic, onMessage) {
+      if (!this.hass || !this.hass.connection) throw new Error("Home Assistant connection not ready.");
+      return this.hass.connection.subscribeMessage((msg) => onMessage(msg), { type: "mqtt/subscribe", topic });
+    }
+    static parse(payload) {
+      if (payload == null || payload === "") return null;
+      if (typeof payload !== "string") return payload;
+      try {
+        return JSON.parse(payload);
+      } catch (e) {
+        return payload;
+      }
+    }
+    /** The current value of a retained topic, such as bridge/devices. */
+    async retained(suffix, timeoutMs = 8e3) {
+      const topic = `${this.base}/${suffix}`;
+      let unsub = null;
+      try {
+        return await new Promise((resolve, reject) => {
+          const timer = setTimeout(
+            () => reject(new Error(`Nothing on ${topic} within ${Math.round(timeoutMs / 1e3)} s. Is Zigbee2MQTT running, and is its base topic "${this.base}"?`)),
+            timeoutMs
+          );
+          this._subscribe(topic, (msg) => {
+            clearTimeout(timer);
+            resolve(_MqttBridge.parse(msg.payload));
+          }).then((u) => unsub = u).catch((err) => {
+            clearTimeout(timer);
+            reject(err);
+          });
+        });
+      } finally {
+        if (unsub) Promise.resolve(unsub()).catch(() => {
+        });
+      }
+    }
+    /** Sends bridge/request/<suffix> and resolves with the reply's data.
+     *  Rejects with Zigbee2MQTT's own error text when status is "error". */
+    async request(suffix, payload = {}, timeoutMs = 3e4) {
+      const transaction = nextTransaction();
+      const responseTopic = `${this.base}/bridge/response/${suffix}`;
+      let unsub = null;
+      try {
+        const reply = await new Promise((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error(`Zigbee2MQTT didn't answer ${suffix} within ${Math.round(timeoutMs / 1e3)} s.`)), timeoutMs);
+          this._subscribe(responseTopic, (msg) => {
+            const body = _MqttBridge.parse(msg.payload);
+            if (!body || body.transaction !== transaction) return;
+            clearTimeout(timer);
+            resolve(body);
+          }).then((u) => {
+            unsub = u;
+            return this.hass.callService("mqtt", "publish", {
+              topic: `${this.base}/bridge/request/${suffix}`,
+              payload: JSON.stringify({ ...payload, transaction })
+            });
+          }).catch((err) => {
+            clearTimeout(timer);
+            reject(err);
+          });
+        });
+        if (reply.status !== "ok") throw new Error(reply.error || `Zigbee2MQTT reported an error for ${suffix}.`);
+        return reply.data;
+      } finally {
+        if (unsub) Promise.resolve(unsub()).catch(() => {
+        });
+      }
+    }
+  };
+
+  // src/backends/z2m-clusters.js
+  var Z2M_CLUSTER_IDS = {
+    "3r24gRadarcluster": 65281,
+    "3r60gRadarSpecialCluster": 1070,
+    "3rAirQualitySensorCluster": 1070,
+    "3rButtonSpecialCluster": 65281,
+    "3rColorLightSpecialCluster": 65284,
+    "3rDoorSpecialCluster": 65281,
+    "3rDualPlugSpecialcluster": 65283,
+    "3rGarageDoorSpecialCluster": 65281,
+    "3rMotionSpecialCluster": 65281,
+    "3rMotionV2SpecialCluster": 65281,
+    "3rPlugE2Specialcluster": 65283,
+    "3rPlugGen1SpecialCluster": 65283,
+    "3rPlugGen2SpecialCluster": 65283,
+    "3rPlugGen3Specialcluster": 65283,
+    "3rRadarSpecialCluster": 65281,
+    "3rRollerShadeSpecialCluster": 65521,
+    "3rScaleSensorcluster": 65292,
+    "3rSmartBlindGen2SpecialCluster": 65521,
+    "3rSoilGen2SpecialCluster": 65281,
+    "3rSoilSpecialCluster": 65281,
+    "3rSpecialCluster": 65281,
+    "3rSwitchGen3SpecialCluster": 65282,
+    "3rVirationSpecialcluster": 65521,
+    "3rWateringSpecialCluster": 65522,
+    "3rWaterSensorcluster": 65281,
+    "accelerometerMeasurement": 64705,
+    "barrierControl": 259,
+    "boschDoorWindowContactCluster": 64685,
+    "boschEnergyDevice": 64672,
+    "boschSpecific": 64673,
+    "boschWaterAlarm": 64684,
+    "closuresDoorLock": 257,
+    "closuresShadeCfg": 256,
+    "closuresWindowCovering": 258,
+    "ctmGroupConfig": 65191,
+    "ctmStoveGuard": 65481,
+    "customEwelinkSiren": 64529,
+    "customHueChime": 64519,
+    "customSonoffSnzb01m": 64530,
+    "customSonoffSnzb02d": 64529,
+    "customSonoffSnzb02dr2": 64529,
+    "customSonoffSnzb02ld": 64529,
+    "customSonoffSnzb02p": 64529,
+    "customSonoffSnzb02wd": 64529,
+    "customSonoffTpWgzba": 64529,
+    "customSonoffTrvzb": 64529,
+    "customSonoffTrvzbt": 64529,
+    "dailySchedule": 1805,
+    "EnsystecLeakProtect": 26116,
+    "fallDetectionOwon": 64768,
+    "genAlarms": 9,
+    "genAnalogInput": 12,
+    "genAnalogOutput": 13,
+    "genAnalogValue": 14,
+    "genBasic": 0,
+    "genBinaryInput": 15,
+    "genBinaryOutput": 16,
+    "genBinaryValue": 17,
+    "genCommissioning": 21,
+    "genDeviceTempCfg": 2,
+    "genGroups": 4,
+    "genIdentify": 3,
+    "genLevelCtrl": 8,
+    "genMultistateInput": 18,
+    "genMultistateOutput": 19,
+    "genMultistateValue": 20,
+    "genOnOff": 6,
+    "genOnOffSwitchCfg": 7,
+    "genOta": 25,
+    "genPollCtrl": 32,
+    "genPowerCfg": 1,
+    "genRssiLocation": 11,
+    "genScenes": 5,
+    "genTime": 10,
+    "gewissLed": 64889,
+    "greenPower": 33,
+    "h2ActionEvent": 64528,
+    "haApplianceControl": 27,
+    "haApplianceEventsAlerts": 2818,
+    "haApplianceIdentification": 2816,
+    "haApplianceStatistics": 2819,
+    "haDiagnostic": 2821,
+    "haElectricalMeasurement": 2820,
+    "haloControl": 0,
+    "haloDeviceStatus": 0,
+    "haloSensors": 2,
+    "haloWeather": 0,
+    "heatingCoolingOutputClusterServer": 65315,
+    "heimanClusterRadar": 64651,
+    "heimanClusterSpecial": 64656,
+    "heimanSpecificAirQuality": 64641,
+    "heimanSpecificInfraRedRemote": 64642,
+    "heimanSpecificScenes": 64640,
+    "hvacDehumidificationCtrl": 515,
+    "hvacFanCtrl": 514,
+    "hvacPumpCfgCtrl": 512,
+    "hvacThermostat": 513,
+    "hvacUserInterfaceCfg": 516,
+    "hzcValue": 57345,
+    "hzcWindow": 57344,
+    "intelbrasLock": 61184,
+    "keepAlive": 37,
+    "LeakController": 1045,
+    "LeakLine": 1046,
+    "LeakSensor": 26116,
+    "lightingBallastCfg": 769,
+    "lightingColorCtrl": 768,
+    "linknlinkAirConfig": 64512,
+    "linknlinkButtonAction": 64513,
+    "liXeePrivate": 65382,
+    "manuSpecificAmazonWWAH": 64599,
+    "manuSpecificAssaDoorLock": 64512,
+    "manuSpecificCentraliteHumidity": 64581,
+    "manuSpecificClusterAduroSmart": 64716,
+    "manuSpecificDevelcoAirQuality": 64515,
+    "manuSpecificIkeaAirPurifier": 64637,
+    "manuSpecificIkeaMotionSensor": 64641,
+    "manuSpecificIkeaSmartPlug": 64645,
+    "manuSpecificIkeaUnknown": 64636,
+    "manuSpecificIkeaVocIndexMeasurement": 64638,
+    "manuSpecificLegrandDevices": 64513,
+    "manuSpecificLegrandDevices2": 64576,
+    "manuSpecificLegrandDevices3": 64577,
+    "manuSpecificLumi": 64704,
+    "manuSpecificLumiLight": 64527,
+    "manuSpecificNikoConfig": 64512,
+    "manuSpecificNikoState": 64513,
+    "manuSpecificOrvibo": 23,
+    "manuSpecificOrvibo2": 65280,
+    "manuSpecificOsram": 64527,
+    "manuSpecificOwonAc": 65452,
+    "manuSpecificPhilips": 64512,
+    "manuSpecificPhilips3": 64513,
+    "manuSpecificPhilipsContact": 64518,
+    "manuSpecificPJ1203A": 57344,
+    "manuSpecificProfalux1": 64545,
+    "manuSpecificSalus": 64516,
+    "manuSpecificSalusIt600": 64512,
+    "manuSpecificSamsungAccelerometer": 64514,
+    "manuSpecificSchneiderFanSwitchConfiguration": 64516,
+    "manuSpecificSchneiderLightSwitchConfiguration": 65303,
+    "manuSpecificSengledMotionSensor": 64513,
+    "manuSpecificSiglisZigfred": 64578,
+    "manuSpecificSinope": 65281,
+    "manuSpecificSmartThingsArrivalSensor": 64517,
+    "manuSpecificTuya": 61184,
+    "manuSpecificTuya2": 57346,
+    "manuSpecificTuya3": 57345,
+    "manuSpecificTuya4": 57344,
+    "manuSpecificTuyaE001": 57345,
+    "manuSpecificUbisysDeviceSetup": 64512,
+    "manuSpecificUbisysDimmerSetup": 64513,
+    "manuSpecificYandex": 64515,
+    "manuSpecificZemismartScreen": 57344,
+    "mobileDeviceCfg": 34,
+    "msBromate": 1048,
+    "msBromodichloromethane": 1061,
+    "msBromoform": 1062,
+    "msChloramines": 1049,
+    "msChlorine": 1050,
+    "msChlorodibromomethane": 1063,
+    "msChloroform": 1064,
+    "msCopper": 1057,
+    "msElectricalConductivity": 1034,
+    "msFecalColiformAndEColi": 1051,
+    "msFlowMeasurement": 1028,
+    "msFluoride": 1052,
+    "msFormaldehyde": 1067,
+    "msHaloaceticAcids": 1053,
+    "msIlluminanceLevelSensing": 1025,
+    "msIlluminanceMeasurement": 1024,
+    "msLead": 1058,
+    "msLeafWetness": 1031,
+    "msManganese": 1059,
+    "msOccupancySensing": 1030,
+    "msPressureMeasurement": 1027,
+    "msRelativeHumidity": 1029,
+    "msSodium": 1065,
+    "msSoilMoisture": 1032,
+    "msSulfate": 1060,
+    "msTemperatureMeasurement": 1026,
+    "msTotalColiformBacteria": 1055,
+    "msTotalTrihalomethanes": 1054,
+    "msTurbidity": 1056,
+    "msWindSpeed": 1035,
+    "namronEdgeWeekProgram": 57346,
+    "namronPrivate04E0": 1248,
+    "namronPrivateE004": 57348,
+    "nearestGateway": 36,
+    "neighborCleaning": 35,
+    "neoValve": 65025,
+    "nodonIrExtender": 64642,
+    "occupancyConfiguration": 65305,
+    "occupancySensing": 1030,
+    "owonClearMetering": 65504,
+    "perenioSpecific": 64635,
+    "pHMeasurement": 1033,
+    "pi11073ProtocolTunnel": 1556,
+    "piAnalogInputExt": 1539,
+    "piAnalogInputReg": 1538,
+    "piAnalogOutputExt": 1541,
+    "piAnalogOutputReg": 1540,
+    "piAnalogValueExt": 1543,
+    "piAnalogValueReg": 1542,
+    "piBacnetProtocolTunnel": 1537,
+    "piBinaryInputExt": 1545,
+    "piBinaryInputReg": 1544,
+    "piBinaryOutputExt": 1547,
+    "piBinaryOutputReg": 1546,
+    "piBinaryValueExt": 1549,
+    "piBinaryValueReg": 1548,
+    "piGenericTunnel": 1536,
+    "piIso7818ProtocolTunnel": 1557,
+    "piMultistateInputExt": 1551,
+    "piMultistateInputReg": 1550,
+    "piMultistateOutputExt": 1553,
+    "piMultistateOutputReg": 1552,
+    "piMultistateValueExt": 1555,
+    "piMultistateValueReg": 1554,
+    "piPartition": 22,
+    "pm25Measurement": 1066,
+    "powerProfile": 26,
+    "pulseWidthModulation": 28,
+    "r3Specialcluster": 64512,
+    "ramsesRxCluster": 64512,
+    "ramsesTxCluster": 64513,
+    "remoteKey": 64716,
+    "repenicPrivateE003": 57347,
+    "repenicPrivateE00B": 57355,
+    "retailTunnel": 1559,
+    "schneiderCycleTime": 65302,
+    "seMessaging": 1795,
+    "seMeterIdentification": 2817,
+    "seMetering": 1794,
+    "seTunneling": 1796,
+    "shellyLightLevel": 64545,
+    "shellyRPCCluster": 64513,
+    "shellyTRVManualMode": 64548,
+    "shellyWiFiSetupCluster": 64514,
+    "shellyWS90Rain": 64515,
+    "shellyWS90UV": 64514,
+    "shellyWS90Wind": 64513,
+    "SlackyDiyCustomCluster": 65381,
+    "sprutDevice": 26112,
+    "SprutDevice": 26112,
+    "sprutIrBlaster": 26115,
+    "sprutNoise": 26114,
+    "sprutVoc": 26113,
+    "ssIasAce": 1281,
+    "ssIasWd": 1282,
+    "ssIasZone": 1280,
+    "sunricherRemote": 65283,
+    "sunricherSensor": 64651,
+    "teelichtFlicker": 64512,
+    "telecommunicationsChatting": 2309,
+    "telecommunicationsInformation": 2304,
+    "telecommunicationsVoiceOverZigbee": 2308,
+    "touchlink": 4096,
+    "tradfriButton": 64640,
+    "twinguardAlarm": 57351,
+    "twinguardMeasurements": 57346,
+    "twinguardOptions": 57348,
+    "twinguardSetup": 57350,
+    "twinguardSmokeDetector": 57344,
+    "visaConfiguration": 64516,
+    "vsmartSwitchControl": 0,
+    "wbVoc": 1070,
+    "wiserDeviceInfo": 65027,
+    "zosungIRControl": 57348,
+    "zosungIRTransmit": 60672
+  };
+
+  // src/backends/z2m.js
+  function z2mToIeee(addr) {
+    const hex2 = String(addr || "").toLowerCase().replace(/^0x/, "").replace(/[^0-9a-f]/g, "");
+    if (hex2.length !== 16) return String(addr || "").toLowerCase();
+    return hex2.match(/../g).join(":");
+  }
+  function ieeeToZ2m(ieee) {
+    return `0x${String(ieee || "").toLowerCase().replace(/^0x/, "").replace(/[^0-9a-f]/g, "")}`;
+  }
+  var ZDO_PROFILE = 0;
+  var ZDO_BINDING_TABLE_REQUEST = 51;
+  var ZDO_SIMPLE_DESCRIPTOR_REQUEST = 4;
+  var ADDR_MODE_GROUP = 1;
+  var ReadOnlyError = class extends Error {
+  };
+  var readOnly = (what) => async () => {
+    throw new ReadOnlyError(`${what} isn't available in this version of Zigbee Network Manager yet (read-only preview).`);
+  };
+  function clustersFromZ2m(z2mDevice, ids2 = Z2M_CLUSTER_IDS) {
+    const clusters = [];
+    const unknown = [];
+    Object.entries(z2mDevice && z2mDevice.endpoints || {}).forEach(([ep, info]) => {
+      const endpoint_id = Number(ep);
+      [["input", "in"], ["output", "out"]].forEach(([key, type]) => {
+        (info.clusters && info.clusters[key] || []).forEach((name) => {
+          const id = ids2[name];
+          if (id == null) unknown.push({ name, type, endpoint_id });
+          else clusters.push({ id, name, type, endpoint_id });
+        });
+      });
+    });
+    return { clusters, unknown };
+  }
+  function bindingFromZdo(sourceIeee, e) {
+    const isGroup = Number(e.destAddrMode) === ADDR_MODE_GROUP;
+    const src = z2mToIeee(e.sourceEui64) || sourceIeee;
+    const targetIeee = isGroup ? null : z2mToIeee(e.dest);
+    const groupId = isGroup ? Number(e.dest) : null;
+    return {
+      id: `${src}|${e.sourceEndpoint}|${e.clusterId}|${isGroup ? `g${groupId}` : `${targetIeee}:${e.destEndpoint}`}`,
+      sourceIeee: src,
+      sourceEndpoint: Number(e.sourceEndpoint),
+      clusterId: Number(e.clusterId),
+      isGroup,
+      targetIeee,
+      targetEndpoint: isGroup ? null : Number(e.destEndpoint),
+      groupId
+    };
+  }
+  var _Z2mApi = class _Z2mApi {
+    constructor(hass, { baseTopic = "zigbee2mqtt" } = {}) {
+      // Not in the read-only preview yet.
+      __publicField(this, "bindIeee", readOnly("Creating a binding"));
+      __publicField(this, "unbindIeee", readOnly("Removing a binding"));
+      __publicField(this, "bindGroup", readOnly("Binding to a group"));
+      __publicField(this, "unbindGroup", readOnly("Removing a group binding"));
+      __publicField(this, "unbindDirect", readOnly("Removing a binding"));
+      __publicField(this, "removeBindingsOnCluster", readOnly("Removing bindings"));
+      __publicField(this, "createGroup", readOnly("Creating a group"));
+      __publicField(this, "createGroupWithId", readOnly("Creating a group"));
+      __publicField(this, "addGroupMembers", readOnly("Adding group members"));
+      __publicField(this, "removeGroupMembers", readOnly("Removing group members"));
+      __publicField(this, "removeGroups", readOnly("Removing groups"));
+      __publicField(this, "removeZhaDevice", readOnly("Removing a device"));
+      __publicField(this, "scanDeviceCommands", readOnly("Checking supported commands"));
+      __publicField(this, "callToolkit", readOnly("The Advanced tab"));
+      __publicField(this, "nativeBindDevices", readOnly("Creating a binding"));
+      __publicField(this, "nativeUnbindDevices", readOnly("Removing a binding"));
+      __publicField(this, "reportLeftGroup", async () => {
+      });
+      // Background features from the companion integration (stage 3). The card
+      // only asks for these when the integration says they're on, which it
+      // never does here; these keep anything that asks anyway harmless.
+      __publicField(this, "settingsGet", async () => ({ snapshots: [], after_reset: null }));
+      __publicField(this, "deviceScans", async () => ({ scans: {} }));
+      __publicField(this, "otaClaimants", async () => ({ claimants: [] }));
+      this.hass = hass;
+      this.system = _Z2mApi.system;
+      this.readOnly = true;
+      this.watchEnabled = false;
+      this.mqtt = new MqttBridge(hass, baseTopic);
+      this._z2mDevices = /* @__PURE__ */ new Map();
+      this._clusterCache = /* @__PURE__ */ new Map();
+    }
+    setHass(hass) {
+      this.hass = hass;
+      this.mqtt.hass = hass;
+    }
+    /** HA registers Zigbee2MQTT devices through MQTT discovery with
+     *  ["mqtt", "zigbee2mqtt_0x…"] (and "zigbee2mqtt_bridge_0x…" for the
+     *  coordinator). */
+    registryMatches(identifiers, ieee) {
+      const z = ieeeToZ2m(ieee);
+      return (identifiers || []).some(([domain, id]) => domain === "mqtt" && (id === `zigbee2mqtt_${z}` || id === `zigbee2mqtt_bridge_${z}`));
+    }
+    _registryEntry(ieee) {
+      const devices = this.hass && this.hass.devices || {};
+      return Object.values(devices).find((dev) => this.registryMatches(dev.identifiers, ieee)) || null;
+    }
+    _entitiesFor(regId) {
+      if (!regId) return [];
+      const entities = this.hass && this.hass.entities || {};
+      return Object.values(entities).filter((e) => e.device_id === regId).map((e) => ({ entity_id: e.entity_id, name: e.name || null }));
+    }
+    /** bridge/devices entry → the card's device shape. */
+    deviceFromZ2m(e) {
+      const ieee = z2mToIeee(e.ieee_address);
+      const reg = this._registryEntry(ieee);
+      const def = e.definition || {};
+      const named = e.friendly_name && e.friendly_name !== e.ieee_address ? e.friendly_name : null;
+      return {
+        ieee,
+        nwk: e.network_address,
+        manufacturer: e.manufacturer || def.vendor || "",
+        model: e.model_id || def.model || "",
+        name: reg && (reg.name_by_user || reg.name) || named || e.ieee_address,
+        user_given_name: reg && reg.name_by_user || named,
+        device_type: e.type,
+        power_source: e.power_source || (e.type === "Coordinator" ? "Mains (single phase)" : ""),
+        area_id: reg && reg.area_id || null,
+        device_reg_id: reg ? reg.id : null,
+        entities: this._entitiesFor(reg && reg.id),
+        available: !e.disabled,
+        lqi: null,
+        rssi: null,
+        quirk_applied: false,
+        quirk_class: null,
+        manufacturer_code: null,
+        // Zigbee2MQTT extras, for the device panel and shared scans.
+        z2m: {
+          friendly_name: e.friendly_name,
+          firmware: e.software_build_id || null,
+          date_code: e.date_code || null,
+          description: def.description || null,
+          supports_ota: !!def.supports_ota,
+          supported: e.supported !== false,
+          interview_completed: !!e.interview_completed
+        }
+      };
+    }
+    async fetchDevices() {
+      const list2 = await this.mqtt.retained("bridge/devices") || [];
+      this._z2mDevices = new Map(list2.filter((e) => e && e.ieee_address).map((e) => [z2mToIeee(e.ieee_address), e]));
+      this._clusterCache.clear();
+      return list2.filter((e) => e && e.ieee_address).map((e) => this.deviceFromZ2m(e));
+    }
+    async fetchGroups() {
+      const list2 = await this.mqtt.retained("bridge/groups") || [];
+      return list2.map((g) => ({
+        group_id: g.id,
+        name: g.friendly_name,
+        members: (g.members || []).map((m) => {
+          const ieee = z2mToIeee(m.ieee_address);
+          const e = this._z2mDevices.get(ieee);
+          return { device: e ? this.deviceFromZ2m(e) : { ieee }, endpoint_id: Number(m.endpoint) };
+        })
+      }));
+    }
+    async _raw(params, timeoutMs = 2e4) {
+      return this.mqtt.request("action", { action: "raw", params }, timeoutMs);
+    }
+    _nwkOf(ieee) {
+      const e = this._z2mDevices.get(ieee);
+      if (!e) throw new Error(`Zigbee2MQTT doesn't know a device ${ieee}.`);
+      return e.network_address;
+    }
+    /** Endpoints and clusters. Zigbee2MQTT lists clusters by name; where a name
+     *  can't be turned into an ID (a few manufacturer clusters share a name
+     *  with different IDs on different devices), ask the device itself for
+     *  its Simple Descriptor, which lists the numbers. */
+    async fetchClusters(ieee) {
+      if (this._clusterCache.has(ieee)) return this._clusterCache.get(ieee);
+      const e = this._z2mDevices.get(ieee);
+      if (!e) return [];
+      let { clusters, unknown } = clustersFromZ2m(e);
+      if (unknown.length) {
+        const eps = [...new Set(unknown.map((u) => u.endpoint_id))];
+        try {
+          for (const ep of eps) {
+            const desc = await this.simpleDescriptor(ieee, ep);
+            if (!desc) continue;
+            clusters = clusters.filter((c) => c.endpoint_id !== ep);
+            (desc.inClusterList || []).forEach((id) => clusters.push({ id, name: this._nameOf(id), type: "in", endpoint_id: ep }));
+            (desc.outClusterList || []).forEach((id) => clusters.push({ id, name: this._nameOf(id), type: "out", endpoint_id: ep }));
+          }
+        } catch (err) {
+          console.warn(`Zigbee Network Manager: couldn't read cluster numbers from ${ieee}; leaving out ${unknown.map((u) => u.name).join(", ")}.`, err);
+        }
+      }
+      this._clusterCache.set(ieee, clusters);
+      return clusters;
+    }
+    _nameOf(id) {
+      const hit = Object.entries(Z2M_CLUSTER_IDS).find(([, v]) => v === id);
+      return hit ? hit[0] : `0x${id.toString(16).padStart(4, "0")}`;
+    }
+    async simpleDescriptor(ieee, endpoint) {
+      const nwk = this._nwkOf(ieee);
+      const data = await this._raw({
+        ieee_address: ieeeToZ2m(ieee),
+        network_address: nwk,
+        profile_id: ZDO_PROFILE,
+        cluster_key: ZDO_SIMPLE_DESCRIPTOR_REQUEST,
+        zdo_params: [nwk, Number(endpoint)]
+      });
+      const [status, payload] = Array.isArray(data) ? data : [null, null];
+      return status === 0 ? payload : null;
+    }
+    /** The device's own binding table, read live (ZDO Binding Table Request),
+     *  page by page. Same return shape as the ZHA backend. */
+    async getDeviceBindings(ieee) {
+      const nwk = this._nwkOf(ieee);
+      const bindings = [];
+      let total = null;
+      let start = 0;
+      let partial = false;
+      for (let page = 0; page < 20; page++) {
+        let data;
+        try {
+          data = await this._raw({
+            ieee_address: ieeeToZ2m(ieee),
+            network_address: nwk,
+            profile_id: ZDO_PROFILE,
+            cluster_key: ZDO_BINDING_TABLE_REQUEST,
+            zdo_params: [start]
+          });
+        } catch (err) {
+          if (!bindings.length) throw new Error(`Couldn't read the binding table: ${err.message || err}`);
+          partial = true;
+          break;
+        }
+        const [status, payload] = Array.isArray(data) ? data : [null, null];
+        if (status !== 0 || !payload) {
+          if (!bindings.length) throw new Error(`The device answered the binding-table request with status ${status}.`);
+          partial = true;
+          break;
+        }
+        total = payload.bindingTableEntries;
+        const list2 = payload.entryList || [];
+        list2.forEach((entry) => bindings.push(bindingFromZdo(ieee, entry)));
+        start += list2.length;
+        if (!list2.length || start >= total) break;
+      }
+      return { bindings, partial, retrievedCount: bindings.length, totalCount: total };
+    }
+  };
+  __publicField(_Z2mApi, "system", "zigbee2mqtt");
+  var Z2mApi = _Z2mApi;
+
   // src/backends/index.js
-  var BACKENDS = { zha: ZhaApi };
-  function createBackend(hass, system = "zha") {
+  var BACKENDS = { zha: ZhaApi, zigbee2mqtt: Z2mApi };
+  function createBackend(hass, system = "zha", options = {}) {
     const Backend = BACKENDS[system];
     if (!Backend) throw new Error(`Unknown Zigbee system: ${system}`);
-    return new Backend(hass);
+    return new Backend(hass, options);
   }
 
   // src/capexplorer.js
@@ -5571,7 +6174,8 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
       this._onHashChange = () => this._applyHashView();
     }
     setConfig(config) {
-      this._config = config || {};
+      this._config = { ...config || {} };
+      if (!this._config.id && PRODUCT.defaultCardId) this._config.id = PRODUCT.defaultCardId;
       this._loadFilters().then(() => this._render());
     }
     /** Loads saved filters through this._storage — see setConfig's comment
@@ -5608,7 +6212,8 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
     set hass(hass) {
       const first = !this._hass;
       this._hass = hass;
-      this._api = createBackend(hass, ZIGBEE_SYSTEM);
+      if (this._api && !IS_ZHA) this._api.setHass(hass);
+      else this._api = createBackend(hass, ZIGBEE_SYSTEM, { baseTopic: this._config && this._config.base_topic || "zigbee2mqtt" });
       this._api.watchEnabled = !!this._watchEnabled;
       this._api.directUnbind = !!this._directUnbind;
       if (first) {
@@ -5839,7 +6444,7 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
      *  inventing new dialog UI for something that happens at most once per
      *  browser. */
     async _resolveStorageProvider() {
-      const probe = await HaStorageProvider.probe(this._hass);
+      const probe = IS_ZHA ? await HaStorageProvider.probe(this._hass) : { available: false, installed: false };
       this._backendAvailable = probe.available;
       this._backendInstalled = probe.installed;
       this._backendVersion = probe.version;
@@ -8110,7 +8715,7 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
       const read = /* @__PURE__ */ new Set();
       this._lastSettled = null;
       if (this._scanState.running) return { ran: false, read };
-      if (!toolkitAvailable(this._hass)) {
+      if (IS_ZHA && !toolkitAvailable(this._hass)) {
         this._setStatus(
           "error",
           "Can't scan: zha-toolkit isn't installed or isn't loaded, and ZHA Bindings Manager uses it to read binding tables. Install zha-toolkit from HACS (Integrations), restart Home Assistant, then scan again.",
@@ -8124,7 +8729,8 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
       await this._reloadDevices({ quiet: true });
       const live = new Set(this._devices.map((d) => d.ieee));
       const notInZha = !fullScan && this._devices.length ? ieeeList.filter((ieee) => !live.has(normIeee(ieee))) : [];
-      const targets = fullScan ? this._devices.map((d) => d.ieee) : ieeeList.filter((ieee) => !notInZha.includes(ieee));
+      const scannable = IS_ZHA ? this._devices : this._devices.filter((d) => d.device_type !== "Coordinator");
+      const targets = fullScan ? scannable.map((d) => d.ieee) : ieeeList.filter((ieee) => !notInZha.includes(ieee));
       this._scanState.total = targets.length;
       this._renderStatus();
       let okCount = 0;
@@ -16474,22 +17080,22 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
 
   // src/index.js
   console.info(
-    `%c ZHA-BINDING-MAP-CARD %c v${CARD_VERSION} `,
+    `%c ${PRODUCT.tag.toUpperCase()} %c v${CARD_VERSION} `,
     "color: white; background: #039be5; font-weight: 700; border-radius: 3px 0 0 3px;",
     "color: #039be5; background: white; font-weight: 700; border-radius: 0 3px 3px 0;"
   );
-  var CARD_TAG = "zha-binding-map-card";
+  var CARD_TAG = PRODUCT.tag;
   var existingCard = customElements.get(CARD_TAG);
   if (existingCard) {
     console.warn(
-      `ZHA Bindings Manager: card v${CARD_VERSION} was not loaded because v${existingCard.cardVersion || "unknown"} is already loaded on this page. This happens when the card is installed twice (from HACS and through the ZHA Bindings Manager integration). See Settings \u2192 Repairs.`
+      `${PRODUCT.name}: card v${CARD_VERSION} was not loaded because v${existingCard.cardVersion || "unknown"} is already loaded on this page. This happens when the card is installed twice (from HACS and through the ZHA Bindings Manager integration). See Settings \u2192 Repairs.`
     );
   } else {
     ZhaBindingMapCard.cardVersion = CARD_VERSION;
     customElements.define(CARD_TAG, ZhaBindingMapCard);
     registerCardPicker();
   }
-  if (!customElements.get("zha-bindings-manager-panel")) {
+  if (IS_ZHA && !customElements.get("zha-bindings-manager-panel")) {
     customElements.define("zha-bindings-manager-panel", ZhaBindingsPanel);
   }
   function registerCardPicker() {
@@ -16499,9 +17105,9 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
       // existing dashboards reference `custom:zha-binding-map-card` in their YAML.
       // Only the display name/description below (shown in the card picker and HACS)
       // reflect the "ZHA Bindings Manager" project name.
-      type: "zha-binding-map-card",
-      name: "ZHA Bindings Manager",
-      description: "Visual manager for ZHA Zigbee direct bindings \u2014 graph/table overview plus drag-and-drop bind/unbind, built on top of zha-toolkit."
+      type: PRODUCT.tag,
+      name: PRODUCT.subtitle ? `${PRODUCT.name} ${PRODUCT.subtitle}` : PRODUCT.name,
+      description: IS_ZHA ? "Visual manager for ZHA Zigbee direct bindings \u2014 graph/table overview plus drag-and-drop bind/unbind, built on top of zha-toolkit." : "Your Zigbee2MQTT network in Home Assistant: devices, live bindings, groups and health, by room and floor."
     });
   }
 })();

@@ -1806,7 +1806,13 @@
     async _bindVia(unbind, sourceIeee, target, clusterIds, opts = {}) {
       const endpoint = opts.endpoint != null ? Number(opts.endpoint) : 1;
       const ids2 = (clusterIds || []).map(Number);
-      if (!ids2.length) throw new Error("Choose at least one cluster.");
+      if (!ids2.length) {
+        const body = { from: ieeeToZ2m(sourceIeee), from_endpoint: endpoint, to: target.groupId != null ? Number(target.groupId) : ieeeToZ2m(target.ieee) };
+        if (target.groupId == null && opts.dstEndpoint != null) body.to_endpoint = Number(opts.dstEndpoint);
+        if (unbind) body.skip_disable_reporting = true;
+        await this.mqtt.request(unbind ? "device/unbind" : "device/bind", body);
+        return { success: true };
+      }
       const errors = [];
       for (const id of ids2) {
         const body = {
@@ -3950,7 +3956,7 @@
       <button class="tab" data-view="devices">Devices</button>
       <button class="tab" data-view="groups">Groups</button>
       <button class="tab" data-view="capexplorer">Zigbee Capability Explorer</button>
-      ${IS_ZHA ? `<button class="tab" data-view="advanced">Advanced</button>` : ""}
+      <button class="tab" data-view="advanced">Advanced</button>
       <button class="tab" data-view="mesh" id="tab-mesh" style="display:none" title="Beta: link quality and routes in your Zigbee mesh. Still being tested; it may change.">Network<sup class="tab-beta">beta</sup></button>
     </div>
     <input id="search" class="search" placeholder="Search devices\u2026">
@@ -16917,8 +16923,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
         <div class="advanced-form">
           <p class="adv-guided-hint">Want a remote to control some lights? The <a href="#" class="src-link" id="adv-open-guided">Groups tab</a>
             does it step by step with <strong>New group for a remote\u2026</strong>, including creating the group.</p>
-          <p class="muted">Direct access to <code>zha_toolkit.bind_ieee</code> / <code>binds_remove_all</code> /
-            <code>bind_group</code> for edge cases (specific endpoints, clusters not auto-detected, etc).</p>
+          <p class="muted">${IS_ZHA ? "Direct access to <code>zha_toolkit.bind_ieee</code> / <code>binds_remove_all</code> / <code>bind_group</code> for edge cases (specific endpoints, clusters not auto-detected, etc)." : "Bind or unbind one cluster between exact endpoints, for anything the guided setup doesn't cover. Reporting bindings to the coordinator (for example Metering, so Home Assistant gets energy readings) are under Custom cluster ID."}</p>
           <label>Source device
             <select id="adv-source"></select>
           </label>
@@ -16942,7 +16947,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
             <select id="adv-dst-ep"><option value="">Loading\u2026</option></select>
           </label>
           <label>Cluster
-            <select id="adv-cluster"><option value="">\u2014 zha-toolkit default \u2014</option></select>
+            <select id="adv-cluster"><option value="">${IS_ZHA ? "\u2014 zha-toolkit default \u2014" : "\u2014 every cluster that fits (Zigbee2MQTT picks) \u2014"}</option></select>
           </label>
           <p id="adv-group-support" class="hint adv-group-support" style="display:none"></p>
           <label id="adv-cluster-custom-wrap" style="display:none">Custom cluster ID
@@ -17101,6 +17106,8 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
           if (type === "group") {
             const groupId = Number(this._q("#adv-target-group").value);
             await this._api.unbindGroup(sourceIeee, groupId, clusters, opts);
+          } else if (type === "coordinator" && !IS_ZHA) {
+            await this._api.unbindIeee(sourceIeee, this._coordinatorIeee(), clusters, opts);
           } else if (type === "coordinator") {
             await this._api.callToolkit("unbind_coordinator", {
               ieee: sourceIeee,
@@ -17249,7 +17256,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
       if (!clusterSel) return;
       const clusters = this._clusterCache.get(ieee) || [];
       const outClusters = uniqueClusters(clusters.filter((c) => c.type === "out" && c.endpoint_id === ep));
-      const opts = [`<option value="">\u2014 zha-toolkit default \u2014</option>`].concat(outClusters.map((c) => `<option value="${c.id}">${escapeHtml(clusterName(c.id))} (${hex4(c.id)})</option>`)).concat([`<option value="__custom__">Custom cluster ID\u2026</option>`]);
+      const opts = [`<option value="">${IS_ZHA ? "\u2014 zha-toolkit default \u2014" : "\u2014 every cluster that fits (Zigbee2MQTT picks) \u2014"}</option>`].concat(outClusters.map((c) => `<option value="${c.id}">${escapeHtml(clusterName(c.id))} (${hex4(c.id)})</option>`)).concat([`<option value="__custom__">Custom cluster ID\u2026</option>`]);
       clusterSel.innerHTML = opts.join("");
       const customInput = this._q("#adv-cluster-custom");
       if (customInput) customInput.value = "";

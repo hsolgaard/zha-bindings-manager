@@ -12753,8 +12753,9 @@ export class ZhaBindingMapCard extends HTMLElement {
         <div class="advanced-form">
           <p class="adv-guided-hint">Want a remote to control some lights? The <a href="#" class="src-link" id="adv-open-guided">Groups tab</a>
             does it step by step with <strong>New group for a remote…</strong>, including creating the group.</p>
-          <p class="muted">Direct access to <code>zha_toolkit.bind_ieee</code> / <code>binds_remove_all</code> /
-            <code>bind_group</code> for edge cases (specific endpoints, clusters not auto-detected, etc).</p>
+          <p class="muted">${IS_ZHA
+            ? "Direct access to <code>zha_toolkit.bind_ieee</code> / <code>binds_remove_all</code> / <code>bind_group</code> for edge cases (specific endpoints, clusters not auto-detected, etc)."
+            : "Bind or unbind one cluster between exact endpoints, for anything the guided setup doesn't cover. Reporting bindings to the coordinator (for example Metering, so Home Assistant gets energy readings) are under Custom cluster ID."}</p>
           <label>Source device
             <select id="adv-source"></select>
           </label>
@@ -12778,7 +12779,7 @@ export class ZhaBindingMapCard extends HTMLElement {
             <select id="adv-dst-ep"><option value="">Loading…</option></select>
           </label>
           <label>Cluster
-            <select id="adv-cluster"><option value="">— zha-toolkit default —</option></select>
+            <select id="adv-cluster"><option value="">${IS_ZHA ? "— zha-toolkit default —" : "— every cluster that fits (Zigbee2MQTT picks) —"}</option></select>
           </label>
           <p id="adv-group-support" class="hint adv-group-support" style="display:none"></p>
           <label id="adv-cluster-custom-wrap" style="display:none">Custom cluster ID
@@ -12999,6 +13000,8 @@ export class ZhaBindingMapCard extends HTMLElement {
         if (type === "group") {
           const groupId = Number(this._q("#adv-target-group").value);
           await this._api.unbindGroup(sourceIeee, groupId, clusters, opts);
+        } else if (type === "coordinator" && !IS_ZHA) {
+          await this._api.unbindIeee(sourceIeee, this._coordinatorIeee(), clusters, opts);
         } else if (type === "coordinator") {
           await this._api.callToolkit("unbind_coordinator", {
             ieee: sourceIeee,
@@ -13170,7 +13173,7 @@ export class ZhaBindingMapCard extends HTMLElement {
     if (!clusterSel) return;
     const clusters = this._clusterCache.get(ieee) || [];
     const outClusters = uniqueClusters(clusters.filter((c) => c.type === "out" && c.endpoint_id === ep));
-    const opts = [`<option value="">— zha-toolkit default —</option>`]
+    const opts = [`<option value="">${IS_ZHA ? "— zha-toolkit default —" : "— every cluster that fits (Zigbee2MQTT picks) —"}</option>`]
       .concat(outClusters.map((c) => `<option value="${c.id}">${escapeHtml(clusterName(c.id))} (${hex4(c.id)})</option>`))
       .concat([`<option value="__custom__">Custom cluster ID…</option>`]);
     clusterSel.innerHTML = opts.join("");

@@ -10,7 +10,7 @@ export const SHELL_HTML = `
       <button class="tab" data-view="devices">Devices</button>
       <button class="tab" data-view="groups">Groups</button>
       <button class="tab" data-view="capexplorer">Zigbee Capability Explorer</button>
-      ${IS_ZHA ? `<button class="tab" data-view="advanced">Advanced</button>` : ""}
+      <button class="tab" data-view="advanced">Advanced</button>
       <button class="tab" data-view="mesh" id="tab-mesh" style="display:none" title="Beta: link quality and routes in your Zigbee mesh. Still being tested; it may change.">Network<sup class="tab-beta">beta</sup></button>
     </div>
     <input id="search" class="search" placeholder="Search devices…">

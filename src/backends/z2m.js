@@ -307,7 +307,14 @@ export class Z2mApi {
   async _bindVia(unbind, sourceIeee, target, clusterIds, opts = {}) {
     const endpoint = opts.endpoint != null ? Number(opts.endpoint) : 1;
     const ids = (clusterIds || []).map(Number);
-    if (!ids.length) throw new Error("Choose at least one cluster.");
+    if (!ids.length) {
+      // No cluster chosen: Zigbee2MQTT binds every cluster both ends support.
+      const body = { from: ieeeToZ2m(sourceIeee), from_endpoint: endpoint, to: target.groupId != null ? Number(target.groupId) : ieeeToZ2m(target.ieee) };
+      if (target.groupId == null && opts.dstEndpoint != null) body.to_endpoint = Number(opts.dstEndpoint);
+      if (unbind) body.skip_disable_reporting = true;
+      await this.mqtt.request(unbind ? "device/unbind" : "device/bind", body);
+      return { success: true };
+    }
     const errors = [];
     for (const id of ids) {
       const body = {

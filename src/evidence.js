@@ -4,6 +4,7 @@
 
 import { normIeee } from "./utils.js";
 import { CAPABILITY_DB_REPO } from "./capexplorer-constants.js";
+import { PRODUCT } from "./constants.js";
 
 const HOUR = 3600000;
 
@@ -20,7 +21,7 @@ export function historyLines(history) {
   return (history || []).map((e, i) => {
     const d = new Date(e.from);
     const when = isNaN(d) ? "" : d.toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-    const how = i === 0 ? "first seen" : e.seen === "joined" ? "announced by the device" : "seen in ZHA's device list";
+    const how = i === 0 ? "first seen" : e.seen === "joined" ? "announced by the device" : `seen in ${PRODUCT.system}'s device list`;
     return { nwk: e.nwk, when, how };
   });
 }
@@ -129,7 +130,7 @@ export function reportIssue(record) {
   const changed = record.devices.filter((d) => d.address_changes).length;
   const title = `[Network Report] ${record.devices.length} devices, ${changed} with address changes`;
   const body = "```json\n" + JSON.stringify(record, null, 2) + "\n```";
-  const compact = "Shared from ZHA Bindings Manager (anonymised).\n\n```json\n" + JSON.stringify(record) + "\n```";
+  const compact = `Shared from ${PRODUCT.name} (anonymised).\n\n\`\`\`json\n` + JSON.stringify(record) + "\n```";
   const base = `https://github.com/${CAPABILITY_DB_REPO}/issues/new?title=${encodeURIComponent(title)}&labels=${encodeURIComponent("network-report")}`;
   const full = `${base}&body=${encodeURIComponent(compact)}`;
   const tooLong = full.length > 6000;
@@ -137,6 +138,6 @@ export function reportIssue(record) {
     title,
     body,
     tooLong,
-    url: tooLong ? `${base}&body=${encodeURIComponent("Shared from ZHA Bindings Manager (anonymised). Paste the copied JSON below this line:\n\n")}` : full,
+    url: tooLong ? `${base}&body=${encodeURIComponent(`Shared from ${PRODUCT.name} (anonymised). Paste the copied JSON below this line:\n\n`)}` : full,
   };
 }

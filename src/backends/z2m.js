@@ -1,9 +1,11 @@
 // Zigbee2MQTT backend (Zigbee Network Manager). Same methods as the ZHA
 // backend (./zha.js), so the card doesn't need to know which system it's on.
 //
-// Stage 1 is read-only: devices, groups, clusters and live binding tables.
-// Anything that would change the network throws a clear "not in this
-// version yet" error.
+// Changes go through Zigbee2MQTT's own requests (device/bind, group/add …)
+// so its database and frontend stay in step. Where Zigbee2MQTT refuses
+// something the card allows (a binding to a device or group it doesn't
+// know, or a cluster it doesn't think fits), the ZDO request is sent
+// directly instead, the way ZHA Bindings Manager's integration does.
 //
 // Everything is mapped into the shapes the card already uses (ZHA's):
 //   device  { ieee "aa:bb:…", nwk, manufacturer, model, name,
@@ -15,6 +17,7 @@
 //             targetIeee, targetEndpoint, groupId }
 import { MqttBridge } from "./mqtt.js";
 import { Z2M_CLUSTER_IDS } from "./z2m-clusters.js";
+import { ZCL_NAMES } from "./zcl-names.js";
 
 /** "0xa4c138133139ffff" → "a4:c1:38:13:31:39:ff:ff" */
 export function z2mToIeee(addr) {
@@ -31,12 +34,49 @@ export function ieeeToZ2m(ieee) {
 const ZDO_PROFILE = 0;
 const ZDO_BINDING_TABLE_REQUEST = 0x0033;
 const ZDO_SIMPLE_DESCRIPTOR_REQUEST = 0x0004;
+const ZDO_NODE_DESCRIPTOR_REQUEST = 0x0002;
+const ZDO_BIND_REQUEST = 0x0021;
+const ZDO_UNBIND_REQUEST = 0x0022;
 const ADDR_MODE_GROUP = 1;
+const ADDR_MODE_IEEE = 3;
+const ZDO_STATUS = { 0x00: "SUCCESS", 0x82: "INVALID_EP", 0x84: "NOT_SUPPORTED", 0x88: "NO_ENTRY", 0x8c: "TABLE_FULL", 0x8d: "NOT_AUTHORIZED" };
 
-export class ReadOnlyError extends Error {}
-const readOnly = (what) => async () => {
-  throw new ReadOnlyError(`${what} isn't available in this version of Zigbee Network Manager yet (read-only preview).`);
+export class NotAvailableError extends Error {}
+const notAvailable = (what) => async () => {
+  throw new NotAvailableError(`${what} isn't available with Zigbee2MQTT.`);
 };
+
+const hex = (n, w = 4) => `0x${Number(n).toString(16).padStart(w, "0")}`;
+const snake = (name) => String(name).replace(/([a-z0-9])([A-Z])/g, "$1_$2").replace(/([A-Z])([A-Z][a-z])/g, "$1_$2").toLowerCase();
+const ACCESS = (bits) => [bits & 1 ? "READ" : null, bits & 2 ? "WRITE" : null, bits & 4 ? "REPORT" : null].filter(Boolean).join("|");
+
+/** Zigbee2MQTT's raw ZCL replies carry the whole frame as bytes. */
+export function zclFrameOf(reply) {
+  const raw = reply && reply.data;
+  const bytes = Array.isArray(raw) ? raw : raw && Array.isArray(raw.data) ? raw.data : null;
+  if (!bytes || bytes.length < 3) return null;
+  const fc = bytes[0];
+  const mfr = fc & 0x04 ? 2 : 0;
+  return { global: (fc & 0x03) === 0, command: bytes[2 + mfr], payload: bytes.slice(3 + mfr) };
+}
+
+/** Reads one ZCL value of the types Basic's identity attributes use. */
+function readValue(type, b, i) {
+  const u = (n) => {
+    let v = 0;
+    for (let k = n - 1; k >= 0; k--) v = v * 256 + b[i + k];
+    return [v, i + n];
+  };
+  if (type === 0x42 || type === 0x41) {
+    const len = b[i];
+    if (len === 0xff) return [null, i + 1];
+    const str = String.fromCharCode(...b.slice(i + 1, i + 1 + len)).replace(/\0+$/, "");
+    return [str, i + 1 + len];
+  }
+  const sizes = { 0x08: 1, 0x10: 1, 0x18: 1, 0x20: 1, 0x30: 1, 0x09: 2, 0x19: 2, 0x21: 2, 0x31: 2, 0x22: 3, 0x23: 4, 0x1b: 4, 0x28: 1, 0x29: 2, 0x2b: 4 };
+  if (sizes[type]) return u(sizes[type]);
+  return [undefined, b.length];
+}
 
 /** Cluster names from bridge/devices → the card's cluster list. Names that
  *  can't be resolved to an ID are returned separately. */
@@ -80,8 +120,11 @@ export class Z2mApi {
   constructor(hass, { baseTopic = "zigbee2mqtt" } = {}) {
     this.hass = hass;
     this.system = Z2mApi.system;
-    this.readOnly = true;
     this.watchEnabled = false;
+    // Unbinds are sent as a ZDO request when Zigbee2MQTT can't do them, so
+    // the card never needs zha-toolkit's remove-and-restore workaround.
+    this.directUnbind = true;
+    this._clusterNames = new Map(); // ieee → { "in:1:64529": "customClusterEwelink" }
     this.mqtt = new MqttBridge(hass, baseTopic);
     this._z2mDevices = new Map(); // ieee → bridge/devices entry
     this._clusterCache = new Map();
@@ -195,9 +238,19 @@ export class Z2mApi {
         for (const ep of eps) {
           const desc = await this.simpleDescriptor(ieee, ep);
           if (!desc) continue;
+          const known = clusters.filter((c) => c.endpoint_id === ep);
           clusters = clusters.filter((c) => c.endpoint_id !== ep);
-          (desc.inClusterList || []).forEach((id) => clusters.push({ id, name: this._nameOf(id), type: "in", endpoint_id: ep }));
-          (desc.outClusterList || []).forEach((id) => clusters.push({ id, name: this._nameOf(id), type: "out", endpoint_id: ep }));
+          [["in", desc.inClusterList], ["out", desc.outClusterList]].forEach(([type, ids]) => {
+            const leftNames = unknown.filter((u) => u.endpoint_id === ep && u.type === type).map((u) => u.name);
+            const unnamed = (ids || []).filter((id) => !known.some((c) => c.type === type && c.id === id));
+            (ids || []).forEach((id) => {
+              const k = known.find((c) => c.type === type && c.id === id);
+              // One ambiguous name and one unnamed number left over on the
+              // same side of an endpoint: they're the same cluster.
+              const name = k ? k.name : leftNames.length === 1 && unnamed.length === 1 ? leftNames[0] : this._nameOf(id);
+              clusters.push({ id, name, type, endpoint_id: ep });
+            });
+          });
         }
       } catch (err) {
         console.warn(`Zigbee Network Manager: couldn't read cluster numbers from ${ieee}; leaving out ${unknown.map((u) => u.name).join(", ")}.`, err);
@@ -209,7 +262,262 @@ export class Z2mApi {
 
   _nameOf(id) {
     const hit = Object.entries(Z2M_CLUSTER_IDS).find(([, v]) => v === id);
-    return hit ? hit[0] : `0x${id.toString(16).padStart(4, "0")}`;
+    return hit ? hit[0] : hex(id);
+  }
+
+  /** What to call a cluster in a Zigbee2MQTT request: the device's own
+   *  name for it where known (custom clusters are named per device), else
+   *  the number, which Zigbee2MQTT also accepts. */
+  async _clusterKey(ieee, id) {
+    const list = await this.fetchClusters(ieee).catch(() => []);
+    const hit = list.find((c) => c.id === Number(id) && !/^0x/.test(c.name));
+    return hit ? hit.name : Number(id);
+  }
+
+  _ieeeOf(groupOrIeee) {
+    return ieeeToZ2m(groupOrIeee);
+  }
+
+  async _zdo(ieee, clusterKey, zdoParams, timeoutMs = 20000) {
+    const nwk = this._nwkOf(ieee);
+    const data = await this._raw({ ieee_address: ieeeToZ2m(ieee), network_address: nwk, profile_id: ZDO_PROFILE, cluster_key: clusterKey, zdo_params: zdoParams }, timeoutMs);
+    return Array.isArray(data) ? data : [null, null];
+  }
+
+  /** Sends a ZDO Bind_req / Unbind_req straight to the device. */
+  async _zdoBind(unbind, sourceIeee, endpoint, clusterId, { groupId = null, targetIeee = null, targetEndpoint = null } = {}) {
+    const isGroup = groupId != null;
+    const [status] = await this._zdo(sourceIeee, unbind ? ZDO_UNBIND_REQUEST : ZDO_BIND_REQUEST, [
+      ieeeToZ2m(sourceIeee),
+      Number(endpoint),
+      Number(clusterId),
+      isGroup ? ADDR_MODE_GROUP : ADDR_MODE_IEEE,
+      isGroup ? "0x0000000000000000" : ieeeToZ2m(targetIeee),
+      isGroup ? Number(groupId) : 0,
+      isGroup ? 0 : Number(targetEndpoint),
+    ]);
+    if (status === 0) return { status: "SUCCESS" };
+    throw new Error(`the device answered ${ZDO_STATUS[status] || status}`);
+  }
+
+  /** Zigbee2MQTT's device/bind or device/unbind for each cluster. Falls back
+   *  to a direct ZDO request where Zigbee2MQTT won't do it (an unknown
+   *  target, or a cluster it doesn't think fits), since the card checks
+   *  the outcome on the device afterwards either way. */
+  async _bindVia(unbind, sourceIeee, target, clusterIds, opts = {}) {
+    const endpoint = opts.endpoint != null ? Number(opts.endpoint) : 1;
+    const ids = (clusterIds || []).map(Number);
+    if (!ids.length) throw new Error("Choose at least one cluster.");
+    const errors = [];
+    for (const id of ids) {
+      const body = {
+        from: ieeeToZ2m(sourceIeee),
+        from_endpoint: endpoint,
+        to: target.groupId != null ? Number(target.groupId) : ieeeToZ2m(target.ieee),
+        clusters: [await this._clusterKey(sourceIeee, id)],
+      };
+      if (target.groupId == null && opts.dstEndpoint != null) body.to_endpoint = Number(opts.dstEndpoint);
+      // Only remove what was asked for: Zigbee2MQTT would otherwise also
+      // switch off reporting it thinks is no longer needed.
+      if (unbind) body.skip_disable_reporting = true;
+      try {
+        const res = await this.mqtt.request(unbind ? "device/unbind" : "device/bind", body);
+        if (res && Array.isArray(res.failed) && res.failed.length) throw new Error(`Zigbee2MQTT reported ${unbind ? "unbind" : "bind"} failed for ${res.failed.join(", ")}`);
+      } catch (err) {
+        const msg = String(err.message || err);
+        if (/does not exist|Nothing to (un)?bind|does not have endpoint/i.test(msg)) {
+          try {
+            await this._zdoBind(unbind, sourceIeee, endpoint, id, { groupId: target.groupId, targetIeee: target.ieee, targetEndpoint: opts.dstEndpoint != null ? opts.dstEndpoint : 1 });
+            continue;
+          } catch (zdoErr) {
+            errors.push(`${hex(id)}: ${zdoErr.message || zdoErr}`);
+            continue;
+          }
+        }
+        errors.push(`${hex(id)}: ${msg}`);
+      }
+    }
+    if (errors.length) throw new Error(errors.join("; "));
+    return { success: true };
+  }
+
+  async bindIeee(sourceIeee, targetIeee, clusterIds, opts = {}) {
+    return this._bindVia(false, sourceIeee, { ieee: targetIeee }, clusterIds, opts);
+  }
+
+  async unbindIeee(sourceIeee, targetIeee, clusterIds, opts = {}) {
+    return this._bindVia(true, sourceIeee, { ieee: targetIeee }, clusterIds, opts);
+  }
+
+  async bindGroup(sourceIeee, groupId, clusterIds, opts = {}) {
+    return this._bindVia(false, sourceIeee, { groupId }, clusterIds, opts);
+  }
+
+  async unbindGroup(sourceIeee, groupId, clusterIds, opts = {}) {
+    return this._bindVia(true, sourceIeee, { groupId }, clusterIds, opts);
+  }
+
+  /** Same contract as the ZHA integration's direct unbind: works for a
+   *  binding to a device or group Zigbee2MQTT no longer knows. */
+  async unbindDirect(sourceIeee, endpoint, clusterId, target = {}) {
+    return this._zdoBind(true, sourceIeee, endpoint, clusterId, target);
+  }
+
+  /** Every binding on one endpoint and cluster, whatever its target. */
+  async removeBindingsOnCluster(sourceIeee, endpoint, clusterId) {
+    const { bindings } = await this.getDeviceBindings(sourceIeee);
+    const matches = bindings.filter((b) => b.sourceEndpoint === Number(endpoint) && b.clusterId === Number(clusterId));
+    for (const b of matches) {
+      await this._zdoBind(true, sourceIeee, endpoint, clusterId, b.isGroup ? { groupId: b.groupId } : { targetIeee: b.targetIeee, targetEndpoint: b.targetEndpoint });
+    }
+    return { success: true, removed: matches.length };
+  }
+
+  async createGroup(name, members = []) {
+    const res = await this.mqtt.request("group/add", { friendly_name: name });
+    const groupId = res && res.id != null ? Number(res.id) : null;
+    if (groupId != null && members.length) await this.addGroupMembers(groupId, members);
+    return { group_id: groupId, name };
+  }
+
+  async createGroupWithId(name, groupId) {
+    const res = await this.mqtt.request("group/add", { friendly_name: name, id: Number(groupId) });
+    return { group_id: res && res.id != null ? Number(res.id) : Number(groupId), name };
+  }
+
+  async addGroupMembers(groupId, members) {
+    for (const m of members) {
+      await this.mqtt.request("group/members/add", { group: Number(groupId), device: ieeeToZ2m(m.ieee), endpoint: Number(m.endpoint) });
+    }
+    return { success: true };
+  }
+
+  async removeGroupMembers(groupId, members) {
+    for (const m of members) {
+      await this.mqtt.request("group/members/remove", { group: Number(groupId), device: ieeeToZ2m(m.ieee), endpoint: Number(m.endpoint), skip_disable_reporting: true });
+    }
+    return { success: true };
+  }
+
+  async removeGroups(groupIds) {
+    for (const id of groupIds) await this.mqtt.request("group/remove", { id: Number(id) });
+    return { success: true };
+  }
+
+  async nodeDescriptor(ieee) {
+    const nwk = this._nwkOf(ieee);
+    const [status, payload] = await this._zdo(ieee, ZDO_NODE_DESCRIPTOR_REQUEST, [nwk]);
+    return status === 0 ? payload : null;
+  }
+
+  async _zcl(ieee, endpoint, clusterId, commandKey, payload, timeoutMs = 10000) {
+    const reply = await this._raw(
+      {
+        ieee_address: ieeeToZ2m(ieee),
+        network_address: this._nwkOf(ieee),
+        dst_endpoint: Number(endpoint),
+        cluster_key: Number(clusterId),
+        zcl: { frame_type: 0, direction: 0, command_key: commandKey, payload },
+        timeout: timeoutMs,
+      },
+      timeoutMs + 5000
+    );
+    return zclFrameOf(reply);
+  }
+
+  /** ZCL Discover Commands Received / Generated, page by page. Returns the
+   *  IDs, or null when the device declined discovery. */
+  async _discoverCommands(ieee, ep, clusterId, generated) {
+    const ids = [];
+    let start = 0;
+    for (let page = 0; page < 8; page++) {
+      const f = await this._zcl(ieee, ep, clusterId, generated ? "discoverCommandsGen" : "discoverCommands", { startCmdId: start, maxCmdIds: 255 });
+      if (!f || f.command === 0x0b) return ids.length ? ids : null; // Default Response: not supported
+      const [complete, ...list] = f.payload;
+      ids.push(...list);
+      if (complete === 1 || !list.length) break;
+      start = Math.max(...list) + 1;
+    }
+    return ids;
+  }
+
+  /** ZCL Discover Attributes Extended: [{id, access}]. */
+  async _discoverAttributes(ieee, ep, clusterId) {
+    const out = [];
+    let start = 0;
+    for (let page = 0; page < 16; page++) {
+      const f = await this._zcl(ieee, ep, clusterId, "discoverExt", { startAttrId: start, maxAttrIds: 32 });
+      if (!f || f.command === 0x0b) return out.length ? out : null;
+      const [complete, ...rest] = f.payload;
+      let last = -1;
+      for (let i = 0; i + 4 <= rest.length; i += 4) {
+        const id = rest[i] | (rest[i + 1] << 8);
+        out.push({ id, access: rest[i + 3] });
+        last = id;
+      }
+      if (complete === 1 || last < 0) break;
+      start = last + 1;
+    }
+    return out;
+  }
+
+  async _readBasic(ieee, ep, ids) {
+    const f = await this._zcl(ieee, ep, 0, "read", ids.map((attrId) => ({ attrId })));
+    const values = {};
+    if (!f || f.command !== 0x01) return values;
+    const b = f.payload;
+    let i = 0;
+    while (i + 3 <= b.length) {
+      const id = b[i] | (b[i + 1] << 8);
+      const status = b[i + 2];
+      i += 3;
+      if (status !== 0) continue;
+      const type = b[i++];
+      const [v, next] = readValue(type, b, i);
+      if (v !== undefined) values[id] = v;
+      i = next;
+    }
+    return values;
+  }
+
+  /** Command discovery for one endpoint, in the same shape as zha-toolkit's
+   *  scan_device, with zigpy's names, so scans from both systems compare
+   *  and share the same way. */
+  async scanDeviceCommands(ieee, opts = {}) {
+    const e = this._z2mDevices.get(ieee);
+    if (!e) throw new Error(`Zigbee2MQTT doesn't know a device ${ieee}.`);
+    const eps = opts.endpoint != null ? [Number(opts.endpoint)] : Object.keys(e.endpoints || {}).map(Number).filter((n) => n !== 242);
+    const endpoints = [];
+    for (const ep of eps) {
+      const desc = await this.simpleDescriptor(ieee, ep);
+      if (!desc) throw new Error(`endpoint ${ep} didn't answer`);
+      const epOut = { id: ep, profile: hex(desc.profileId), device_type: hex(desc.deviceId), in_clusters: {}, out_clusters: {} };
+      for (const cid of desc.inClusterList || []) {
+        const names = ZCL_NAMES[cid] || [null, {}, {}, {}];
+        const key = hex(cid);
+        const entry = { cluster_id: cid, title: names[0] || this._nameOf(cid), name: names[0] || this._nameOf(cid), attributes: {}, commands_received: {}, commands_generated: {} };
+        const received = await this._discoverCommands(ieee, ep, cid, false).catch(() => null);
+        (received || []).forEach((id) => (entry.commands_received[hex(id, 2)] = { command_id: id, command_name: names[2][id] || hex(id, 2) }));
+        const generated = await this._discoverCommands(ieee, ep, cid, true).catch(() => null);
+        (generated || []).forEach((id) => (entry.commands_generated[hex(id, 2)] = { command_id: id, command_name: names[3][id] || hex(id, 2) }));
+        const attrs = await this._discoverAttributes(ieee, ep, cid).catch(() => null);
+        (attrs || []).forEach((a) => (entry.attributes[hex(a.id)] = { attribute_id: a.id, attribute_name: names[1][a.id] || hex(a.id), access: ACCESS(a.access) }));
+        if (cid === 0) {
+          const values = await this._readBasic(ieee, ep, [3, 6, 0x4000]).catch(() => ({}));
+          Object.entries(values).forEach(([id, v]) => {
+            const k = hex(Number(id));
+            entry.attributes[k] = { ...(entry.attributes[k] || { attribute_id: Number(id), attribute_name: names[1][id] || k, access: "READ" }), attribute_value: v };
+          });
+        }
+        epOut.in_clusters[key] = entry;
+      }
+      for (const cid of desc.outClusterList || []) {
+        const names = ZCL_NAMES[cid] || [null];
+        epOut.out_clusters[hex(cid)] = { cluster_id: cid, title: names[0] || this._nameOf(cid), name: names[0] || this._nameOf(cid) };
+      }
+      endpoints.push(epOut);
+    }
+    return { ieee, nwk: hex(e.network_address), model: e.model_id || "", manufacturer: e.manufacturer || "", endpoints };
   }
 
   async simpleDescriptor(ieee, endpoint) {
@@ -263,23 +571,17 @@ export class Z2mApi {
     return { bindings, partial, retrievedCount: bindings.length, totalCount: total };
   }
 
-  // Not in the read-only preview yet.
-  bindIeee = readOnly("Creating a binding");
-  unbindIeee = readOnly("Removing a binding");
-  bindGroup = readOnly("Binding to a group");
-  unbindGroup = readOnly("Removing a group binding");
-  unbindDirect = readOnly("Removing a binding");
-  removeBindingsOnCluster = readOnly("Removing bindings");
-  createGroup = readOnly("Creating a group");
-  createGroupWithId = readOnly("Creating a group");
-  addGroupMembers = readOnly("Adding group members");
-  removeGroupMembers = readOnly("Removing group members");
-  removeGroups = readOnly("Removing groups");
-  removeZhaDevice = readOnly("Removing a device");
-  scanDeviceCommands = readOnly("Checking supported commands");
-  callToolkit = readOnly("The Advanced tab");
-  nativeBindDevices = readOnly("Creating a binding");
-  nativeUnbindDevices = readOnly("Removing a binding");
+  /** Renames the device in Zigbee2MQTT, and its Home Assistant entities
+   *  with it (homeassistant_rename), so entity IDs follow the new name. */
+  async renameDevice(ieee, name) {
+    return this.mqtt.request("device/rename", { from: ieeeToZ2m(ieee), to: String(name).trim(), homeassistant_rename: true });
+  }
+
+  // ZHA-only paths (zha-toolkit's Advanced tab, ZHA's "bind everything").
+  callToolkit = notAvailable("The Advanced tab (zha-toolkit)");
+  nativeBindDevices = notAvailable("Binding every matching cluster at once");
+  nativeUnbindDevices = notAvailable("Removing every binding at once");
+  removeZhaDevice = notAvailable("Removing a device from here");
   reportLeftGroup = async () => {};
   // Background features from the companion integration (stage 3). The card
   // only asks for these when the integration says they're on, which it

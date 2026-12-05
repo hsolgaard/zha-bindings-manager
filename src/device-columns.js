@@ -8,6 +8,7 @@
  * belong by default (shown or hidden as their default says), so an older
  * saved choice keeps working.
  */
+import { PRODUCT } from "./constants.js";
 
 /** needs: what has to be available for the column to be offered
  *  ("ota", "watch", "mesh"), or null. */
@@ -27,10 +28,10 @@ export const DEVICE_COLUMNS = [
   { id: "ota", label: "OTA server", show: true, needs: "ota", title: "The device it asks for firmware updates. It should be the coordinator. Click a cell to check it." },
   { id: "firmware", label: "Firmware", show: false, needs: null, title: "Firmware version, from Home Assistant's device registry." },
   { id: "quirk", label: "Quirk", show: false, needs: null, title: "The ZHA quirk that adapts the device, if any. Point at it for the full name." },
-  { id: "lqi", label: "LQI", show: false, needs: null, title: "Link quality of the last message ZHA received from it (0–255, higher is better)." },
-  { id: "rssi", label: "RSSI", show: false, needs: null, title: "Signal strength of the last message ZHA received from it, in dBm (closer to 0 is better)." },
-  { id: "lastSeen", label: "Last seen", show: false, needs: null, title: "When ZHA last heard from it." },
-  { id: "available", label: "Available", show: false, needs: null, title: "Whether ZHA currently considers it available." },
+  { id: "lqi", label: "LQI", show: false, needs: null, title: `Link quality of the last message ${PRODUCT.system} received from it (0–255, higher is better).` },
+  { id: "rssi", label: "RSSI", show: false, needs: null, title: `Signal strength of the last message ${PRODUCT.system} received from it, in dBm (closer to 0 is better).` },
+  { id: "lastSeen", label: "Last seen", show: false, needs: null, title: `When ${PRODUCT.system} last heard from it.` },
+  { id: "available", label: "Available", show: false, needs: null, title: `Whether ${PRODUCT.system} currently considers it available.` },
   { id: "parent", label: "Parent", show: false, needs: "mesh", title: "For a battery device: the router it talks through, from the last network scan." },
   { id: "community", label: "Community database", show: false, needs: null, title: "Whether its model is in the community capabilities database." },
   { id: "ieee", label: "IEEE", show: false, needs: null, title: "Its permanent hardware address." },

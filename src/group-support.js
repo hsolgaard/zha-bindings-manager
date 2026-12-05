@@ -4,6 +4,7 @@
 // cluster will do anything with them. Before 1.0.5 the card bound it and
 // said "confirmed" with no hint that nothing in the group could dim
 // (Hans, testing an IKEA Rodret bound to a group of on/off-only lights).
+import { PRODUCT } from "./constants.js";
 
 /**
  * @param {object} p
@@ -86,7 +87,7 @@ export function groupSupportHealth(res, clusterLabel, groupName) {
       code: "group_empty",
       message: `${groupName} has no members.`,
       why: "Commands sent to an empty group reach nothing. This often happens when the lights in a group were removed or re-paired.",
-      recommendation: "Add devices to the group in ZHA, or remove this binding.",
+      recommendation: `Add devices to the group in ${PRODUCT.system}, or remove this binding.`,
     };
   }
   if (!res.unsupported.length) return null;

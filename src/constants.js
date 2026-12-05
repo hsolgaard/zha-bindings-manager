@@ -491,6 +491,17 @@ export function clusterName(id) {
   const n = Number(id);
   return CLUSTER_INFO[n] ? CLUSTER_INFO[n].name : `Cluster 0x${n.toString(16).padStart(4, "0")}`;
 }
+/** "customClusterEwelink" / "CustomSonoffCluster" / "sonoff_cluster" →
+ *  "Ewelink" / "Sonoff": a system's own cluster name, readable. */
+export function prettyClusterName(name) {
+  const words = String(name || "")
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[_-]+/g, " ")
+    .split(/\s+/)
+    .filter((w) => w && !/^(custom|cluster|manu|specific|manufacturer)$/i.test(w));
+  const text = words.join(" ");
+  return text ? text.charAt(0).toUpperCase() + text.slice(1) : String(name || "");
+}
 export function clusterColor(id) {
   const n = Number(id);
   return CAT_COLOR[(CLUSTER_INFO[n] && CLUSTER_INFO[n].cat) || "misc"];

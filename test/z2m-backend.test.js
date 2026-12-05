@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { createBackend, BACKENDS } from "../src/backends/index.js";
-import { Z2mApi, z2mToIeee, ieeeToZ2m, clustersFromZ2m, bindingFromZdo, ReadOnlyError } from "../src/backends/z2m.js";
+import { Z2mApi, z2mToIeee, ieeeToZ2m, clustersFromZ2m, bindingFromZdo } from "../src/backends/z2m.js";
 
 // bridge/devices from a test network (coordinator plus a SONOFF S60ZBTPG
 // plug), addresses changed.
@@ -160,9 +160,106 @@ describe("Zigbee2MQTT backend", () => {
     expect(g).toMatchObject({ group_id: 5, name: "Office", members: [{ device: { ieee: PLUG, name: "Desk plug" }, endpoint_id: 1 }] });
   });
 
-  it("says clearly that changes aren't in the preview yet", async () => {
-    const api = createBackend({}, "zigbee2mqtt");
-    await expect(api.bindIeee(PLUG, COORD, [6])).rejects.toBeInstanceOf(ReadOnlyError);
-    await expect(api.createGroup("x")).rejects.toThrow(/read-only preview/);
+  it("binds and unbinds through Zigbee2MQTT, naming custom clusters as the device does", async () => {
+    const { hass, published } = fakeHass({
+      answer: (body) => (body.params ? { status: "ok", data: [0, { inClusterList: [0, 3, 6, 64529], outClusterList: [25] }] } : { status: "ok", data: { clusters: body.clusters, failed: [] } }),
+    });
+    const api = createBackend(hass, "zigbee2mqtt");
+    await api.fetchDevices();
+    await api.bindIeee(PLUG, COORD, [6, 64529], { endpoint: 1, dstEndpoint: 1 });
+    const binds = published.filter((p) => p.topic.endsWith("device/bind")).map((p) => p.body);
+    expect(binds).toMatchObject([
+      { from: "0xa4c1380000000002", from_endpoint: 1, to: "0x00124b0000000001", to_endpoint: 1, clusters: ["genOnOff"] },
+      { clusters: ["customClusterEwelink"] },
+    ]);
+    await api.unbindGroup(PLUG, 5, [6], { endpoint: 1 });
+    const unbind = published.find((p) => p.topic.endsWith("device/unbind")).body;
+    expect(unbind).toMatchObject({ to: 5, clusters: ["genOnOff"], skip_disable_reporting: true });
+  });
+
+  it("sends the ZDO request itself when Zigbee2MQTT doesn't know the target", async () => {
+    const { hass, published } = fakeHass({
+      answer: (body) => (body.params ? { status: "ok", data: [0, null] } : { status: "error", error: "Target device or group '0x0011223344556677' does not exist" }),
+    });
+    const api = createBackend(hass, "zigbee2mqtt");
+    await api.fetchDevices();
+    await api.unbindIeee(PLUG, "00:11:22:33:44:55:66:77", [6], { endpoint: 1, dstEndpoint: 1 });
+    const zdo = published.find((p) => p.body.params && p.body.params.cluster_key === 0x22).body.params;
+    expect(zdo.zdo_params).toEqual(["0xa4c1380000000002", 1, 6, 3, "0x0011223344556677", 0, 1]);
+  });
+
+  it("reports the device's own refusal of a direct unbind", async () => {
+    const { hass } = fakeHass({ answer: () => ({ status: "ok", data: [0x88, null] }) });
+    const api = createBackend(hass, "zigbee2mqtt");
+    await api.fetchDevices();
+    await expect(api.unbindDirect(PLUG, 1, 6, { groupId: 5 })).rejects.toThrow(/NO_ENTRY/);
+  });
+
+  it("creates a group with members and removes it again", async () => {
+    const { hass, published } = fakeHass({ answer: (body) => ({ status: "ok", data: body.friendly_name ? { friendly_name: body.friendly_name, id: 7 } : {} }) });
+    const api = createBackend(hass, "zigbee2mqtt");
+    const res = await api.createGroup("Office", [{ ieee: PLUG, endpoint: 1 }]);
+    expect(res.group_id).toBe(7);
+    await api.removeGroups([7]);
+    expect(published.map((p) => [p.topic.replace("zigbee2mqtt/bridge/request/", ""), p.body.group ?? p.body.id ?? p.body.friendly_name])).toEqual([
+      ["group/add", "Office"],
+      ["group/members/add", 7],
+      ["group/remove", 7],
+    ]);
+  });
+
+  it("checks supported commands in zha-toolkit's scan shape, with zigpy's names", async () => {
+    const frame = (cmd, payload) => ({ status: "ok", data: { data: { type: "Buffer", data: [0x18, 1, cmd, ...payload] } } });
+    const { hass } = fakeHass({
+      answer: (body) => {
+        const p = body.params;
+        if (p.profile_id === 0) return { status: "ok", data: [0, { profileId: 0x0104, deviceId: 0x010a, inClusterList: [0, 6], outClusterList: [25] }] };
+        const k = p.zcl.command_key;
+        if (k === "discoverCommands") return p.cluster_key === 6 ? frame(0x12, [1, 0, 1, 2]) : frame(0x0b, [0x11, 0x82]);
+        if (k === "discoverCommandsGen") return frame(0x0b, [0x13, 0x82]);
+        if (k === "discoverExt") return p.cluster_key === 0 ? frame(0x16, [1, 0x00, 0x40, 0x42, 0x01]) : frame(0x16, [1, 0, 0, 0x10, 0x05]);
+        if (k === "read") return frame(0x01, [0x00, 0x40, 0x00, 0x42, 5, ...Buffer.from("1.0.2")]);
+        throw new Error(k);
+      },
+    });
+    const api = createBackend(hass, "zigbee2mqtt");
+    await api.fetchDevices();
+    const scan = await api.scanDeviceCommands(PLUG, { endpoint: 1 });
+    const ep = scan.endpoints[0];
+    expect(ep).toMatchObject({ id: 1, profile: "0x0104", device_type: "0x010a" });
+    expect(Object.keys(ep.out_clusters)).toEqual(["0x0019"]);
+    expect(ep.in_clusters["0x0006"]).toMatchObject({
+      title: "On/Off",
+      commands_received: { "0x00": { command_id: 0, command_name: "off" }, "0x01": { command_name: "on" }, "0x02": { command_name: "toggle" } },
+      commands_generated: {},
+      attributes: { "0x0000": { attribute_name: "on_off", access: "READ|REPORT" } },
+    });
+    expect(ep.in_clusters["0x0000"].commands_received).toEqual({});
+    expect(ep.in_clusters["0x0000"].attributes["0x4000"]).toMatchObject({ attribute_name: "sw_build_id", access: "READ", attribute_value: "1.0.2" });
+  });
+});
+
+import { needsName, nameProblem, areaChoices } from "../src/name-room.js";
+
+describe("naming and placing a device", () => {
+  it("spots a device still called by its address", () => {
+    expect(needsName({ ieee: PLUG, name: "0xa4c1380000000002", user_given_name: null })).toBe(true);
+    expect(needsName({ ieee: PLUG, name: "Desk plug", user_given_name: "Desk plug" })).toBe(false);
+  });
+  it("explains names Zigbee2MQTT would refuse", () => {
+    expect(nameProblem("Lamp #2")).toMatch(/#/);
+    expect(nameProblem("kitchen/")).toMatch(/end with/);
+    expect(nameProblem("Kitchen lamp")).toBe(null);
+  });
+  it("groups rooms by floor, lowest first", () => {
+    const hass = {
+      floors: { up: { floor_id: "up", name: "First floor", level: 1 }, down: { floor_id: "down", name: "Ground floor", level: 0 } },
+      areas: { k: { area_id: "k", name: "Kitchen", floor_id: "down" }, b: { area_id: "b", name: "Bedroom", floor_id: "up" }, g: { area_id: "g", name: "Garden" } },
+    };
+    expect(areaChoices(hass).map((g) => [g.floor, g.areas.map((a) => a.name)])).toEqual([
+      ["Ground floor", ["Kitchen"]],
+      ["First floor", ["Bedroom"]],
+      ["No floor", ["Garden"]],
+    ]);
   });
 });

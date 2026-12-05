@@ -11,6 +11,7 @@
  *
  * Kept free of card state so it can be unit tested directly.
  */
+import { PRODUCT } from "./constants.js";
 
 /** Same rule as the card's wake-up advice: only a battery device can be
  *  asleep. ZHA's ambiguous "Battery or Unknown" counts as battery. */
@@ -47,8 +48,8 @@ export function summarizeScan({ okCount, partialCount, failures, skippedNames = 
   const battery = failed.filter((f) => isBatteryPowered(f.device));
   const mains = failed.filter((f) => !isBatteryPowered(f.device));
   const extras = [];
-  if (skippedNames.length) extras.push(`skipped ${skippedNames.join(", ")} (no longer in ZHA)`);
-  if (prunedCount) extras.push(`cleared saved data for ${prunedCount} device(s) no longer in ZHA`);
+  if (skippedNames.length) extras.push(`skipped ${skippedNames.join(", ")} (no longer in ${PRODUCT.system})`);
+  if (prunedCount) extras.push(`cleared saved data for ${prunedCount} device(s) no longer in ${PRODUCT.system}`);
   const tail = extras.length ? ` Also ${extras.join("; ")}.` : "";
 
   // Nothing read at all, and at least one failure was a device that can't

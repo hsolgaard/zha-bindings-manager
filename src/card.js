@@ -12,6 +12,7 @@ import {
   CLUSTER_COMMANDS,
   CARD_VERSION,
   ZIGBEE_SYSTEM,
+  prettyClusterName,
   IS_ZHA,
   PRODUCT,
   CAPABILITY_DB_REPO,
@@ -43,6 +44,8 @@ import {
 import { bindingMatches, bindingMatchesLoose, bindingKey, isIeee, sanitizeStoredBindings } from "./parser.js";
 import { activityRows, clusterLabel, coordinatorOwnMessages, interestingCounters, timesTypical, TOP_ROWS } from "./activity.js";
 import { createBackend } from "./backends/index.js";
+import { needsName, nameProblem, areaChoices } from "./name-room.js";
+import { MANUFACTURER_SPECIFIC_CLUSTER_NAMES } from "./capexplorer-constants.js";
 import {
   detectDeviceType,
   useAnswers,
@@ -1157,7 +1160,7 @@ export class ZhaBindingMapCard extends HTMLElement {
     await this._loadShowDevicePhotos();
     await this._loadKnownDevices();
     if (this._fpImageUrl) this._loadFpImage(this._fpImageUrl);
-    this._setStatus("info", "Loading ZHA devices…", 0);
+    this._setStatus("info", `Loading ${PRODUCT.system} devices…`, 0);
     await this._reloadDevices({ initial: true });
     this._openDeepLinkedDevice();
     this._pickUpIntegrationScans();
@@ -2236,7 +2239,7 @@ export class ZhaBindingMapCard extends HTMLElement {
       : "";
     let html = "";
     if (r.step === "old") {
-      html = `<p>Which device did you replace? These no longer exist in ZHA, but other devices still have bindings to them.</p>
+      html = `<p>Which device did you replace? These no longer exist in ${PRODUCT.system}, but other devices still have bindings to them.</p>
         <div class="flow-targets">${r.deadTargets
           .map((i) => `<label class="flow-target"><input type="radio" name="replace-old" value="${escapeHtml(i)}"> ${escapeHtml(this._ieeeLabel(i, { plain: true }))} <span class="muted">${escapeHtml(i)}</span></label>`)
           .join("")}</div>
@@ -2249,7 +2252,7 @@ export class ZhaBindingMapCard extends HTMLElement {
         nameOf: (x) => this._deviceLabel(x),
       });
       html = `<p>Replacing <strong>${escapeHtml(old.gone ? old.name : this._deviceLabel(old))}</strong>${
-        old.gone ? ` <span class="muted">(no longer in ZHA: its bindings come from saved scans)</span>` : ""
+        old.gone ? ` <span class="muted">(no longer in ${PRODUCT.system}: its bindings come from saved scans)</span>` : ""
       }. Pair the new device first, then choose it here.</p>
         <input type="search" id="replace-filter" placeholder="Filter devices" value="${escapeHtml(r.filter || "")}">
         <div class="flow-targets">${cands
@@ -2315,7 +2318,7 @@ export class ZhaBindingMapCard extends HTMLElement {
       ${gapHtml}
       ${groupsOf("controlled_by", "Controlled by (bound on the other device)", "Nothing was bound to it.")}
       ${groupsOf("controls", "Controls (bound on the new device)", "It didn't control anything.")}
-      ${groupsOf("group", "Groups (the new device joins)", "It wasn't in any ZHA group.")}
+      ${groupsOf("group", "Groups (the new device joins)", `It wasn't in any ${PRODUCT.system} group.`)}
       <details class="drawer-lost-expect"><summary>What to expect</summary><ul>
         <li>This checks the clusters the new device declares and, where known, the commands the community confirmed. A device can
           still behave differently: press each remote afterwards, and share the result.</li>
@@ -2594,6 +2597,77 @@ export class ZhaBindingMapCard extends HTMLElement {
     const mine = this._answersStoreRead("zbm-device-answers")[normIeee(d.ieee)];
     const said = community.total ? `${community.total} owner${community.total === 1 ? "" : "s"} answered` : "Nobody has said yet";
     return `${escapeHtml(said)}. <a href="#" class="src-link" id="drawer-answers-link">${mine ? "Your answers" : "Answer questions"}</a>`;
+  }
+
+  /** Zigbee Network Manager: name the device and choose its room here,
+   *  in Zigbee2MQTT and Home Assistant together. Open by itself while the
+   *  device is still called by its address. */
+  _drawerNameRoomHtml(d) {
+    if (IS_ZHA || d.device_type === "Coordinator") return "";
+    const reg = this._haDeviceRegistryEntry(d.ieee);
+    const fresh = needsName(d);
+    const open = fresh || this._nameRoomOpen === d.ieee;
+    const st = (this._nameRoomState && this._nameRoomState.ieee === d.ieee && this._nameRoomState) || {};
+    if (!open) {
+      return `<div class="drawer-section"><button class="btn btn-small" id="drawer-name-room-open">Rename or move to another room…</button></div>`;
+    }
+    const current = fresh ? "" : this._deviceLabel(d);
+    const options = areaChoices(this._hass)
+      .map((g) => {
+        const opts = g.areas.map((a) => `<option value="${escapeHtml(a.area_id)}" ${a.area_id === d.area_id ? "selected" : ""}>${escapeHtml(a.name)}</option>`).join("");
+        return g.floor ? `<optgroup label="${escapeHtml(g.floor)}">${opts}</optgroup>` : opts;
+      })
+      .join("");
+    return `<div class="drawer-section drawer-name-room">
+      <div class="drawer-section-title">${fresh ? "Name this device" : "Name and room"}</div>
+      ${fresh ? `<p class="hint">It's still called by its address. Give it a name and a room: the name changes in Zigbee2MQTT and Home Assistant together, and its entities are renamed to match.</p>` : ""}
+      <label class="row">Name <input id="name-room-name" type="text" value="${escapeHtml(st.name != null ? st.name : current)}" placeholder="for example Desk lamp" ${st.busy ? "disabled" : ""}></label>
+      <label class="row">Room <select id="name-room-area" ${st.busy || !reg ? "disabled" : ""}><option value="">No room</option>${options}</select></label>
+      ${!reg ? `<p class="hint">Home Assistant doesn't list this device yet, so the room can be set once it does.</p>` : ""}
+      ${st.message ? `<p class="hint ${st.error ? "health-error" : ""}">${escapeHtml(st.message)}</p>` : ""}
+      <div class="dialog-actions">
+        <button class="btn btn-primary btn-small" id="name-room-save" ${st.busy ? "disabled" : ""}>${st.busy ? "Saving…" : "Save"}</button>
+        ${fresh ? "" : `<button class="btn btn-small" id="name-room-cancel" ${st.busy ? "disabled" : ""}>Cancel</button>`}
+      </div>
+    </div>`;
+  }
+
+  async _saveNameRoom(d) {
+    const name = (this._q("#name-room-name") || {}).value || "";
+    const areaEl = this._q("#name-room-area");
+    const areaId = areaEl && !areaEl.disabled ? areaEl.value || null : undefined;
+    const problem = nameProblem(name);
+    if (problem) {
+      this._nameRoomState = { ieee: d.ieee, name, error: true, message: problem };
+      this._renderDrawer();
+      return;
+    }
+    this._nameRoomState = { ieee: d.ieee, name, busy: true };
+    this._renderDrawer();
+    const done = [];
+    try {
+      if (name.trim() !== this._deviceLabel(d) || needsName(d)) {
+        await this._api.renameDevice(d.ieee, name.trim());
+        done.push("renamed");
+      }
+      const reg = this._haDeviceRegistryEntry(d.ieee);
+      if (reg) {
+        const update = {};
+        // A name set in Home Assistant earlier would hide the new one.
+        if (reg.name_by_user && reg.name_by_user !== name.trim()) update.name_by_user = null;
+        if (areaId !== undefined && (reg.area_id || null) !== areaId) update.area_id = areaId;
+        if (Object.keys(update).length) {
+          await this._hass.callWS({ type: "config/device_registry/update", device_id: reg.id, ...update });
+          if ("area_id" in update) done.push(areaId ? `moved to ${this._areaName(areaId)}` : "taken out of its room");
+        }
+      }
+      this._nameRoomState = { ieee: d.ieee, message: done.length ? `Done: ${done.join(" and ")}.` : "Nothing changed." };
+      this._nameRoomOpen = null;
+      await this._reloadDevices({ quiet: true });
+    } catch (err) {
+      this._nameRoomState = { ieee: d.ieee, name, error: true, message: `Couldn't save: ${extractErrorMessage(err)}` };
+    }
+    this._renderDrawer();
   }
 
   _drawerAnswersHtml(d) {
@@ -3002,7 +3076,7 @@ export class ZhaBindingMapCard extends HTMLElement {
     }
     const d = this._devices.find((x) => normIeee(x.ieee) === ieee);
     if (!d) {
-      this._setStatus("error", `The linked device (${ieee}) isn't in ZHA any more.`);
+      this._setStatus("error", `The linked device (${ieee}) isn't in ${PRODUCT.system} any more.`);
       return;
     }
     this._openDeviceDrawer(d);
@@ -3023,7 +3097,7 @@ export class ZhaBindingMapCard extends HTMLElement {
       [devices, groups] = await Promise.all([this._api.fetchDevices(), this._api.fetchGroups()]);
     } catch (err) {
       console.error(err);
-      if (initial) this._setStatus("error", `Failed to load ZHA devices: ${err.message || err}`, 0);
+      if (initial) this._setStatus("error", `Failed to load ${PRODUCT.system} devices: ${err.message || err}`, 0);
       else console.warn("ZHA Bindings Manager: could not refresh the device list; keeping the previous one.");
       return [];
     }
@@ -3042,7 +3116,7 @@ export class ZhaBindingMapCard extends HTMLElement {
       const names = vanished.map((ieee) => this._ieeeLabel(ieee, { plain: true }));
       this._setStatus(
         "info",
-        `${names.join(", ")} ${vanished.length === 1 ? "was" : "were"} removed from ZHA. ${
+        `${names.join(", ")} ${vanished.length === 1 ? "was" : "were"} removed from ${PRODUCT.system}. ${
           vanished.length === 1 ? "Its" : "Their"
         } saved bindings now show as errors on the Bindings tab, where you can forget them or unbind what still points to ${
           vanished.length === 1 ? "it" : "them"
@@ -3435,7 +3509,7 @@ export class ZhaBindingMapCard extends HTMLElement {
     if (notInZha.length && !targets.length) {
       this._setStatus(
         "info",
-        `Not scanned: ${goneNames} ${notInZha.length === 1 ? "is" : "are"} no longer in ZHA. ${
+        `Not scanned: ${goneNames} ${notInZha.length === 1 ? "is" : "are"} no longer in ${PRODUCT.system}. ${
           notInZha.length === 1 ? "Its" : "Their"
         } saved bindings show as errors; use Forget to clear them.`,
         0
@@ -3826,7 +3900,7 @@ export class ZhaBindingMapCard extends HTMLElement {
     bindings.forEach((b) => {
       const key = keyFn(b);
       if (!map.has(key)) map.set(key, { binding: b, clusters: [] });
-      map.get(key).clusters.push(clusterName(b.clusterId));
+      map.get(key).clusters.push(this._clusterNameFor(b.clusterId, b.sourceIeee));
     });
     return [...map.values()].map((v) => ({ binding: v.binding, clusters: [...new Set(v.clusters)] }));
   }
@@ -3946,7 +4020,7 @@ export class ZhaBindingMapCard extends HTMLElement {
         level: "error",
         code: "source_missing",
         message: "The source device no longer exists.",
-        why: "This binding was read from a device that's since been removed from ZHA, so it's leftover saved data rather than something currently controllable. Unbinding isn't possible because there's no device left to send the command to.",
+        why: `This binding was read from a device that's since been removed from ${PRODUCT.system}, so it's leftover saved data rather than something currently controllable. Unbinding isn't possible because there's no device left to send the command to.`,
         recommendation: "Click Forget to remove the leftover data (nothing is sent to your Zigbee network). The next full scan also clears it automatically.",
       };
     }
@@ -3992,7 +4066,7 @@ export class ZhaBindingMapCard extends HTMLElement {
           message: `Group ${groupIdHex(b.groupId)} isn't a Home Assistant group.`,
           why:
             "This binding sends commands to a Zigbee group that Home Assistant doesn't know about. It was probably made on the " +
-            "devices themselves (Find & Bind, a remote's pairing button, or another Zigbee system), or it's a ZHA group that " +
+            `devices themselves (Find & Bind, a remote's pairing button, or another Zigbee system), or it's a ${PRODUCT.system} group that ` +
             "was deleted. Any device that joined the group still receives the commands; Home Assistant just can't show which ones.",
           recommendation:
             "Groups tab → Groups only on devices: add it to Home Assistant to see and change its lights, or remove the binding " +
@@ -4003,7 +4077,7 @@ export class ZhaBindingMapCard extends HTMLElement {
       // Can anything in the group act on this cluster?
       const support = groupSupportHealth(
         this._groupSupport(b.groupId, b.clusterId),
-        clusterName(b.clusterId),
+        this._clusterNameFor(b.clusterId, b.sourceIeee),
         this._groupName(b.groupId)
       );
       if (support && support.level !== "info") return support;
@@ -4508,6 +4582,22 @@ export class ZhaBindingMapCard extends HTMLElement {
       const rel = this._endpointRelationships(d, ep);
       return rel.controlsDevice.length > 0 || rel.controlsGroup.length > 0;
     });
+  }
+
+  /** A cluster's name for a binding: manufacturer-specific clusters
+   *  (0xFC00 and up) mean different things per maker, so they're named from
+   *  the source device's maker where that's known (from its quirk), else
+   *  from the name the Zigbee system itself gives the cluster on that
+   *  device, else by number. */
+  _clusterNameFor(id, ieee) {
+    const n = Number(id);
+    if (n < 0xfc00) return clusterName(n);
+    const d = ieee ? this._devices.find((x) => normIeee(x.ieee) === normIeee(ieee)) : null;
+    const vendor = d && MANUFACTURER_SPECIFIC_CLUSTER_NAMES[String(d.manufacturer || "").trim().toLowerCase()];
+    if (vendor && vendor[n]) return vendor[n];
+    const own = d && (this._clusterCache.get(d.ieee) || []).find((c) => c.id === n && c.name && !/^0x/i.test(c.name));
+    if (own) return `${prettyClusterName(own.name)} (${hex4(n)})`;
+    return clusterName(n);
   }
 
   _areaName(areaId) {
@@ -5291,7 +5381,7 @@ export class ZhaBindingMapCard extends HTMLElement {
         <tr><td>Group</td><td>${escapeHtml(groupLabel)}</td></tr>
         <tr><td>Member</td><td>${escapeHtml(deviceLabel)} (ep ${m.memberEndpoint})</td></tr>
       </table>
-      <p class="hint">This isn't a binding-table entry: it's group membership, from ZHA's own
+      <p class="hint">This isn't a binding-table entry: it's group membership, from ${PRODUCT.system}'s own
         group data. The member receives this group's commands without needing any binding of its own.
         Add or remove members on the <strong>Groups</strong> tab.</p>
       <div class="dialog-actions">
@@ -5482,7 +5572,7 @@ export class ZhaBindingMapCard extends HTMLElement {
         <label><input type="radio" name="flow-mode" value="direct" ${f.mode === "direct" ? "checked" : ""}> Directly${tag("direct")}
           <span class="muted">(${n > 1 ? `one binding per device: uses ${n} binding-table slots per cluster on the remote` : "a binding straight to the device"}; works with devices that can't join groups, and with remotes that don't support groups)</span></label>
         <label class="${opts.group.ok ? "" : "muted"}"><input type="radio" name="flow-mode" value="group" ${f.mode === "group" ? "checked" : ""} ${opts.group.ok ? "" : "disabled"}> Through a group${tag("group")}
-          <span class="muted">(one binding to a ZHA group: the devices respond together, and you can add more later without touching the remote)</span></label>
+          <span class="muted">(one binding to a ${PRODUCT.system} group: the devices respond together, and you can add more later without touching the remote)</span></label>
         ${notes.map((t) => `<p class="hint">${escapeHtml(t)}</p>`).join("")}
       </fieldset>`;
   }
@@ -5500,10 +5590,10 @@ export class ZhaBindingMapCard extends HTMLElement {
         ? `${add.length} ticked device${add.length === 1 ? " isn't" : "s aren't"} in ${g.name} yet and will be added.`
         : `Uses ${g.name} as it is.`;
     }
-    if (!targets.length) return "Tick the devices below. The card creates this group in ZHA and adds them to it.";
+    if (!targets.length) return `Tick the devices below. The card creates this group in ${PRODUCT.system} and adds them to it.`;
     const match = findMatchingGroup(this._groups, targets, this._coordinatorIeee());
     if (match) return `These devices are already the group ${match.name}, so that group will be reused instead.`;
-    return `The card creates this group in ZHA with the ${targets.length} ticked device${targets.length === 1 ? "" : "s"}.`;
+    return `The card creates this group in ${PRODUCT.system} with the ${targets.length} ticked device${targets.length === 1 ? "" : "s"}.`;
   }
 
   _flowTargets() {
@@ -5593,7 +5683,7 @@ export class ZhaBindingMapCard extends HTMLElement {
               .join("")}</div>`;
       body.innerHTML = `${steps}<div class="flow">
         <p>Pick the remote or wireless switch to set up. Then choose what it should control (lights, blinds or other
-          devices) and whether it controls them directly or through a ZHA group. The card binds it and checks that it
+          devices) and whether it controls them directly or through a ${PRODUCT.system} group. The card binds it and checks that it
           works. Either way, they keep responding to it when Home Assistant is down.</p>
         <p><strong>Remotes and switches</strong></p>${list}
         <div class="dialog-actions">
@@ -5652,7 +5742,7 @@ export class ZhaBindingMapCard extends HTMLElement {
               .map((t) => {
                 const k = targetKey(t);
                 const noGroup = t.groupable === false
-                  ? ` <span class="flow-tag" title="This device has no Groups cluster, so it can't be added to a ZHA group. Control it directly instead.">can't join groups</span>`
+                  ? ` <span class="flow-tag" title="This device has no Groups cluster, so it can't be added to a ${PRODUCT.system} group. Control it directly instead.">can't join groups</span>`
                   : "";
                 return `<label class="flow-target"><input type="checkbox" data-flow-target="${escapeHtml(k)}" ${f.selected.has(k) ? "checked" : ""}>
                   <span>${escapeHtml(t.name)}${noGroup}</span><span class="muted">${escapeHtml(t.clusters.map(clusterName).join(", "))}</span></label>`;
@@ -5756,7 +5846,7 @@ export class ZhaBindingMapCard extends HTMLElement {
     const groupName = f.groupId != null ? this._groupName(f.groupId) : "the devices";
     const advice = {
       works: `Done. ${f.mode === "group" ? `The remote controls ${groupName}.` : "The remote controls each device directly."}`,
-      partial: `The binding works, but not every device responded. ${f.mode === "group" ? "The devices that didn't respond may not have joined the group: check them in ZHA's group page, or remove and re-add them." : "Check that the devices that didn't respond are powered and in range."}`,
+      partial: `The binding works, but not every device responded. ${f.mode === "group" ? `The devices that didn't respond may not have joined the group: check them in ${PRODUCT.system}'s group page, or remove and re-add them.` : "Check that the devices that didn't respond are powered and in range."}`,
       stored_ignored:
         "The remote stored the binding but nothing responded. Either it doesn't send to this kind of binding, or the devices didn't take the commands.",
       rejected:
@@ -5946,7 +6036,7 @@ export class ZhaBindingMapCard extends HTMLElement {
       report.behaviour === "group_binding" ? "group binding" : "direct binding"
     } ${RESULT_TEXT[report.result] || report.result}`;
     const body =
-      "Shared from ZHA Bindings Manager's \"Set up what this controls\" flow.\n\n```json\n" +
+      `Shared from ${PRODUCT.name}'s "Set up what this controls" flow.\n\n\`\`\`json\n` +
       JSON.stringify(report, null, 2) +
       "\n```";
     return `https://github.com/${CAPABILITY_DB_REPO}/issues/new?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}&labels=${encodeURIComponent("behaviour-report")}`;
@@ -6133,7 +6223,7 @@ export class ZhaBindingMapCard extends HTMLElement {
       }
     } catch (err) {
       f.log = f.log.filter((l) => l.state !== "wait");
-      this._flowLog("fail", `ZHA refused the group change: ${err.message || err.code || String(err)}`);
+      this._flowLog("fail", `${PRODUCT.system} refused the group change: ${err.message || err.code || String(err)}`);
       return false;
     }
     // Re-read groups from ZHA and check the membership really is there.
@@ -6145,12 +6235,12 @@ export class ZhaBindingMapCard extends HTMLElement {
     const group = this._groups.find((g) => Number(g.group_id) === f.groupId);
     f.log = f.log.filter((l) => l.state !== "wait");
     if (!group) {
-      this._flowLog("fail", "The group was requested, but ZHA doesn't list it.");
+      this._flowLog("fail", `The group was requested, but ${PRODUCT.system} doesn't list it.`);
       return false;
     }
     const stillMissing = missingMembers(group, targets);
     if (stillMissing.length) {
-      this._flowLog("warn", `${group.name} is ready, but ZHA doesn't list ${stillMissing.map((t) => t.name).join(", ")} as a member. Those devices won't respond.`);
+      this._flowLog("warn", `${group.name} is ready, but ${PRODUCT.system} doesn't list ${stillMissing.map((t) => t.name).join(", ")} as a member. Those devices won't respond.`);
     } else {
       this._flowLog("ok", `${group.name} has all ${targets.length} device${targets.length === 1 ? "" : "s"} (ID ${group.group_id}).`);
     }
@@ -6485,7 +6575,7 @@ export class ZhaBindingMapCard extends HTMLElement {
         const name =
           r.kind === "device" && !r.missing
             ? `<a href="#" class="src-link drawer-dev-link" data-ieee="${escapeHtml(r.ieee)}">${escapeHtml(r.name)}</a>`
-            : `<span>${r.kind === "group" ? "👥 " : ""}${escapeHtml(r.name)}${r.missing ? " (not in ZHA)" : ""}</span>`;
+            : `<span>${r.kind === "group" ? "👥 " : ""}${escapeHtml(r.name)}${r.missing ? ` (not in ${PRODUCT.system})` : ""}</span>`;
         const via = r.via ? ` <span class="muted">via group ${escapeHtml(r.via)}</span>` : "";
         return `<li>${name}${via}<span class="muted drawer-clusters">${escapeHtml(clusters)}</span></li>`;
       })
@@ -6576,6 +6666,7 @@ export class ZhaBindingMapCard extends HTMLElement {
             .join("")}</table>
         </div>
       </div>
+      ${this._drawerNameRoomHtml(d)}
       ${problems}
       ${this._drawerRepairedHtml(d)}
       <div class="drawer-section">
@@ -6627,6 +6718,17 @@ export class ZhaBindingMapCard extends HTMLElement {
       })
     );
     on("#drawer-control-lights", () => this._openGroupFlow(d));
+    on("#name-room-save", () => this._saveNameRoom(d));
+    on("#drawer-name-room-open", () => {
+      this._nameRoomOpen = d.ieee;
+      this._nameRoomState = null;
+      this._renderDrawer();
+    });
+    on("#name-room-cancel", () => {
+      this._nameRoomOpen = null;
+      this._nameRoomState = null;
+      this._renderDrawer();
+    });
     on("#drawer-replace", () => this._openReplace({ ieee: d.ieee }));
     const showBindings = (e) => {
       if (e) e.preventDefault();
@@ -9241,7 +9343,7 @@ export class ZhaBindingMapCard extends HTMLElement {
         <tr><td>Target</td><td>${escapeHtml(targetLabel)}${
       binding.isGroup ? "" : ` (ep ${escapeHtml(String(binding.targetEndpoint))})`
     }</td></tr>
-        <tr><td>Cluster</td><td>${clusterName(binding.clusterId)} (${hex4(binding.clusterId)})</td></tr>
+        <tr><td>Cluster</td><td>${this._clusterNameFor(binding.clusterId, binding.sourceIeee)} (${hex4(binding.clusterId)})</td></tr>
         <tr><td>Type</td><td>${typeText}</td></tr>
       </table>
       ${
@@ -9393,7 +9495,7 @@ export class ZhaBindingMapCard extends HTMLElement {
     return lostBindings(this._lost).filter((b) => {
       if (!matchesDeviceFilter(b, deviceIeee, this._tableDirection)) return false;
       if (!s) return true;
-      const hay = `${this._ieeeLabel(b.sourceIeee, { plain: true })} ${b.text || ""} ${clusterName(b.clusterId)}`.toLowerCase();
+      const hay = `${this._ieeeLabel(b.sourceIeee, { plain: true })} ${b.text || ""} ${this._clusterNameFor(b.clusterId, b.sourceIeee)}`.toLowerCase();
       return hay.includes(s);
     });
   }
@@ -9417,7 +9519,7 @@ export class ZhaBindingMapCard extends HTMLElement {
           <td>${escapeHtml(source ? this._devicePrimaryType(source) : "—")}</td>
           <td>${escapeHtml(source ? this._areaName(source.area_id) : "—")}</td>
           <td>${escapeHtml(source ? [source.manufacturer, source.model].filter(Boolean).join(" / ") || "—" : "—")}</td>
-          <td><span class="dot" style="background:${clusterColor(b.clusterId)}"></span> ${escapeHtml(clusterName(b.clusterId))}</td>
+          <td><span class="dot" style="background:${clusterColor(b.clusterId)}"></span> ${escapeHtml(this._clusterNameFor(b.clusterId, b.sourceIeee))}</td>
           <td><s>${escapeHtml(targetLabel)}</s>${b.isGroup ? "" : ` <span class="muted">(ep ${escapeHtml(String(b.targetEndpoint))})</span>`}</td>
           <td><span class="health-badge health-error" title="It had this binding and doesn't any more${noticed ? ` (${escapeHtml(noticed)})` : ""}">${HEALTH_ICON.error} Lost</span>
             <div class="muted lost-since">${escapeHtml(sinceText(b.since))}</div></td>
@@ -9452,7 +9554,7 @@ export class ZhaBindingMapCard extends HTMLElement {
         : this._devices.find((d) => d.ieee === b.targetIeee);
       const hay = `${source ? `${this._deviceLabel(source)} ${deviceNameText(source)}` : ""} ${
         target ? (b.isGroup ? target.name || "" : `${this._deviceLabel(target)} ${deviceNameText(target)}`) : ""
-      } ${clusterName(b.clusterId)} ${source ? this._areaName(source.area_id) : ""} ${
+      } ${this._clusterNameFor(b.clusterId, b.sourceIeee)} ${source ? this._areaName(source.area_id) : ""} ${
         source ? source.manufacturer || "" : ""
       } ${source ? source.model || "" : ""}`.toLowerCase();
       return hay.includes(s);
@@ -9492,7 +9594,7 @@ export class ZhaBindingMapCard extends HTMLElement {
           const pointing = deadTargetBindings(this._bindings, this._devices).filter(
             (b) => normIeee(b.targetIeee) === deviceIeee
           ).length;
-          actionsHtml = `<span class="removed-note">Removed from ZHA${
+          actionsHtml = `<span class="removed-note">Removed from ${PRODUCT.system}${
             name !== deviceIeee ? ` · <code>${escapeHtml(deviceIeee)}</code>` : ""
           }</span>${
             saved
@@ -9600,7 +9702,7 @@ export class ZhaBindingMapCard extends HTMLElement {
         typeFull,
         areaLabel,
         manModel,
-        clusterLabel: clusterName(b.clusterId),
+        clusterLabel: this._clusterNameFor(b.clusterId, b.sourceIeee),
         health,
         healthRank: HEALTH_RANK[health.level] ?? 9,
       };
@@ -9735,7 +9837,7 @@ export class ZhaBindingMapCard extends HTMLElement {
         <div class="stale-row">
           <span><strong>${dead.length} binding${dead.length === 1 ? "" : "s"}</strong> on ${sources} device${
         sources === 1 ? "" : "s"
-      } point to devices that are no longer in ZHA. They use binding-table slots and send commands to nobody.</span>
+      } point to devices that are no longer in ${PRODUCT.system}. They use binding-table slots and send commands to nobody.</span>
           <button class="btn btn-small" id="btn-stale-show">Show</button>
           <button class="btn btn-small" id="btn-stale-move" title="Replaced it with a new device? Point these bindings at the new one instead">Move to a new device…</button>
           <button class="btn btn-small btn-danger" id="btn-stale-unbind-all">Unbind all</button>
@@ -9747,7 +9849,7 @@ export class ZhaBindingMapCard extends HTMLElement {
         <div class="stale-row">
           <span><strong>${count} saved binding${count === 1 ? "" : "s"}</strong> from ${gone.length} device${
         gone.length === 1 ? "" : "s"
-      } that ${gone.length === 1 ? "was" : "were"} removed from ZHA. This is leftover data in the card, not on your Zigbee network.</span>
+      } that ${gone.length === 1 ? "was" : "were"} removed from ${PRODUCT.system}. This is leftover data in the card, not on your Zigbee network.</span>
           <button class="btn btn-small" id="btn-stale-forget-all">Forget all</button>
         </div>`);
     }
@@ -9781,7 +9883,7 @@ export class ZhaBindingMapCard extends HTMLElement {
       ieees.length === 1
         ? `<strong>${escapeHtml(this._ieeeLabel(ieees[0], { plain: true }))}</strong> (<code>${escapeHtml(ieees[0])}</code>), a device`
         : `${ieees.length} devices`
-    } no longer in ZHA.</p>
+    } no longer in ${PRODUCT.system}.</p>
       <p class="hint">Nothing is sent to your Zigbee network. If the device is paired again later, the next scan reads its bindings afresh.</p>
       <div class="dialog-actions">
         <button class="btn btn-primary" id="forget-confirm">Forget</button>
@@ -9817,13 +9919,13 @@ export class ZhaBindingMapCard extends HTMLElement {
       .map((b) => {
         const src = this._devices.find((d) => normIeee(d.ieee) === normIeee(b.sourceIeee));
         return `<tr><td>${escapeHtml(src ? this._deviceLabel(src) : b.sourceIeee)} (ep ${escapeHtml(String(b.sourceEndpoint))})</td><td>${escapeHtml(
-          clusterName(b.clusterId)
+          this._clusterNameFor(b.clusterId, b.sourceIeee)
         )}</td><td>${escapeHtml(this._ieeeLabel(b.targetIeee, { plain: true }))} <code>${escapeHtml(b.targetIeee)}</code></td></tr>`;
       })
       .join("");
     this._q("#dialog-title").textContent = "Unbind bindings to removed devices";
     this._q("#dialog-body").innerHTML = `
-      <p>These bindings point to devices that are no longer in ZHA:</p>
+      <p>These bindings point to devices that are no longer in ${PRODUCT.system}:</p>
       <table class="detail-table"><tr><td><strong>Source</strong></td><td><strong>Cluster</strong></td><td><strong>Removed target</strong></td></tr>${rowsHtml}</table>
       <p class="hint">If you removed a device only to pair it again, cancel: once it's back with the same address, these bindings work again.
         Battery devices are usually asleep, so wake them (press a button) just before you start, or some unbinds may not go through.</p>
@@ -10000,7 +10102,7 @@ export class ZhaBindingMapCard extends HTMLElement {
         <tr><td>Binding</td><td>${escapeHtml(sourceLabel)} (ep ${escapeHtml(String(binding.sourceEndpoint))}) → ${escapeHtml(
       targetLabel
     )}${binding.isGroup ? " (group)" : ` (ep ${escapeHtml(String(binding.targetEndpoint))})`}</td></tr>
-        <tr><td>Cluster</td><td>${clusterName(binding.clusterId)} (${hex4(binding.clusterId)})</td></tr>
+        <tr><td>Cluster</td><td>${this._clusterNameFor(binding.clusterId, binding.sourceIeee)} (${hex4(binding.clusterId)})</td></tr>
       </table>
       ${detailHtml}
       <div class="dialog-actions">
@@ -10068,7 +10170,7 @@ export class ZhaBindingMapCard extends HTMLElement {
         area: source ? this._areaName(source.area_id) : "",
         manufacturer: source ? source.manufacturer || "" : "",
         model: source ? source.model || "" : "",
-        cluster: clusterName(b.clusterId),
+        cluster: this._clusterNameFor(b.clusterId, b.sourceIeee),
         cluster_id: hex4(b.clusterId),
         target_name: b.isGroup ? (target && target.name) || `Group ${escapeHtml(String(b.groupId))}` : target ? this._deviceLabel(target) : "",
         target_ieee_or_group: b.isGroup ? `group:${b.groupId}` : b.targetIeee,
@@ -10112,7 +10214,7 @@ export class ZhaBindingMapCard extends HTMLElement {
       health_status: "Health",
       health_details: "Health details",
     };
-    const html = `<!DOCTYPE html><html><head><title>ZHA Bindings</title><meta charset="utf-8"><style>
+    const html = `<!DOCTYPE html><html><head><title>${PRODUCT.system} Bindings</title><meta charset="utf-8"><style>
       body { font-family: sans-serif; padding: 20px; color: #111; }
       h1 { font-size: 16px; margin-bottom: 4px; }
       .meta { font-size: 12px; color: #555; margin-bottom: 16px; }
@@ -10121,7 +10223,7 @@ export class ZhaBindingMapCard extends HTMLElement {
       th { background: #eee; }
       tr:nth-child(even) { background: #fafafa; }
     </style></head><body>
-      <h1>ZHA Bindings</h1>
+      <h1>${PRODUCT.system} Bindings</h1>
       <div class="meta">Exported ${escapeHtml(new Date().toLocaleString())} — ${rows.length} binding(s)</div>
       <table><thead><tr>${cols.map((c) => `<th>${titles[c]}</th>`).join("")}</tr></thead>
       <tbody>${rows
@@ -10210,10 +10312,10 @@ export class ZhaBindingMapCard extends HTMLElement {
     const devLink = (ieee, extra = "") => {
       const d = this._devices.find((x) => normIeee(x.ieee) === normIeee(ieee));
       const name = escapeHtml(this._ieeeLabel(ieee, { plain: true }));
-      return d ? `<a href="#" class="src-link groups-dev" data-ieee="${escapeHtml(d.ieee)}">${name}</a>${extra}` : `<span>${name} <span class="muted">(not in ZHA)</span></span>${extra}`;
+      return d ? `<a href="#" class="src-link groups-dev" data-ieee="${escapeHtml(d.ieee)}">${name}</a>${extra}` : `<span>${name} <span class="muted">(not in ${PRODUCT.system})</span></span>${extra}`;
     };
     const head = `<div class="groups-head">
-        <p>A ZHA group is a set of lights that switch together. A remote bound to a group controls all of them with one command,
+        <p>A ${PRODUCT.system} group is a set of lights that switch together. A remote bound to a group controls all of them with one command,
           and you can change which lights are in it without touching the remote.</p>
         <button class="btn btn-primary" id="groups-new" ${dis} title="Pick a remote and the lights it should control. The card makes or reuses a group, binds the remote to it and checks it works.">New group for a remote…</button>
       </div>`;
@@ -10222,7 +10324,7 @@ export class ZhaBindingMapCard extends HTMLElement {
       ? `<section class="group-card group-orphans">
           <div class="group-card-head"><strong>Groups only on devices</strong>
             <span class="muted">${orphans.length} group${orphans.length === 1 ? "" : "s"} Home Assistant doesn't know</span></div>
-          <p class="hint">Bindings point at ${orphans.length === 1 ? "this group" : "these groups"}, but ${orphans.length === 1 ? "it isn't" : "they aren't"} in ZHA. Usually
+          <p class="hint">Bindings point at ${orphans.length === 1 ? "this group" : "these groups"}, but ${orphans.length === 1 ? "it isn't" : "they aren't"} in ${PRODUCT.system}. Usually
             made on the devices themselves (Find & Bind, or a remote's pairing button). Devices that joined still receive the commands;
             Home Assistant can't tell which devices those are. Adding it to Home Assistant lets you see and change its lights here
             (add them with Add lights… afterwards: devices already in it are fine to add again).</p>
@@ -10231,13 +10333,13 @@ export class ZhaBindingMapCard extends HTMLElement {
               (o) => `<li><strong>${groupIdHex(o.groupId)}</strong> <span class="muted">(${o.groupId})</span> used by
                 ${o.controllers.length ? o.controllers.map((c) => devLink(c.sourceIeee, ` <span class="muted">ep ${c.endpoint}: ${escapeHtml(c.clusters.map(clusterName).join(", "))}</span>`)).join(", ") : `<span class="muted">${o.others} reporting binding${o.others === 1 ? "" : "s"}</span>`}
                 <input type="text" class="groups-orphan-name" data-gid="${o.groupId}" value="${escapeHtml(`Group ${groupIdHex(o.groupId)}`)}" aria-label="Name for the new group" ${dis}>
-                <button class="btn btn-small" data-group-adopt="${o.groupId}" ${dis} title="Creates a ZHA group with this same group ID, so the bindings point at a group Home Assistant knows">Add to Home Assistant</button></li>`
+                <button class="btn btn-small" data-group-adopt="${o.groupId}" ${dis} title="Creates a ${PRODUCT.system} group with this same group ID, so the bindings point at a group Home Assistant knows">Add to Home Assistant</button></li>`
             )
             .join("")}</ul>
         </section>`
       : "";
     if (!rows.length) {
-      el.innerHTML = `${head}<p class="muted">No ZHA groups yet. <strong>New group for a remote…</strong> creates one.</p>${orphanHtml}`;
+      el.innerHTML = `${head}<p class="muted">No ${PRODUCT.system} groups yet. <strong>New group for a remote…</strong> creates one.</p>${orphanHtml}`;
       this._wireGroupsTab(rows);
       return;
     }
@@ -10250,7 +10352,7 @@ export class ZhaBindingMapCard extends HTMLElement {
         ? `<ul class="groups-list">${r.members
             .map(
               (m) => `<li>${devLink(m.ieee, ` <span class="muted">ep ${m.endpoint}</span>${area(m.ieee)}`)}
-                <button class="btn btn-small" data-group-remove="${r.groupId}|${escapeHtml(m.ieee)}|${m.endpoint}" ${dis} title="Take this light out of the group (ZHA tells the light straight away)">Remove</button></li>`
+                <button class="btn btn-small" data-group-remove="${r.groupId}|${escapeHtml(m.ieee)}|${m.endpoint}" ${dis} title="Take this light out of the group (${PRODUCT.system} tells the light straight away)">Remove</button></li>`
             )
             .join("")}</ul>`
         : `<p class="muted">No lights in it.</p>`;
@@ -10308,7 +10410,7 @@ export class ZhaBindingMapCard extends HTMLElement {
         <div class="dialog-actions"><button class="btn btn-small" id="groups-add-cancel">Close</button></div></div>`;
     }
     return `<div class="drawer-share groups-add">
-      <p>Choose the lights to add. ZHA adds each one to the group straight away; the remotes bound to the group control them from then on.</p>
+      <p>Choose the lights to add. ${PRODUCT.system} adds each one to the group straight away; the remotes bound to the group control them from then on.</p>
       <div class="groups-pick">${list
         .map((t) =>
           t.groupable === false
@@ -10497,7 +10599,7 @@ export class ZhaBindingMapCard extends HTMLElement {
         const other = missing.filter((m) => !noGroups.includes(m));
         const parts = [];
         if (noGroups.length) parts.push(`${noGroups.map(label).join(", ")} can't join groups (no Groups cluster). Bind the remote to ${noGroups.length === 1 ? "it" : "them"} directly instead.`);
-        if (other.length) parts.push(`ZHA didn't list ${other.map(label).join(", ")} in ${name} afterwards. Check the light is online and try again.`);
+        if (other.length) parts.push(`${PRODUCT.system} didn't list ${other.map(label).join(", ")} in ${name} afterwards. Check the light is online and try again.`);
         this._setStatus("error", parts.join(" "), 0);
       } else {
         this._setStatus("success", `Added ${members.map((m) => this._ieeeLabel(m.ieee, { plain: true })).join(", ")} to ${name}.`);
@@ -10618,7 +10720,7 @@ export class ZhaBindingMapCard extends HTMLElement {
           `Deleted ${name}. Removing a light's own binding to it also removed its other bindings on that cluster, and these aren't back yet: ${notBack.join("; ")}. Scan bindings to check, or add them again.`,
           0
         );
-      else this._setStatus(gone ? "success" : "error", gone ? `Deleted ${name}.` : `ZHA still lists ${name} after deleting it. Try again.`, gone ? undefined : 0);
+      else this._setStatus(gone ? "success" : "error", gone ? `Deleted ${name}.` : `${PRODUCT.system} still lists ${name} after deleting it. Try again.`, gone ? undefined : 0);
     } catch (err) {
       this._setStatus("error", `Couldn't delete ${name}: ${toolkitErrorText(err)}`, 0);
     } finally {
@@ -12831,7 +12933,7 @@ export class ZhaBindingMapCard extends HTMLElement {
           const after = this._rawBindings().filter(matchesRequest);
           const added = after.filter((b) => !beforeKeys.has(bindingKey(b)));
           if (added.length) {
-            const names = [...new Set(added.map((b) => clusterName(b.clusterId)))].join(", ");
+            const names = [...new Set(added.map((b) => this._clusterNameFor(b.clusterId, b.sourceIeee)))].join(", ");
             this._setStatus(
               "success",
               `Binding confirmed on the device (${names}).${callErr ? " zha_toolkit reported a failure, but the binding is there." : ""}`
@@ -13203,7 +13305,7 @@ export class ZhaBindingMapCard extends HTMLElement {
         }
         return `<div class="advanced-binding-row">
           <span class="dot" style="background:${clusterColor(b.clusterId)}"></span>
-          <span>${escapeHtml(clusterName(b.clusterId))}</span>
+          <span>${escapeHtml(this._clusterNameFor(b.clusterId, b.sourceIeee))}</span>
           <span class="spacer"></span>
           <span>${label}</span>
         </div>`;

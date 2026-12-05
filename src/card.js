@@ -3436,10 +3436,7 @@ export class ZhaBindingMapCard extends HTMLElement {
     await this._reloadDevices({ quiet: true });
     const live = new Set(this._devices.map((d) => d.ieee));
     const notInZha = !fullScan && this._devices.length ? ieeeList.filter((ieee) => !live.has(normIeee(ieee))) : [];
-    // Zigbee2MQTT can't send the coordinator a binding-table request (it
-    // would be asking itself), so a full scan there leaves it out.
-    const scannable = IS_ZHA ? this._devices : this._devices.filter((d) => d.device_type !== "Coordinator");
-    const targets = fullScan ? scannable.map((d) => d.ieee) : ieeeList.filter((ieee) => !notInZha.includes(ieee));
+    const targets = fullScan ? this._devices.map((d) => d.ieee) : ieeeList.filter((ieee) => !notInZha.includes(ieee));
     this._scanState.total = targets.length;
     this._renderStatus();
     let okCount = 0;
@@ -6704,7 +6701,7 @@ export class ZhaBindingMapCard extends HTMLElement {
             : ""
         }
         <button class="btn" id="drawer-endpoints" title="Per-endpoint layout: clusters, bindings and supported commands">Show endpoints…</button>
-        <button class="btn" id="drawer-replace" title="Swapping this device for another one: copies its bindings and groups to the new device, after checking it can do the same job">Replace this device…</button>
+        ${IS_ZHA ? `<button class="btn" id="drawer-replace" title="Swapping this device for another one: copies its bindings and groups to the new device, after checking it can do the same job">Replace this device…</button>` : ""}
         ${haUrl ? `<a class="btn" href="${escapeHtml(haUrl)}" target="_blank" rel="noopener" title="Opens this device's page in Home Assistant, in a new tab">Open in Home Assistant</a>` : ""}
       </div>`;
     const on = (sel, fn) => {
@@ -9839,7 +9836,7 @@ export class ZhaBindingMapCard extends HTMLElement {
         sources === 1 ? "" : "s"
       } point to devices that are no longer in ${PRODUCT.system}. They use binding-table slots and send commands to nobody.</span>
           <button class="btn btn-small" id="btn-stale-show">Show</button>
-          <button class="btn btn-small" id="btn-stale-move" title="Replaced it with a new device? Point these bindings at the new one instead">Move to a new device…</button>
+          ${IS_ZHA ? `<button class="btn btn-small" id="btn-stale-move" title="Replaced it with a new device? Point these bindings at the new one instead">Move to a new device…</button>` : ""}
           <button class="btn btn-small btn-danger" id="btn-stale-unbind-all">Unbind all</button>
         </div>`);
     }

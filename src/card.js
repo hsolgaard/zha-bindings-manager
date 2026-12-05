@@ -665,7 +665,9 @@ export class ZhaBindingMapCard extends HTMLElement {
   async _resolveStorageProvider() {
     // The companion integration is ZHA-only for now: the Zigbee2MQTT build
     // keeps everything in this browser until its own integration exists.
-    const probe = IS_ZHA ? await HaStorageProvider.probe(this._hass) : { available: false, installed: false };
+    // Its Network tab reads Zigbee2MQTT's own network map, so it needs no
+    // integration and is offered as a beta straight away.
+    const probe = IS_ZHA ? await HaStorageProvider.probe(this._hass) : { available: false, installed: false, experimental: true };
     this._backendAvailable = probe.available;
     this._backendInstalled = probe.installed;
     this._backendVersion = probe.version;
@@ -6434,7 +6436,7 @@ export class ZhaBindingMapCard extends HTMLElement {
     this._drawerShareOpen = false;
     this._drawerRouteOpen = false;
     this._renderDrawer();
-    if (this._experimental) this._activityLoad();
+    if (this._experimental && IS_ZHA) this._activityLoad();
     const el = this._q("#drawer");
     this._wireDrawerSwipe();
     if (el) {
@@ -6973,8 +6975,14 @@ export class ZhaBindingMapCard extends HTMLElement {
     const el = this._q("#mesh-progress");
     const s = this._meshScanning;
     if (!el || !s) return;
+    // Zigbee2MQTT maps the whole network in one request, so the first
+    // router takes all the time and the rest follow at once.
+    const text =
+      !IS_ZHA && s.done === 0
+        ? `${PRODUCT.system} is mapping the whole network. This takes about 2 seconds per router, so allow a few minutes on a large network…`
+        : `Reading ${escapeHtml(s.current || "")} (${s.done} of ${s.total})…`;
     el.innerHTML = `<progress max="${s.total}" value="${s.done}"></progress>
-      <span>Reading ${escapeHtml(s.current || "")} (${s.done} of ${s.total})…</span>`;
+      <span>${text}</span>`;
   }
 
   _meshAgeText() {
@@ -7120,6 +7128,12 @@ export class ZhaBindingMapCard extends HTMLElement {
   _renderActivity() {
     const el = this._q("#activity-section");
     if (!el) return;
+    // Counting messages needs a listener running in the background, which
+    // is the integration's (Zigbee2MQTT: stage 3).
+    if (!IS_ZHA) {
+      el.innerHTML = "";
+      return;
+    }
     if (!this._activity && !this._activityLoading && !this._activityError) {
       this._activityLoad();
       return;

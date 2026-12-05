@@ -75,7 +75,7 @@
   var IS_ZHA = ZIGBEE_SYSTEM === "zha";
   var PRODUCT = IS_ZHA ? { name: "ZHA Bindings Manager", subtitle: "", system: "ZHA", tag: "zha-binding-map-card", defaultCardId: null } : { name: "Zigbee Network Manager", subtitle: "for Zigbee2MQTT", system: "Zigbee2MQTT", tag: "zigbee-network-manager-card", defaultCardId: "znm" };
   var CARD_VERSION = "1.14.0";
-  var BUILD_TAG = true ? "stage-0@6c251bd" : "";
+  var BUILD_TAG = true ? "stage-0@dd2fc11" : "";
   var GUIDE_URL = "https://lab.solgaard.uk/zha-bindings-manager/";
   var CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
   var DEFAULT_BINDABLE_OUT_CLUSTERS = [5, 6, 8, 258, 768];
@@ -1614,6 +1614,50 @@
       groupId
     };
   }
+  var NEIGHBOUR_TYPE = { 0: "Coordinator", 1: "Router", 2: "EndDevice" };
+  var NEIGHBOUR_REL = { 0: "Parent", 1: "Child", 2: "Sibling", 3: "NoneOfTheAbove", 4: "PreviousChild" };
+  var ROUTE_STATUS = { ACTIVE: "Active", DISCOVERY_UNDERWAY: "Discovery_Underway", DISCOVERY_FAILED: "Discovery_Failed", INACTIVE: "Inactive", VALIDATION_UNDERWAY: "Validation_Underway" };
+  function meshFromNetworkMap(map, at = (/* @__PURE__ */ new Date()).toISOString()) {
+    const out = {};
+    const nodes = map && map.nodes || [];
+    nodes.forEach((n) => {
+      if (n.type === "EndDevice") return;
+      const failed = Array.isArray(n.failed) ? n.failed : [];
+      out[z2mToIeee(n.ieeeAddr)] = {
+        at,
+        ok: !failed.includes("lqi"),
+        error: failed.length ? `Zigbee2MQTT couldn't read its ${failed.map((f) => f === "lqi" ? "neighbour table" : "routing table").join(" and ")}.` : null,
+        routes: [],
+        neighbours: []
+      };
+    });
+    const seenRoutes = /* @__PURE__ */ new Set();
+    (map && map.links || []).forEach((l) => {
+      const target = z2mToIeee(l.target && l.target.ieeeAddr || l.targetIeeeAddr);
+      const entry = out[target];
+      if (!entry) return;
+      const src = l.source || {};
+      entry.neighbours.push({
+        ieee: z2mToIeee(src.ieeeAddr || l.sourceIeeeAddr),
+        nwk: src.networkAddress ?? l.sourceNwkAddr ?? null,
+        type: NEIGHBOUR_TYPE[l.deviceType] || "Unknown",
+        rel: NEIGHBOUR_REL[l.relationship] || "Unknown",
+        lqi: typeof l.lqi === "number" ? l.lqi : l.linkquality
+      });
+      (l.routes || []).forEach((r) => {
+        const key = `${target}|${r.destinationAddress}`;
+        if (seenRoutes.has(key)) return;
+        seenRoutes.add(key);
+        entry.routes.push({
+          dst: r.destinationAddress,
+          next: r.nextHopAddress ?? src.networkAddress,
+          status: ROUTE_STATUS[r.status] || r.status,
+          many_to_one: !!r.manyToOne
+        });
+      });
+    });
+    return out;
+  }
   var _Z2mApi = class _Z2mApi {
     constructor(hass, { baseTopic = "zigbee2mqtt" } = {}) {
       // ZHA-only paths (zha-toolkit's Advanced tab, ZHA's "bind everything").
@@ -2110,6 +2154,50 @@
         if (!list2.length || start >= total) break;
       }
       return { bindings, partial, retrievedCount: bindings.length, totalCount: total };
+    }
+    // Network tab (beta). Zigbee2MQTT maps the whole network in one request
+    // (bridge/request/networkmap, the map its own Network page draws): every
+    // router's neighbour table and, with routes, its routing table. That map
+    // is turned into the per-router entries the Network tab already uses.
+    // One map serves every router read within two minutes, and the last one
+    // is kept in this browser so the tab opens with it.
+    _meshKey() {
+      return `zigbee-network-manager:mesh:${this.mqtt.base}`;
+    }
+    async meshGet() {
+      if (this._meshEntries) return { devices: this._meshEntries };
+      try {
+        const saved = JSON.parse(window.localStorage.getItem(this._meshKey()) || "null");
+        if (saved && saved.devices) {
+          this._meshEntries = saved.devices;
+          this._meshAt = Date.parse(saved.at) || 0;
+        }
+      } catch (e) {
+      }
+      return { devices: this._meshEntries || {} };
+    }
+    async _networkMap() {
+      if (this._meshPending) return this._meshPending;
+      if (this._meshEntries && this._meshAt && Date.now() - this._meshAt < 12e4 && this._meshFresh) return this._meshEntries;
+      this._meshPending = (async () => {
+        const res = await this.mqtt.request("networkmap", { type: "raw", routes: true }, 20 * 6e4);
+        const at = (/* @__PURE__ */ new Date()).toISOString();
+        this._meshEntries = meshFromNetworkMap(res && res.value, at);
+        this._meshAt = Date.now();
+        this._meshFresh = true;
+        try {
+          window.localStorage.setItem(this._meshKey(), JSON.stringify({ at, devices: this._meshEntries }));
+        } catch (e) {
+        }
+        return this._meshEntries;
+      })().finally(() => {
+        this._meshPending = null;
+      });
+      return this._meshPending;
+    }
+    async meshRead(ieee) {
+      const entries = await this._networkMap();
+      return entries[ieee] || { at: (/* @__PURE__ */ new Date()).toISOString(), ok: false, error: "Zigbee2MQTT's network map doesn't include it.", routes: [], neighbours: [] };
     }
     /** Renames the device in Zigbee2MQTT, and its Home Assistant entities
      *  with it (homeassistant_rename), so entity IDs follow the new name. */
@@ -6863,7 +6951,7 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
      *  inventing new dialog UI for something that happens at most once per
      *  browser. */
     async _resolveStorageProvider() {
-      const probe = IS_ZHA ? await HaStorageProvider.probe(this._hass) : { available: false, installed: false };
+      const probe = IS_ZHA ? await HaStorageProvider.probe(this._hass) : { available: false, installed: false, experimental: true };
       this._backendAvailable = probe.available;
       this._backendInstalled = probe.installed;
       this._backendVersion = probe.version;
@@ -11790,7 +11878,7 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
       this._drawerShareOpen = false;
       this._drawerRouteOpen = false;
       this._renderDrawer();
-      if (this._experimental) this._activityLoad();
+      if (this._experimental && IS_ZHA) this._activityLoad();
       const el = this._q("#drawer");
       this._wireDrawerSwipe();
       if (el) {
@@ -12276,8 +12364,9 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
       const el = this._q("#mesh-progress");
       const s = this._meshScanning;
       if (!el || !s) return;
+      const text = !IS_ZHA && s.done === 0 ? `${PRODUCT.system} is mapping the whole network. This takes about 2 seconds per router, so allow a few minutes on a large network\u2026` : `Reading ${escapeHtml(s.current || "")} (${s.done} of ${s.total})\u2026`;
       el.innerHTML = `<progress max="${s.total}" value="${s.done}"></progress>
-      <span>Reading ${escapeHtml(s.current || "")} (${s.done} of ${s.total})\u2026</span>`;
+      <span>${text}</span>`;
     }
     _meshAgeText() {
       const current = new Set(this._meshRouters().map((d) => normIeee(d.ieee)));
@@ -12405,6 +12494,10 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
     _renderActivity() {
       const el = this._q("#activity-section");
       if (!el) return;
+      if (!IS_ZHA) {
+        el.innerHTML = "";
+        return;
+      }
       if (!this._activity && !this._activityLoading && !this._activityError) {
         this._activityLoad();
         return;

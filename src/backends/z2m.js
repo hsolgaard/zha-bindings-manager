@@ -115,6 +115,55 @@ export function bindingFromZdo(sourceIeee, e) {
   };
 }
 
+const NEIGHBOUR_TYPE = { 0: "Coordinator", 1: "Router", 2: "EndDevice" };
+const NEIGHBOUR_REL = { 0: "Parent", 1: "Child", 2: "Sibling", 3: "NoneOfTheAbove", 4: "PreviousChild" };
+const ROUTE_STATUS = { ACTIVE: "Active", DISCOVERY_UNDERWAY: "Discovery_Underway", DISCOVERY_FAILED: "Discovery_Failed", INACTIVE: "Inactive", VALIDATION_UNDERWAY: "Validation_Underway" };
+
+/** Zigbee2MQTT's raw network map → { ieee: { at, ok, error, routes, neighbours } },
+ *  the shape the ZHA integration stores (see mesh.js). In the map, each
+ *  link is one entry of the target's neighbour table, about the source. */
+export function meshFromNetworkMap(map, at = new Date().toISOString()) {
+  const out = {};
+  const nodes = (map && map.nodes) || [];
+  nodes.forEach((n) => {
+    if (n.type === "EndDevice") return;
+    const failed = Array.isArray(n.failed) ? n.failed : [];
+    out[z2mToIeee(n.ieeeAddr)] = {
+      at,
+      ok: !failed.includes("lqi"),
+      error: failed.length ? `Zigbee2MQTT couldn't read its ${failed.map((f) => (f === "lqi" ? "neighbour table" : "routing table")).join(" and ")}.` : null,
+      routes: [],
+      neighbours: [],
+    };
+  });
+  const seenRoutes = new Set();
+  ((map && map.links) || []).forEach((l) => {
+    const target = z2mToIeee((l.target && l.target.ieeeAddr) || l.targetIeeeAddr);
+    const entry = out[target];
+    if (!entry) return;
+    const src = l.source || {};
+    entry.neighbours.push({
+      ieee: z2mToIeee(src.ieeeAddr || l.sourceIeeeAddr),
+      nwk: src.networkAddress ?? l.sourceNwkAddr ?? null,
+      type: NEIGHBOUR_TYPE[l.deviceType] || "Unknown",
+      rel: NEIGHBOUR_REL[l.relationship] || "Unknown",
+      lqi: typeof l.lqi === "number" ? l.lqi : l.linkquality,
+    });
+    (l.routes || []).forEach((r) => {
+      const key = `${target}|${r.destinationAddress}`;
+      if (seenRoutes.has(key)) return;
+      seenRoutes.add(key);
+      entry.routes.push({
+        dst: r.destinationAddress,
+        next: r.nextHopAddress ?? src.networkAddress,
+        status: ROUTE_STATUS[r.status] || r.status,
+        many_to_one: !!r.manyToOne,
+      });
+    });
+  });
+  return out;
+}
+
 export class Z2mApi {
   static system = "zigbee2mqtt";
 
@@ -657,6 +706,59 @@ export class Z2mApi {
       if (!list.length || start >= total) break;
     }
     return { bindings, partial, retrievedCount: bindings.length, totalCount: total };
+  }
+
+  // Network tab (beta). Zigbee2MQTT maps the whole network in one request
+  // (bridge/request/networkmap, the map its own Network page draws): every
+  // router's neighbour table and, with routes, its routing table. That map
+  // is turned into the per-router entries the Network tab already uses.
+  // One map serves every router read within two minutes, and the last one
+  // is kept in this browser so the tab opens with it.
+
+  _meshKey() {
+    return `zigbee-network-manager:mesh:${this.mqtt.base}`;
+  }
+
+  async meshGet() {
+    if (this._meshEntries) return { devices: this._meshEntries };
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(this._meshKey()) || "null");
+      if (saved && saved.devices) {
+        this._meshEntries = saved.devices;
+        this._meshAt = Date.parse(saved.at) || 0;
+      }
+    } catch (e) {
+      // Storage unavailable: start empty.
+    }
+    return { devices: this._meshEntries || {} };
+  }
+
+  async _networkMap() {
+    if (this._meshPending) return this._meshPending;
+    if (this._meshEntries && this._meshAt && Date.now() - this._meshAt < 120000 && this._meshFresh) return this._meshEntries;
+    this._meshPending = (async () => {
+      const res = await this.mqtt.request("networkmap", { type: "raw", routes: true }, 20 * 60000);
+      const at = new Date().toISOString();
+      this._meshEntries = meshFromNetworkMap(res && res.value, at);
+      this._meshAt = Date.now();
+      this._meshFresh = true;
+      try {
+        window.localStorage.setItem(this._meshKey(), JSON.stringify({ at, devices: this._meshEntries }));
+      } catch (e) {
+        // Too big or unavailable: the map still works for this visit.
+      }
+      return this._meshEntries;
+    })().finally(() => {
+      this._meshPending = null;
+    });
+    return this._meshPending;
+  }
+
+  async meshRead(ieee) {
+    const entries = await this._networkMap();
+    return (
+      entries[ieee] || { at: new Date().toISOString(), ok: false, error: "Zigbee2MQTT's network map doesn't include it.", routes: [], neighbours: [] }
+    );
   }
 
   /** Renames the device in Zigbee2MQTT, and its Home Assistant entities

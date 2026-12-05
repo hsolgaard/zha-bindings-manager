@@ -300,3 +300,39 @@ describe("naming and placing a device", () => {
     ]);
   });
 });
+
+import { meshFromNetworkMap } from "../src/backends/z2m.js";
+import { buildMesh } from "../src/mesh.js";
+
+describe("Network tab from Zigbee2MQTT's network map", () => {
+  const MAP = {
+    nodes: [
+      { ieeeAddr: "0x00124b0000000001", type: "Coordinator", networkAddress: 0, failed: [] },
+      { ieeeAddr: "0xa4c1380000000002", type: "Router", networkAddress: 34002, failed: ["routingTable"] },
+      { ieeeAddr: "0x0011223344556677", type: "EndDevice", networkAddress: 5000 },
+    ],
+    links: [
+      { source: { ieeeAddr: "0xa4c1380000000002", networkAddress: 34002 }, target: { ieeeAddr: "0x00124b0000000001", networkAddress: 0 }, deviceType: 1, relationship: 2, lqi: 204,
+        routes: [{ destinationAddress: 34002, status: "ACTIVE", nextHopAddress: 34002, manyToOne: 0 }] },
+      { source: { ieeeAddr: "0x00124b0000000001", networkAddress: 0 }, target: { ieeeAddr: "0xa4c1380000000002", networkAddress: 34002 }, deviceType: 0, relationship: 0, lqi: 180, routes: [] },
+      { source: { ieeeAddr: "0x0011223344556677", networkAddress: 5000 }, target: { ieeeAddr: "0xa4c1380000000002", networkAddress: 34002 }, deviceType: 2, relationship: 1, lqi: 120, routes: [] },
+    ],
+  };
+  it("turns links into each router's neighbour and routing tables", () => {
+    const m = meshFromNetworkMap(MAP, "2026-12-05T18:00:00Z");
+    expect(Object.keys(m).sort()).toEqual([COORD, PLUG].sort());
+    expect(m[COORD]).toMatchObject({ ok: true, error: null, routes: [{ dst: 34002, next: 34002, status: "Active", many_to_one: false }] });
+    expect(m[COORD].neighbours).toEqual([{ ieee: PLUG, nwk: 34002, type: "Router", rel: "Sibling", lqi: 204 }]);
+    expect(m[PLUG].neighbours).toContainEqual({ ieee: "00:11:22:33:44:55:66:77", nwk: 5000, type: "EndDevice", rel: "Child", lqi: 120 });
+    expect(m[PLUG]).toMatchObject({ ok: true, error: "Zigbee2MQTT couldn't read its routing table." });
+  });
+
+  it("gives the Network tab a link with the weaker of both directions", () => {
+    const mesh = buildMesh(meshFromNetworkMap(MAP), [
+      { ieee: COORD, nwk: 0, device_type: "Coordinator" },
+      { ieee: PLUG, nwk: 34002, device_type: "Router" },
+    ]);
+    const link = [...mesh.links.values()].find((l) => [l.a, l.b].includes(COORD) && [l.a, l.b].includes(PLUG));
+    expect(link.lqi).toBe(180);
+  });
+});

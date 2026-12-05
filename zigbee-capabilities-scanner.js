@@ -101,7 +101,7 @@
     return has.zha && has.zigbee2mqtt;
   }
   var CARD_VERSION = "1.14.0";
-  var BUILD_TAG = true ? "stage-0@4826a80" : "";
+  var BUILD_TAG = true ? "stage-0@6b933f6" : "";
   var GUIDE_URL = "https://lab.solgaard.uk/zha-bindings-manager/";
   var CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
   var DEFAULT_BINDABLE_OUT_CLUSTERS = [5, 6, 8, 258, 768];
@@ -1907,7 +1907,7 @@
           if (res && Array.isArray(res.failed) && res.failed.length) throw new Error(`Zigbee2MQTT reported ${unbind ? "unbind" : "bind"} failed for ${res.failed.join(", ")}`);
         } catch (err) {
           const msg = String(err.message || err);
-          if (/does not exist|Nothing to (un)?bind|does not have endpoint/i.test(msg)) {
+          if (/does not exist|Nothing to (un)?bind|does not have endpoint/i.test(msg) || unbind && /failed to unbind|unbind failed/i.test(msg)) {
             try {
               await this._zdoBind(unbind, sourceIeee, endpoint, id, { groupId: target.groupId, targetIeee: target.ieee, targetEndpoint: opts.dstEndpoint != null ? opts.dstEndpoint : 1 });
               continue;
@@ -6058,7 +6058,7 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
     }
     if (real.length) {
       const fromDevice = real.every((e) => /^the device /i.test(e));
-      return `${fromDevice ? "" : "zha-toolkit said: "}${real.slice(0, 2).join("; ")}${real.length > 2 ? " (and more)" : ""}.`.replace(/^the/, "The");
+      return `${fromDevice ? "" : `${IS_ZHA ? "zha-toolkit" : "Zigbee2MQTT"} said: `}${real.slice(0, 2).join("; ")}${real.length > 2 ? " (and more)" : ""}.`.replace(/^the/, "The");
     }
     return "";
   }
@@ -6144,8 +6144,8 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
       if (!d.answered || errs.length && errs.every(noAnswerError)) {
         return d.battery ? `${d.name} didn't answer: it's on battery, so wake it (press a button) and try again.` : `${d.name} didn't answer: it may be offline or switched off at the wall.`;
       }
-      if (errs.length) return `${d.name}: zha-toolkit said ${errs.slice(0, 2).join("; ")}.`;
-      return `${d.name}: zha-toolkit reported success, but the binding is still there.`;
+      if (errs.length) return `${d.name}: ${IS_ZHA ? "zha-toolkit" : "Zigbee2MQTT"} said ${errs.slice(0, 2).join("; ")}.`;
+      return `${d.name}: ${IS_ZHA ? "zha-toolkit" : "Zigbee2MQTT"} reported success, but the binding is still there.`;
     });
   }
   var groupIdHex = (id) => `0x${Number(id).toString(16).padStart(4, "0")}`;

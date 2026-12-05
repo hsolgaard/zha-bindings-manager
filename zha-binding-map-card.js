@@ -91,7 +91,7 @@
   var IS_SCANNER = ZIGBEE_SYSTEM === "auto";
   var IS_ZHA = ZIGBEE_SYSTEM === "zha" || IS_SCANNER;
   var SYSTEM_NAME = { zha: "ZHA", zigbee2mqtt: "Zigbee2MQTT" };
-  var PRODUCT = IS_SCANNER ? { name: "Zigbee Capabilities Scanner", subtitle: "", system: "ZHA", tag: "zigbee-capabilities-scanner-card", defaultCardId: "zcs" } : IS_ZHA ? { name: "ZHA Bindings Manager", subtitle: "", system: "ZHA", tag: "zha-binding-map-card", defaultCardId: null } : { name: "Zigbee Network Manager", subtitle: "for Zigbee2MQTT", system: "Zigbee2MQTT", tag: "zigbee-network-manager-card", defaultCardId: "znm" };
+  var PRODUCT = IS_SCANNER ? { name: "Zigbee Capabilities Scanner", subtitle: "", system: "ZHA", tag: "zigbee-capabilities-scanner-card", defaultCardId: "zcs", integration: "zha_bindings_manager", panelTag: null } : IS_ZHA ? { name: "ZHA Bindings Manager", subtitle: "", system: "ZHA", tag: "zha-binding-map-card", defaultCardId: null, integration: "zha_bindings_manager", panelTag: "zha-bindings-manager-panel" } : { name: "Zigbee Network Manager", subtitle: "for Zigbee2MQTT", system: "Zigbee2MQTT", tag: "zigbee-network-manager-card", defaultCardId: "znm", integration: "zigbee_network_manager", panelTag: "zigbee-network-manager-panel" };
   function useSystem(system) {
     if (!IS_SCANNER) return;
     IS_ZHA = system === "zha";
@@ -117,7 +117,7 @@
     return has.zha && has.zigbee2mqtt;
   }
   var CARD_VERSION = "1.14.0";
-  var BUILD_TAG = true ? "stage-0@4c9c840" : "";
+  var BUILD_TAG = true ? "stage-0@e6fa4fe" : "";
   var GUIDE_URL = "https://lab.solgaard.uk/zha-bindings-manager/";
   var CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
   var DEFAULT_BINDABLE_OUT_CLUSTERS = [5, 6, 8, 258, 768];
@@ -791,6 +791,7 @@
     constructor(hass) {
       this.hass = hass;
       this.system = _ZhaApi.system;
+      this.domain = "zha_bindings_manager";
       this.watchEnabled = false;
     }
     /** Does a Home Assistant device-registry entry belong to this Zigbee
@@ -801,22 +802,22 @@
     }
     /** 1.10.0: short-address history and missed presses. */
     async evidenceGet() {
-      return this.hass.callWS({ type: "zha_bindings_manager/evidence_get" });
+      return this.hass.callWS({ type: `${this.domain}/evidence_get` });
     }
     // --- Replace a device (integration 1.9.0) -----------------------------------
     async replacePlan(oldIeee, newIeee, { oldClusters, newClusters, endpointMap } = {}) {
       const clean = (list2) => (list2 || []).map((c) => ({ endpoint_id: Number(c.endpoint_id), id: Number(c.id), type: c.type }));
-      const msg = { type: "zha_bindings_manager/replace_plan", old_ieee: oldIeee, new_ieee: newIeee };
+      const msg = { type: `${this.domain}/replace_plan`, old_ieee: oldIeee, new_ieee: newIeee };
       if (oldClusters && oldClusters.length) msg.old_clusters = clean(oldClusters);
       if (newClusters && newClusters.length) msg.new_clusters = clean(newClusters);
       if (endpointMap && Object.keys(endpointMap).length) msg.endpoint_map = endpointMap;
       return this.hass.callWS(msg);
     }
     async replaceRun(planId, items) {
-      return this.hass.callWS({ type: "zha_bindings_manager/replace_run", plan_id: planId, items });
+      return this.hass.callWS({ type: `${this.domain}/replace_run`, plan_id: planId, items });
     }
     async replaceCleanup(planId, unbindOld) {
-      return this.hass.callWS({ type: "zha_bindings_manager/replace_cleanup", plan_id: planId, unbind_old: !!unbindOld });
+      return this.hass.callWS({ type: `${this.domain}/replace_cleanup`, plan_id: planId, unbind_old: !!unbindOld });
     }
     /** Removes a device from ZHA (ZHA's own zha.remove action). */
     async removeZhaDevice(ieee) {
@@ -824,61 +825,61 @@
     }
     // --- Device configuration backups and update servers (integration 1.12.0) --
     async settingsGet(ieee) {
-      return this.hass.callWS({ type: "zha_bindings_manager/settings_get", ieee });
+      return this.hass.callWS({ type: `${this.domain}/settings_get`, ieee });
     }
     async settingsBackup(ieee) {
-      return this.hass.callWS({ type: "zha_bindings_manager/settings_backup", ieee });
+      return this.hass.callWS({ type: `${this.domain}/settings_backup`, ieee });
     }
     /** Compares a backup of `sourceIeee` with what `targetIeee` has now.
      *  snapshotId: a backup's id or "after_reset"; before: newest backup
      *  taken before this time (a re-paired device's removal). */
     async settingsPlan(sourceIeee, targetIeee, { snapshotId, before, endpointMap } = {}) {
-      const msg = { type: "zha_bindings_manager/settings_plan", source_ieee: sourceIeee, target_ieee: targetIeee };
+      const msg = { type: `${this.domain}/settings_plan`, source_ieee: sourceIeee, target_ieee: targetIeee };
       if (snapshotId) msg.snapshot_id = snapshotId;
       if (before) msg.before = before;
       if (endpointMap && Object.keys(endpointMap).length) msg.endpoint_map = endpointMap;
       return this.hass.callWS(msg);
     }
     async settingsApply(targetIeee, items) {
-      return this.hass.callWS({ type: "zha_bindings_manager/settings_apply", target_ieee: targetIeee, items });
+      return this.hass.callWS({ type: `${this.domain}/settings_apply`, target_ieee: targetIeee, items });
     }
     async settingsImport(ieee, snapshot) {
-      return this.hass.callWS({ type: "zha_bindings_manager/settings_import", ieee, snapshot });
+      return this.hass.callWS({ type: `${this.domain}/settings_import`, ieee, snapshot });
     }
     async otaClaimants() {
-      return this.hass.callWS({ type: "zha_bindings_manager/ota_claimants" });
+      return this.hass.callWS({ type: `${this.domain}/ota_claimants` });
     }
     async otaServer(ieee) {
-      return this.hass.callWS({ type: "zha_bindings_manager/ota_server", ieee });
+      return this.hass.callWS({ type: `${this.domain}/ota_server`, ieee });
     }
     async watchRepairedDismiss(ieee) {
-      return this.hass.callWS({ type: "zha_bindings_manager/watch_repaired_dismiss", ieee });
+      return this.hass.callWS({ type: `${this.domain}/watch_repaired_dismiss`, ieee });
     }
     // --- Lost bindings (integration 1.8.0) -------------------------------------
     async watchGet() {
-      return this.hass.callWS({ type: "zha_bindings_manager/watch_get" });
+      return this.hass.callWS({ type: `${this.domain}/watch_get` });
     }
     /** Puts lost bindings back: one device, or every device when ieee is omitted. */
     async watchPutBack(ieee) {
-      const msg = { type: "zha_bindings_manager/watch_put_back" };
+      const msg = { type: `${this.domain}/watch_put_back` };
       if (ieee) msg.ieee = ieee;
       return this.hass.callWS(msg);
     }
     /** Stops expecting bindings (all of a device's, or just these keys). */
     async watchForget(ieee, keys) {
-      const msg = { type: "zha_bindings_manager/watch_forget", ieee };
+      const msg = { type: `${this.domain}/watch_forget`, ieee };
       if (keys && keys.length) msg.keys = keys;
       return this.hass.callWS(msg);
     }
     async watchPolicy(ieee, policy) {
-      return this.hass.callWS({ type: "zha_bindings_manager/watch_policy", ieee, policy });
+      return this.hass.callWS({ type: `${this.domain}/watch_policy`, ieee, policy });
     }
     /** Switch the lights from Home Assistant when a press doesn't reach them. */
     async watchFallback(ieee, enabled) {
-      return this.hass.callWS({ type: "zha_bindings_manager/watch_fallback", ieee, enabled: !!enabled });
+      return this.hass.callWS({ type: `${this.domain}/watch_fallback`, ieee, enabled: !!enabled });
     }
     async watchCheckAll() {
-      return this.hass.callWS({ type: "zha_bindings_manager/watch_check_all" });
+      return this.hass.callWS({ type: `${this.domain}/watch_check_all` });
     }
     /** Tells the watch which bindings were removed on purpose. Patterns:
      *  {sourceIeee, sourceEndpoint?, clusterIds?, isGroup?, groupId?,
@@ -889,7 +890,7 @@
       const clean = {};
       for (const [k, v] of Object.entries(pattern)) if (v != null) clean[k] = v;
       try {
-        await this.hass.callWS({ type: "zha_bindings_manager/watch_removed", bindings: [clean] });
+        await this.hass.callWS({ type: `${this.domain}/watch_removed`, bindings: [clean] });
       } catch (e) {
       }
     }
@@ -907,20 +908,20 @@
     /** Experimental (integration only): read one router's routing and
      *  neighbour tables; returns the stored entry. */
     async meshRead(ieee) {
-      return this.hass.callWS({ type: "zha_bindings_manager/mesh_read", ieee });
+      return this.hass.callWS({ type: `${this.domain}/mesh_read`, ieee });
     }
     /** Binding tables the integration read itself (1.5.0):
      *  {scans: {ieee: {at, bindings, partial}}}. */
     async deviceScans() {
-      return this.hass.callWS({ type: "zha_bindings_manager/device_scans" });
+      return this.hass.callWS({ type: `${this.domain}/device_scans` });
     }
     /** Experimental: every stored entry, {devices: {ieee: entry}}. */
     async meshGet() {
-      return this.hass.callWS({ type: "zha_bindings_manager/mesh_get" });
+      return this.hass.callWS({ type: `${this.domain}/mesh_get` });
     }
     /** Experimental (1.7.0): messages per device to Home Assistant. */
     async activityGet() {
-      return this.hass.callWS({ type: "zha_bindings_manager/activity_get" });
+      return this.hass.callWS({ type: `${this.domain}/activity_get` });
     }
     async fetchClusters(ieee) {
       return this.hass.callWS({ type: "zha/devices/clusters", ieee });
@@ -1152,7 +1153,7 @@
      *  removed) and works for a light's own binding to a group too. Throws
      *  with the device's own answer unless it removed it (SUCCESS). */
     async unbindDirect(sourceIeee, endpoint, clusterId, { groupId = null, targetIeee = null, targetEndpoint = null } = {}) {
-      const msg = { type: "zha_bindings_manager/unbind", source_ieee: sourceIeee, endpoint: Number(endpoint), cluster: Number(clusterId) };
+      const msg = { type: `${this.domain}/unbind`, source_ieee: sourceIeee, endpoint: Number(endpoint), cluster: Number(clusterId) };
       if (groupId != null) msg.group_id = Number(groupId);
       else {
         msg.target_ieee = targetIeee;
@@ -1707,16 +1708,11 @@
       __publicField(this, "nativeBindDevices", notAvailable("Binding every matching cluster at once"));
       __publicField(this, "nativeUnbindDevices", notAvailable("Removing every binding at once"));
       __publicField(this, "removeZhaDevice", notAvailable("Removing a device from here"));
-      __publicField(this, "reportLeftGroup", async () => {
-      });
-      // Background features from the companion integration (stage 3). The card
-      // only asks for these when the integration says they're on, which it
-      // never does here; these keep anything that asks anyway harmless.
-      __publicField(this, "settingsGet", async () => ({ snapshots: [], after_reset: null }));
-      __publicField(this, "deviceScans", async () => ({ scans: {} }));
+      // Zigbee2MQTT handles firmware updates itself.
       __publicField(this, "otaClaimants", async () => ({ claimants: [] }));
       this.hass = hass;
       this.system = _Z2mApi.system;
+      this.domain = "zigbee_network_manager";
       this.watchEnabled = false;
       this.directUnbind = true;
       this._deviceObjs = /* @__PURE__ */ new Map();
@@ -1940,6 +1936,16 @@
         }
       }
       if (errors.length) throw new Error(errors.join("; "));
+      if (unbind)
+        await this._reportRemoved({
+          sourceIeee,
+          sourceEndpoint: endpoint,
+          clusterIds: ids2,
+          isGroup: target.groupId != null,
+          groupId: target.groupId != null ? Number(target.groupId) : null,
+          targetIeee: target.groupId != null ? null : target.ieee,
+          targetEndpoint: target.groupId != null ? null : opts.dstEndpoint != null ? Number(opts.dstEndpoint) : null
+        });
       return { success: true };
     }
     async bindIeee(sourceIeee, targetIeee, clusterIds, opts = {}) {
@@ -1957,7 +1963,18 @@
     /** Same contract as the ZHA integration's direct unbind: works for a
      *  binding to a device or group Zigbee2MQTT no longer knows. */
     async unbindDirect(sourceIeee, endpoint, clusterId, target = {}) {
-      return this._zdoBind(true, sourceIeee, endpoint, clusterId, target);
+      const res = await this._zdoBind(true, sourceIeee, endpoint, clusterId, target);
+      const isGroup = target.groupId != null;
+      await this._reportRemoved({
+        sourceIeee,
+        sourceEndpoint: Number(endpoint),
+        clusterIds: [Number(clusterId)],
+        isGroup,
+        groupId: isGroup ? Number(target.groupId) : null,
+        targetIeee: isGroup ? null : target.targetIeee,
+        targetEndpoint: isGroup ? null : target.targetEndpoint
+      });
+      return res;
     }
     /** Every binding on one endpoint and cluster, whatever its target. */
     async removeBindingsOnCluster(sourceIeee, endpoint, clusterId) {
@@ -1966,6 +1983,7 @@
       for (const b of matches) {
         await this._zdoBind(true, sourceIeee, endpoint, clusterId, b.isGroup ? { groupId: b.groupId } : { targetIeee: b.targetIeee, targetEndpoint: b.targetEndpoint });
       }
+      await this._reportRemoved({ sourceIeee, sourceEndpoint: Number(endpoint), clusterIds: [Number(clusterId)] });
       return { success: true, removed: matches.length };
     }
     async createGroup(name, members = []) {
@@ -2249,6 +2267,27 @@
   };
   __publicField(_Z2mApi, "system", "zigbee2mqtt");
   var Z2mApi = _Z2mApi;
+  [
+    "evidenceGet",
+    "settingsGet",
+    "settingsBackup",
+    "settingsPlan",
+    "settingsApply",
+    "settingsImport",
+    "watchRepairedDismiss",
+    "watchGet",
+    "watchPutBack",
+    "watchForget",
+    "watchPolicy",
+    "watchFallback",
+    "watchCheckAll",
+    "_reportRemoved",
+    "reportLeftGroup",
+    "deviceScans",
+    "activityGet"
+  ].forEach((name) => {
+    Z2mApi.prototype[name] = ZhaApi.prototype[name];
+  });
 
   // src/backends/index.js
   var BACKENDS = { zha: ZhaApi, zigbee2mqtt: Z2mApi };
@@ -3920,7 +3959,7 @@
     return [...eps.entries()].sort((a, b) => a[0] - b[0]).map(([endpoint, cl]) => ({ endpoint, clusters: [...cl.values()].sort((a, b) => a.cluster - b.cluster) }));
   }
   function applyItems(rows, selected) {
-    return (rows || []).filter((r) => r.state === "differs" && selected.has(rowKey(r))).map((r) => ({ endpoint: r.endpoint, cluster: r.cluster, attribute: r.attribute, value: r.saved }));
+    return (rows || []).filter((r) => r.state === "differs" && selected.has(rowKey(r))).map((r) => ({ endpoint: r.endpoint, cluster: r.cluster, attribute: r.attribute, value: r.saved, ...r.property ? { property: r.property } : {} }));
   }
   function planCounts(rows) {
     const c = { differs: 0, same: 0, not_on_device: 0, not_read: 0 };
@@ -4569,9 +4608,7 @@
   };
 
   // src/storage/ha-storage-provider.js
-  var WS_GET_STATE = "zha_bindings_manager/get_state";
-  var WS_SAVE_STATE = "zha_bindings_manager/save_state";
-  var WS_GET_CAPABILITIES = "zha_bindings_manager/get_capabilities";
+  var ws = (what, domain = PRODUCT.integration) => `${domain}/${what}`;
   var SAVE_DEBOUNCE_MS = 1500;
   var HaStorageProvider = class _HaStorageProvider extends StorageProvider {
     constructor(hass, cardId) {
@@ -4601,10 +4638,10 @@
      *  - version: the integration's version (reported since 0.1.0).
      *  - bundledCardVersion: the card version the integration ships (1.0.0+).
      *  Unknown values are null. */
-    static async probe(hass) {
+    static async probe(hass, domain = PRODUCT.integration) {
       const none = { installed: false, available: false, version: null, bundledCardVersion: null, experimental: false, watch: false, replace: false, evidence: false, directUnbind: false, settingsBackup: false, otaServer: false, lqi: null, installationId: null, radioType: null, zigpyVersion: null, coordinatorFirmware: null };
       try {
-        const res = await hass.connection.sendMessagePromise({ type: WS_GET_CAPABILITIES });
+        const res = await hass.connection.sendMessagePromise({ type: ws("get_capabilities", domain) });
         if (!res || !res.available) return none;
         const str = (v) => typeof v === "string" && v ? v : null;
         const storageOff = !!(res.features && res.features.shared_storage === false);
@@ -4640,7 +4677,7 @@
     async _ensureLoaded() {
       if (this._state) return this._state;
       if (!this._loadPromise) {
-        this._loadPromise = this._hass.connection.sendMessagePromise({ type: WS_GET_STATE, card_id: this._cardId }).then((res) => {
+        this._loadPromise = this._hass.connection.sendMessagePromise({ type: ws("get_state"), card_id: this._cardId }).then((res) => {
           this._updatedAt = res ? res.updated_at : null;
           this._state = res && res.state || { items: {}, scanState: null, history: {} };
           return this._state;
@@ -4666,7 +4703,7 @@
       this._saveTimer = null;
       try {
         const res = await this._hass.connection.sendMessagePromise({
-          type: WS_SAVE_STATE,
+          type: ws("save_state"),
           card_id: this._cardId,
           state: this._state,
           base_updated_at: this._updatedAt
@@ -4676,12 +4713,12 @@
         if (e && e.code === "stale_write") {
           try {
             const fresh = await this._hass.connection.sendMessagePromise({
-              type: WS_GET_STATE,
+              type: ws("get_state"),
               card_id: this._cardId
             });
             this._updatedAt = fresh ? fresh.updated_at : null;
             const res2 = await this._hass.connection.sendMessagePromise({
-              type: WS_SAVE_STATE,
+              type: ws("save_state"),
               card_id: this._cardId,
               state: this._state,
               base_updated_at: this._updatedAt
@@ -6787,7 +6824,7 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
         this._api = createBackend(hass, system, { baseTopic: this._config && this._config.base_topic || "zigbee2mqtt" });
       if (lateSwitch) this._reloadDevices({ quiet: true }).then(() => this._render());
       this._api.watchEnabled = !!this._watchEnabled;
-      this._api.directUnbind = !!this._directUnbind;
+      if (IS_ZHA) this._api.directUnbind = !!this._directUnbind;
       if (first) {
         this._render();
         this._loadAll();
@@ -7017,7 +7054,8 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
      *  browser. */
     async _resolveStorageProvider() {
       if (IS_SCANNER) {
-        const probe2 = await HaStorageProvider.probe(this._hass).catch(() => ({}));
+        let probe2 = await HaStorageProvider.probe(this._hass, "zha_bindings_manager").catch(() => ({}));
+        if (!probe2.installationId && !IS_ZHA) probe2 = await HaStorageProvider.probe(this._hass, "zigbee_network_manager").catch(() => ({}));
         this._integrationEnv = IS_ZHA ? { version: probe2.version || "", radio_type: probe2.radioType || "", zigpy_version: probe2.zigpyVersion || "", coordinator_firmware: probe2.coordinatorFirmware || "" } : {};
         this._installationIdFromIntegration = probe2.installationId || null;
         this._backendAvailable = false;
@@ -7028,10 +7066,13 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
         this._toggleExperimentalUi();
         return;
       }
-      const probe = IS_ZHA ? await HaStorageProvider.probe(this._hass) : { available: false, installed: false, experimental: true };
+      const probe = await HaStorageProvider.probe(this._hass);
       if (!IS_ZHA) {
-        const zbm = await HaStorageProvider.probe(this._hass).catch(() => ({}));
-        if (zbm && zbm.installationId) probe.installationId = zbm.installationId;
+        probe.experimental = true;
+        if (!probe.installationId) {
+          const zbm = await HaStorageProvider.probe(this._hass, "zha_bindings_manager").catch(() => ({}));
+          if (zbm && zbm.installationId) probe.installationId = zbm.installationId;
+        }
       }
       this._backendAvailable = probe.available;
       this._backendInstalled = probe.installed;
@@ -7048,7 +7089,7 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
       this._installationIdFromIntegration = probe.installationId || null;
       if (this._api) {
         this._api.watchEnabled = this._watchEnabled;
-        this._api.directUnbind = this._directUnbind;
+        if (IS_ZHA) this._api.directUnbind = this._directUnbind;
       }
       this._lqiThr = probe.lqi || { ...LQI_RECOMMENDED };
       this._experimentalKnown = true;
@@ -7083,7 +7124,12 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
         return;
       }
       const useShared = confirm(
-        "ZHA Bindings Manager found shared storage (the ZHA Bindings Manager integration) on this Home Assistant instance.\n\nUse shared storage? Anything shared storage is missing (bindings, floor plan, filters, and other settings) will be filled in from this browser's local copy. Anything already saved there \u2014 e.g. from another browser or device \u2014 will NOT be overwritten.\n\nOK \u2014 use shared storage\nCancel \u2014 keep using this browser only"
+        `${PRODUCT.name} found shared storage (the ${PRODUCT.name} integration) on this Home Assistant instance.
+
+Use shared storage? Anything shared storage is missing (bindings, floor plan, filters, and other settings) will be filled in from this browser's local copy. Anything already saved there \u2014 e.g. from another browser or device \u2014 will NOT be overwritten.
+
+OK \u2014 use shared storage
+Cancel \u2014 keep using this browser only`
       );
       if (useShared) {
         await this._fillMissingBackendDataFromLocal(haStorage);
@@ -7169,7 +7215,7 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
       if (badge) {
         if (this._storageMode === "shared") {
           badge.textContent = "\u2601 Shared in Home Assistant";
-          badge.title = "This card's scan data is saved centrally via the ZHA Bindings Manager integration \u2014 available from any browser or device.";
+          badge.title = `This card's scan data is saved centrally via the ${PRODUCT.name} integration \u2014 available from any browser or device.`;
         } else if (this._storageMode === "local") {
           badge.textContent = "\u{1F512} This browser only";
           badge.title = this._backendAvailable ? "This card's scan data is saved only in this browser. A shared backend is installed but you've chosen not to use it \u2014 see the \u2699 settings panel to change that." : "This card's scan data is saved only in this browser. See the \u2699 settings panel for an optional way to share it across devices.";
@@ -7180,7 +7226,7 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
       }
       const detail = this._q("#storage-mode-detail");
       if (detail) {
-        detail.textContent = this._storageMode === "shared" ? "Using shared storage: this browser's scan data is saved via the ZHA Bindings Manager integration, so it's the same data in every browser and device that opens this card." : "Using this browser's local storage: scan data is only available here, not shared with other browsers or devices.";
+        detail.textContent = this._storageMode === "shared" ? `Using shared storage: this browser's scan data is saved via the ${PRODUCT.name} integration, so it's the same data in every browser and device that opens this card.` : "Using this browser's local storage: scan data is only available here, not shared with other browsers or devices.";
       }
       const backendLine = this._q("#backend-version-line");
       if (backendLine) {
@@ -7591,7 +7637,7 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
       <div class="stale-row">
         <span><strong>${sum.total} lost binding${sum.total === 1 ? "" : "s"}</strong> on ${nDev} device${nDev === 1 ? "" : "s"}:
           ${nDev === 1 ? "it" : "they"} had ${sum.total === 1 ? "this binding" : "these bindings"} before and ${nDev === 1 ? "doesn't" : "don't"} any more,
-          and ${sum.total === 1 ? "it wasn't" : "they weren't"} removed in ZHA Bindings Manager, so a button may no longer control what it used to.${sum.queued ? ` ${sum.queued} ${sum.queued === 1 ? "is" : "are"} asleep: ${sum.queued === 1 ? "it'll" : "they'll"} be put back the next time you press one of ${sum.queued === 1 ? "its" : "their"} buttons.` : ""}</span>
+          and ${sum.total === 1 ? "it wasn't" : "they weren't"} removed in ${PRODUCT.name}, so a button may no longer control what it used to.${sum.queued ? ` ${sum.queued} ${sum.queued === 1 ? "is" : "are"} asleep: ${sum.queued === 1 ? "it'll" : "they'll"} be put back the next time you press one of ${sum.queued === 1 ? "its" : "their"} buttons.` : ""}</span>
         <button class="btn btn-small" id="btn-lost-show">${this._lostOpen ? "Hide" : "Show"}</button>
         <button class="btn btn-small" id="btn-lost-check" ${busy ? "disabled" : ""} title="Read every watched device's binding table now">${busy === "Check for lost bindings" ? "Checking\u2026" : "Check again"}</button>
         <button class="btn btn-small btn-primary" id="btn-lost-put-back-all" ${busy ? "disabled" : ""}>${busy === "Put all back" ? "Putting back\u2026" : "Put all back"}</button>
@@ -7635,7 +7681,7 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
           `${r.missingGroups.length} group membership${r.missingGroups.length === 1 ? "" : "s"} (${r.missingGroups.map((g) => g.name).join(", ")})`
         );
       if (this._settingsEnabled) parts.push("its settings");
-      if (!parts.length) return "nothing that ZHA Bindings Manager knew about";
+      if (!parts.length) return `nothing that ${PRODUCT.name} knew about`;
       return parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
     }
     _wireRepairedButtons(scope) {
@@ -7895,7 +7941,7 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
       <div class="drawer-section-title">Configuration</div>
       <p class="hint">${escapeHtml(status)}${battery ? " It runs on battery: press one of its buttons just before backing up or restoring." : ""}</p>
       <div class="drawer-settings-actions">
-        <button class="btn btn-small" id="drawer-settings-backup" ${busy ? "disabled" : ""} title="Reads every setting ZHA knows on this device and saves it">${busy ? "Reading\u2026" : "Back up now"}</button>
+        <button class="btn btn-small" id="drawer-settings-backup" ${busy ? "disabled" : ""} title="Reads every setting ${PRODUCT.system} knows on this device and saves it">${busy ? "Reading\u2026" : "Back up now"}</button>
         ${any ? `<button class="btn btn-small" id="drawer-settings-view" title="See the saved settings next to what it has now, and restore them">View and restore\u2026</button>
                <button class="btn btn-small" id="drawer-settings-apply" title="Copy these settings to another device, for example its replacement">Apply to another device\u2026</button>
                <button class="btn btn-small" id="drawer-settings-export" title="Download the latest backup as a file">Export</button>` : ""}
@@ -7904,9 +7950,9 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
       </div>
       <details class="drawer-lost-expect"><summary>What's saved</summary>
         <ul>
-          <li>Every setting ZHA knows on each endpoint: power-on behaviour, dimming levels and speeds, and maker-specific settings its quirk defines (for example SONOFF's detach-relay mode and network LED).</li>
+          <li>${IS_ZHA ? "Every setting ZHA knows on each endpoint: power-on behaviour, dimming levels and speeds, and maker-specific settings its quirk defines (for example SONOFF's detach-relay mode and network LED)." : "Every setting Zigbee2MQTT lists for it as configuration: power-on behaviour, LED indicator, detach relay and similar, as its device page in Zigbee2MQTT shows them."}</li>
           <li>Its group memberships and bindings, for the record. Bindings are put back by Lost bindings, groups by Restore everything.</li>
-          <li>Not saved: settings ZHA has no definition for (there's no safe way to write them back), timers, and identify, time, poll and update settings.</li>
+          <li>${IS_ZHA ? "Not saved: settings ZHA has no definition for (there's no safe way to write them back), timers, and identify, time, poll and update settings." : "Not saved: controls (on/off, brightness, colour, position), and anything Zigbee2MQTT can't write."}</li>
           <li>Nothing is written until you've seen the list and pressed Write. Each setting is read back afterwards.</li>
         </ul>
       </details>
@@ -9001,10 +9047,10 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
     _drawerLostHtml(d, rel) {
       const hasOwn = rel.controls.length > 0 || this._rawBindings().some((b) => normIeee(b.sourceIeee) === normIeee(d.ieee));
       if (!this._watchEnabled) {
-        if (!IS_ZHA || this._backendInstalled || !hasOwn) return "";
+        if (this._backendInstalled || !hasOwn) return "";
         return `<div class="drawer-section"><div class="drawer-section-title">Lost bindings</div>
         <p class="hint">Devices sometimes lose their bindings (a reset, a firmware update, a power cut on some models). Install the
-        ZHA Bindings Manager integration and it checks every night and tells you, or puts them back for you.</p></div>`;
+        ${PRODUCT.name} integration and it checks every night and tells you, or puts them back for you.</p></div>`;
       }
       const w = lostFor(this._lost, d.ieee);
       if (!hasOwn && !w.expected && w.policy === "notify") return "";
@@ -11961,7 +12007,7 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
       this._drawerShareOpen = false;
       this._drawerRouteOpen = false;
       this._renderDrawer();
-      if (this._experimental && IS_ZHA) this._activityLoad();
+      if (this._experimental && (IS_ZHA || this._backendInstalled)) this._activityLoad();
       const el = this._q("#drawer");
       this._wireDrawerSwipe();
       if (el) {
@@ -12663,7 +12709,7 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
     _renderActivity() {
       const el = this._q("#activity-section");
       if (!el) return;
-      if (!IS_ZHA) {
+      if (!IS_ZHA && !this._backendInstalled) {
         el.innerHTML = "";
         return;
       }
@@ -17859,21 +17905,22 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
     connectedCallback() {
       if (this._card) return;
       this.shadowRoot.innerHTML = `<style>${STYLE2}</style>
-      <div class="header"><span class="menu"></span><div class="title">ZHA Bindings Manager</div>
-        <a class="guide" id="guide" href="${GUIDE_URL}" target="_blank" rel="noopener"
-           title="Open the guide to this tab, in a new browser tab"><ha-icon icon="mdi:book-open-variant"></ha-icon><span>Guide</span></a></div>
+      <div class="header"><span class="menu"></span><div class="title">${PRODUCT.name}</div>
+        ${// The guide is ZHA Bindings Manager's; Zigbee Network Manager has none yet.
+      IS_ZHA ? `<a class="guide" id="guide" href="${GUIDE_URL}" target="_blank" rel="noopener"
+           title="Open the guide to this tab, in a new browser tab"><ha-icon icon="mdi:book-open-variant"></ha-icon><span>Guide</span></a>` : ""}</div>
       <div class="content"></div>`;
       const guide = this.shadowRoot.querySelector("#guide");
       const aim = () => {
         guide.href = guideUrlFor(viewFromHash(window.location.hash) || "graph", GUIDE_URL);
       };
-      for (const ev of ["pointerdown", "focus", "click"]) guide.addEventListener(ev, aim);
+      if (guide) for (const ev of ["pointerdown", "focus", "click"]) guide.addEventListener(ev, aim);
       this._menu = document.createElement("ha-menu-button");
       this.shadowRoot.querySelector(".menu").appendChild(this._menu);
-      this._card = document.createElement("zha-binding-map-card");
+      this._card = document.createElement(PRODUCT.tag);
       this._card.tabInUrl = true;
       if (typeof this._card.setConfig === "function") {
-        this._card.setConfig({ type: "custom:zha-binding-map-card" });
+        this._card.setConfig({ type: `custom:${PRODUCT.tag}` });
       }
       this.shadowRoot.querySelector(".content").appendChild(this._card);
       this._apply();
@@ -17925,8 +17972,8 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
     customElements.define(CARD_TAG, ZhaBindingMapCard);
     registerCardPicker();
   }
-  if (ZIGBEE_SYSTEM === "zha" && !customElements.get("zha-bindings-manager-panel")) {
-    customElements.define("zha-bindings-manager-panel", ZhaBindingsPanel);
+  if (PRODUCT.panelTag && !customElements.get(PRODUCT.panelTag)) {
+    customElements.define(PRODUCT.panelTag, ZhaBindingsPanel);
   }
   function registerCardPicker() {
     window.customCards = window.customCards || [];

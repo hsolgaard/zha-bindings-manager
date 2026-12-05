@@ -1,8 +1,10 @@
 import { StorageProvider } from "./storage-provider.js";
 
-const WS_GET_STATE = "zha_bindings_manager/get_state";
-const WS_SAVE_STATE = "zha_bindings_manager/save_state";
-const WS_GET_CAPABILITIES = "zha_bindings_manager/get_capabilities";
+import { PRODUCT } from "../constants.js";
+
+// The companion integration of this build: zha_bindings_manager for ZHA
+// Bindings Manager, zigbee_network_manager for Zigbee Network Manager.
+const ws = (what, domain = PRODUCT.integration) => `${domain}/${what}`;
 
 // Coalesces rapid successive writes (e.g. several settings changed in a
 // row) into one network round trip instead of one save per field — see
@@ -50,10 +52,10 @@ export class HaStorageProvider extends StorageProvider {
    *  - version: the integration's version (reported since 0.1.0).
    *  - bundledCardVersion: the card version the integration ships (1.0.0+).
    *  Unknown values are null. */
-  static async probe(hass) {
+  static async probe(hass, domain = PRODUCT.integration) {
     const none = { installed: false, available: false, version: null, bundledCardVersion: null, experimental: false, watch: false, replace: false, evidence: false, directUnbind: false, settingsBackup: false, otaServer: false, lqi: null, installationId: null, radioType: null, zigpyVersion: null, coordinatorFirmware: null };
     try {
-      const res = await hass.connection.sendMessagePromise({ type: WS_GET_CAPABILITIES });
+      const res = await hass.connection.sendMessagePromise({ type: ws("get_capabilities", domain) });
       if (!res || !res.available) return none;
       const str = (v) => (typeof v === "string" && v ? v : null);
       const storageOff = !!(res.features && res.features.shared_storage === false);
@@ -94,7 +96,7 @@ export class HaStorageProvider extends StorageProvider {
     if (this._state) return this._state;
     if (!this._loadPromise) {
       this._loadPromise = this._hass.connection
-        .sendMessagePromise({ type: WS_GET_STATE, card_id: this._cardId })
+        .sendMessagePromise({ type: ws("get_state"), card_id: this._cardId })
         .then((res) => {
           this._updatedAt = res ? res.updated_at : null;
           this._state = (res && res.state) || { items: {}, scanState: null, history: {} };
@@ -124,7 +126,7 @@ export class HaStorageProvider extends StorageProvider {
     this._saveTimer = null;
     try {
       const res = await this._hass.connection.sendMessagePromise({
-        type: WS_SAVE_STATE,
+        type: ws("save_state"),
         card_id: this._cardId,
         state: this._state,
         base_updated_at: this._updatedAt,
@@ -141,12 +143,12 @@ export class HaStorageProvider extends StorageProvider {
         // before it's worth building.
         try {
           const fresh = await this._hass.connection.sendMessagePromise({
-            type: WS_GET_STATE,
+            type: ws("get_state"),
             card_id: this._cardId,
           });
           this._updatedAt = fresh ? fresh.updated_at : null;
           const res2 = await this._hass.connection.sendMessagePromise({
-            type: WS_SAVE_STATE,
+            type: ws("save_state"),
             card_id: this._cardId,
             state: this._state,
             base_updated_at: this._updatedAt,

@@ -13,6 +13,8 @@ export class ZhaApi {
   constructor(hass) {
     this.hass = hass;
     this.system = ZhaApi.system;
+    /** The companion integration's websocket domain. */
+    this.domain = "zha_bindings_manager";
     /** Set by the card when the integration watches for lost bindings
      *  (1.8.0): unbinds made here are then reported as "removed on
      *  purpose", so the watch doesn't put them back. */
@@ -28,14 +30,14 @@ export class ZhaApi {
 
   /** 1.10.0: short-address history and missed presses. */
   async evidenceGet() {
-    return this.hass.callWS({ type: "zha_bindings_manager/evidence_get" });
+    return this.hass.callWS({ type: `${this.domain}/evidence_get` });
   }
 
   // --- Replace a device (integration 1.9.0) -----------------------------------
 
   async replacePlan(oldIeee, newIeee, { oldClusters, newClusters, endpointMap } = {}) {
     const clean = (list) => (list || []).map((c) => ({ endpoint_id: Number(c.endpoint_id), id: Number(c.id), type: c.type }));
-    const msg = { type: "zha_bindings_manager/replace_plan", old_ieee: oldIeee, new_ieee: newIeee };
+    const msg = { type: `${this.domain}/replace_plan`, old_ieee: oldIeee, new_ieee: newIeee };
     if (oldClusters && oldClusters.length) msg.old_clusters = clean(oldClusters);
     if (newClusters && newClusters.length) msg.new_clusters = clean(newClusters);
     if (endpointMap && Object.keys(endpointMap).length) msg.endpoint_map = endpointMap;
@@ -43,11 +45,11 @@ export class ZhaApi {
   }
 
   async replaceRun(planId, items) {
-    return this.hass.callWS({ type: "zha_bindings_manager/replace_run", plan_id: planId, items });
+    return this.hass.callWS({ type: `${this.domain}/replace_run`, plan_id: planId, items });
   }
 
   async replaceCleanup(planId, unbindOld) {
-    return this.hass.callWS({ type: "zha_bindings_manager/replace_cleanup", plan_id: planId, unbind_old: !!unbindOld });
+    return this.hass.callWS({ type: `${this.domain}/replace_cleanup`, plan_id: planId, unbind_old: !!unbindOld });
   }
 
   /** Removes a device from ZHA (ZHA's own zha.remove action). */
@@ -58,18 +60,18 @@ export class ZhaApi {
   // --- Device configuration backups and update servers (integration 1.12.0) --
 
   async settingsGet(ieee) {
-    return this.hass.callWS({ type: "zha_bindings_manager/settings_get", ieee });
+    return this.hass.callWS({ type: `${this.domain}/settings_get`, ieee });
   }
 
   async settingsBackup(ieee) {
-    return this.hass.callWS({ type: "zha_bindings_manager/settings_backup", ieee });
+    return this.hass.callWS({ type: `${this.domain}/settings_backup`, ieee });
   }
 
   /** Compares a backup of `sourceIeee` with what `targetIeee` has now.
    *  snapshotId: a backup's id or "after_reset"; before: newest backup
    *  taken before this time (a re-paired device's removal). */
   async settingsPlan(sourceIeee, targetIeee, { snapshotId, before, endpointMap } = {}) {
-    const msg = { type: "zha_bindings_manager/settings_plan", source_ieee: sourceIeee, target_ieee: targetIeee };
+    const msg = { type: `${this.domain}/settings_plan`, source_ieee: sourceIeee, target_ieee: targetIeee };
     if (snapshotId) msg.snapshot_id = snapshotId;
     if (before) msg.before = before;
     if (endpointMap && Object.keys(endpointMap).length) msg.endpoint_map = endpointMap;
@@ -77,56 +79,56 @@ export class ZhaApi {
   }
 
   async settingsApply(targetIeee, items) {
-    return this.hass.callWS({ type: "zha_bindings_manager/settings_apply", target_ieee: targetIeee, items });
+    return this.hass.callWS({ type: `${this.domain}/settings_apply`, target_ieee: targetIeee, items });
   }
 
   async settingsImport(ieee, snapshot) {
-    return this.hass.callWS({ type: "zha_bindings_manager/settings_import", ieee, snapshot });
+    return this.hass.callWS({ type: `${this.domain}/settings_import`, ieee, snapshot });
   }
 
   async otaClaimants() {
-    return this.hass.callWS({ type: "zha_bindings_manager/ota_claimants" });
+    return this.hass.callWS({ type: `${this.domain}/ota_claimants` });
   }
 
   async otaServer(ieee) {
-    return this.hass.callWS({ type: "zha_bindings_manager/ota_server", ieee });
+    return this.hass.callWS({ type: `${this.domain}/ota_server`, ieee });
   }
 
   async watchRepairedDismiss(ieee) {
-    return this.hass.callWS({ type: "zha_bindings_manager/watch_repaired_dismiss", ieee });
+    return this.hass.callWS({ type: `${this.domain}/watch_repaired_dismiss`, ieee });
   }
 
   // --- Lost bindings (integration 1.8.0) -------------------------------------
 
   async watchGet() {
-    return this.hass.callWS({ type: "zha_bindings_manager/watch_get" });
+    return this.hass.callWS({ type: `${this.domain}/watch_get` });
   }
 
   /** Puts lost bindings back: one device, or every device when ieee is omitted. */
   async watchPutBack(ieee) {
-    const msg = { type: "zha_bindings_manager/watch_put_back" };
+    const msg = { type: `${this.domain}/watch_put_back` };
     if (ieee) msg.ieee = ieee;
     return this.hass.callWS(msg);
   }
 
   /** Stops expecting bindings (all of a device's, or just these keys). */
   async watchForget(ieee, keys) {
-    const msg = { type: "zha_bindings_manager/watch_forget", ieee };
+    const msg = { type: `${this.domain}/watch_forget`, ieee };
     if (keys && keys.length) msg.keys = keys;
     return this.hass.callWS(msg);
   }
 
   async watchPolicy(ieee, policy) {
-    return this.hass.callWS({ type: "zha_bindings_manager/watch_policy", ieee, policy });
+    return this.hass.callWS({ type: `${this.domain}/watch_policy`, ieee, policy });
   }
 
   /** Switch the lights from Home Assistant when a press doesn't reach them. */
   async watchFallback(ieee, enabled) {
-    return this.hass.callWS({ type: "zha_bindings_manager/watch_fallback", ieee, enabled: !!enabled });
+    return this.hass.callWS({ type: `${this.domain}/watch_fallback`, ieee, enabled: !!enabled });
   }
 
   async watchCheckAll() {
-    return this.hass.callWS({ type: "zha_bindings_manager/watch_check_all" });
+    return this.hass.callWS({ type: `${this.domain}/watch_check_all` });
   }
 
   /** Tells the watch which bindings were removed on purpose. Patterns:
@@ -138,7 +140,7 @@ export class ZhaApi {
     const clean = {};
     for (const [k, v] of Object.entries(pattern)) if (v != null) clean[k] = v;
     try {
-      await this.hass.callWS({ type: "zha_bindings_manager/watch_removed", bindings: [clean] });
+      await this.hass.callWS({ type: `${this.domain}/watch_removed`, bindings: [clean] });
     } catch (e) {
       /* older integration, or watch switched off */
     }
@@ -161,23 +163,23 @@ export class ZhaApi {
   /** Experimental (integration only): read one router's routing and
    *  neighbour tables; returns the stored entry. */
   async meshRead(ieee) {
-    return this.hass.callWS({ type: "zha_bindings_manager/mesh_read", ieee });
+    return this.hass.callWS({ type: `${this.domain}/mesh_read`, ieee });
   }
 
   /** Binding tables the integration read itself (1.5.0):
    *  {scans: {ieee: {at, bindings, partial}}}. */
   async deviceScans() {
-    return this.hass.callWS({ type: "zha_bindings_manager/device_scans" });
+    return this.hass.callWS({ type: `${this.domain}/device_scans` });
   }
 
   /** Experimental: every stored entry, {devices: {ieee: entry}}. */
   async meshGet() {
-    return this.hass.callWS({ type: "zha_bindings_manager/mesh_get" });
+    return this.hass.callWS({ type: `${this.domain}/mesh_get` });
   }
 
   /** Experimental (1.7.0): messages per device to Home Assistant. */
   async activityGet() {
-    return this.hass.callWS({ type: "zha_bindings_manager/activity_get" });
+    return this.hass.callWS({ type: `${this.domain}/activity_get` });
   }
 
   async fetchClusters(ieee) {
@@ -450,7 +452,7 @@ export class ZhaApi {
    *  removed) and works for a light's own binding to a group too. Throws
    *  with the device's own answer unless it removed it (SUCCESS). */
   async unbindDirect(sourceIeee, endpoint, clusterId, { groupId = null, targetIeee = null, targetEndpoint = null } = {}) {
-    const msg = { type: "zha_bindings_manager/unbind", source_ieee: sourceIeee, endpoint: Number(endpoint), cluster: Number(clusterId) };
+    const msg = { type: `${this.domain}/unbind`, source_ieee: sourceIeee, endpoint: Number(endpoint), cluster: Number(clusterId) };
     if (groupId != null) msg.group_id = Number(groupId);
     else {
       msg.target_ieee = targetIeee;

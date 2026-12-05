@@ -352,3 +352,21 @@ describe("scanner: which Zigbee system", () => {
     expect(pickSystem({ config: { components: ["mqtt"] }, devices: otherMqtt })).toBe(null);
   });
 });
+
+describe("Zigbee2MQTT backend with its integration", () => {
+  it("calls the integration under its own domain and reports deliberate unbinds", async () => {
+    const calls = [];
+    const { hass } = fakeHass({ answer: () => ({ status: "ok", data: { failed: [] } }) });
+    hass.callWS = async (msg) => {
+      calls.push(msg);
+      return { devices: {} };
+    };
+    const api = createBackend(hass, "zigbee2mqtt");
+    await api.fetchDevices();
+    api.watchEnabled = true;
+    await api.watchGet();
+    await api.unbindIeee(PLUG, COORD, [6], { endpoint: 1, dstEndpoint: 1 });
+    expect(calls[0]).toEqual({ type: "zigbee_network_manager/watch_get" });
+    expect(calls[1]).toMatchObject({ type: "zigbee_network_manager/watch_removed", bindings: [{ sourceIeee: PLUG, sourceEndpoint: 1, clusterIds: [6], isGroup: false, targetIeee: COORD, targetEndpoint: 1 }] });
+  });
+});

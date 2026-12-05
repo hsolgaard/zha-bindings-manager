@@ -87,7 +87,8 @@ export function groupRows(rows) {
 export function applyItems(rows, selected) {
   return (rows || [])
     .filter((r) => r.state === "differs" && selected.has(rowKey(r)))
-    .map((r) => ({ endpoint: r.endpoint, cluster: r.cluster, attribute: r.attribute, value: r.saved }));
+    // Zigbee Network Manager's settings also name their Zigbee2MQTT property.
+    .map((r) => ({ endpoint: r.endpoint, cluster: r.cluster, attribute: r.attribute, value: r.saved, ...(r.property ? { property: r.property } : {}) }));
 }
 
 /** Counts per state, for the plan's summary line. */

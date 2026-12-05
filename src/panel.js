@@ -10,7 +10,7 @@
  *
  * Home Assistant sets hass, narrow, route and panel on this element.
  */
-import { GUIDE_URL } from "./constants.js";
+import { GUIDE_URL, IS_ZHA, PRODUCT } from "./constants.js";
 import { viewFromHash, guideUrlFor } from "./deep-link.js";
 
 const STYLE = `
@@ -48,9 +48,14 @@ export class ZhaBindingsPanel extends HTMLElement {
   connectedCallback() {
     if (this._card) return;
     this.shadowRoot.innerHTML = `<style>${STYLE}</style>
-      <div class="header"><span class="menu"></span><div class="title">ZHA Bindings Manager</div>
-        <a class="guide" id="guide" href="${GUIDE_URL}" target="_blank" rel="noopener"
-           title="Open the guide to this tab, in a new browser tab"><ha-icon icon="mdi:book-open-variant"></ha-icon><span>Guide</span></a></div>
+      <div class="header"><span class="menu"></span><div class="title">${PRODUCT.name}</div>
+        ${
+          // The guide is ZHA Bindings Manager's; Zigbee Network Manager has none yet.
+          IS_ZHA
+            ? `<a class="guide" id="guide" href="${GUIDE_URL}" target="_blank" rel="noopener"
+           title="Open the guide to this tab, in a new browser tab"><ha-icon icon="mdi:book-open-variant"></ha-icon><span>Guide</span></a>`
+            : ""
+        }</div>
       <div class="content"></div>`;
     // ha-menu-button is Home Assistant's own sidebar toggle; it only shows
     // itself when it's needed (narrow screens or a hidden sidebar).
@@ -59,15 +64,15 @@ export class ZhaBindingsPanel extends HTMLElement {
     // an ordinary click, a middle-click and "open in new tab" all get it.
     const guide = this.shadowRoot.querySelector("#guide");
     const aim = () => { guide.href = guideUrlFor(viewFromHash(window.location.hash) || "graph", GUIDE_URL); };
-    for (const ev of ["pointerdown", "focus", "click"]) guide.addEventListener(ev, aim);
+    if (guide) for (const ev of ["pointerdown", "focus", "click"]) guide.addEventListener(ev, aim);
     this._menu = document.createElement("ha-menu-button");
     this.shadowRoot.querySelector(".menu").appendChild(this._menu);
-    this._card = document.createElement("zha-binding-map-card");
+    this._card = document.createElement(PRODUCT.tag);
     // This page owns its address, so the card keeps the selected tab in it
     // (#bindings…): a reload stays on the same tab.
     this._card.tabInUrl = true;
     if (typeof this._card.setConfig === "function") {
-      this._card.setConfig({ type: "custom:zha-binding-map-card" });
+      this._card.setConfig({ type: `custom:${PRODUCT.tag}` });
     }
     this.shadowRoot.querySelector(".content").appendChild(this._card);
     this._apply();

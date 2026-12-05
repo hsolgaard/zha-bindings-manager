@@ -45,8 +45,10 @@ if (existingCard) {
 
 // The integration's sidebar panel (see panel.js). Harmless in a card-only
 // install: nothing uses it unless the integration registers the panel.
-if (ZIGBEE_SYSTEM === "zha" && !customElements.get("zha-bindings-manager-panel")) {
-  customElements.define("zha-bindings-manager-panel", ZhaBindingsPanel);
+// The integration's sidebar page (see panel.js): zha-bindings-manager-panel
+// or zigbee-network-manager-panel. The scanner has none.
+if (PRODUCT.panelTag && !customElements.get(PRODUCT.panelTag)) {
+  customElements.define(PRODUCT.panelTag, ZhaBindingsPanel);
 }
 
 function registerCardPicker() {

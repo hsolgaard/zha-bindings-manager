@@ -437,7 +437,7 @@ export class ZhaBindingMapCard extends HTMLElement {
     // Zigbee2MQTT showed up only after the first update: read its devices.
     if (lateSwitch) this._reloadDevices({ quiet: true }).then(() => this._render());
     this._api.watchEnabled = !!this._watchEnabled;
-    this._api.directUnbind = !!this._directUnbind;
+    if (IS_ZHA) this._api.directUnbind = !!this._directUnbind;
     if (first) {
       this._render();
       this._loadAll();
@@ -690,7 +690,9 @@ export class ZhaBindingMapCard extends HTMLElement {
       // integration features, but where ZHA Bindings Manager's integration
       // is installed it still describes the system for shared scans, and its
       // installation ID is the home's, whichever system is scanned.
-      const probe = await HaStorageProvider.probe(this._hass).catch(() => ({}));
+      // Either manager's integration knows the home's installation ID.
+      let probe = await HaStorageProvider.probe(this._hass, "zha_bindings_manager").catch(() => ({}));
+      if (!probe.installationId && !IS_ZHA) probe = await HaStorageProvider.probe(this._hass, "zigbee_network_manager").catch(() => ({}));
       this._integrationEnv = IS_ZHA
         ? { version: probe.version || "", radio_type: probe.radioType || "", zigpy_version: probe.zigpyVersion || "", coordinator_firmware: probe.coordinatorFirmware || "" }
         : {};
@@ -703,17 +705,19 @@ export class ZhaBindingMapCard extends HTMLElement {
       this._toggleExperimentalUi();
       return;
     }
-    // The companion integration is ZHA-only for now: the Zigbee2MQTT build
-    // keeps everything in this browser until its own integration exists.
-    // Its Network tab reads Zigbee2MQTT's own network map, so it needs no
-    // integration and is offered as a beta straight away.
-    const probe = IS_ZHA ? await HaStorageProvider.probe(this._hass) : { available: false, installed: false, experimental: true };
-    // The installation ID identifies the home, not the Zigbee system: where
-    // ZHA Bindings Manager's integration is installed, Zigbee Network
-    // Manager uses its ID too, so one home counts once in the database.
+    // Each manager asks its own integration (zha_bindings_manager or
+    // zigbee_network_manager). Zigbee Network Manager's Network tab reads
+    // Zigbee2MQTT's own network map in the browser, so it's offered with or
+    // without the integration.
+    const probe = await HaStorageProvider.probe(this._hass);
     if (!IS_ZHA) {
-      const zbm = await HaStorageProvider.probe(this._hass).catch(() => ({}));
-      if (zbm && zbm.installationId) probe.installationId = zbm.installationId;
+      probe.experimental = true;
+      // Without its integration, the home's installation ID can still come
+      // from ZHA Bindings Manager's (one home counts once in the database).
+      if (!probe.installationId) {
+        const zbm = await HaStorageProvider.probe(this._hass, "zha_bindings_manager").catch(() => ({}));
+        if (zbm && zbm.installationId) probe.installationId = zbm.installationId;
+      }
     }
     this._backendAvailable = probe.available;
     this._backendInstalled = probe.installed;
@@ -731,7 +735,8 @@ export class ZhaBindingMapCard extends HTMLElement {
     this._installationIdFromIntegration = probe.installationId || null;
     if (this._api) {
       this._api.watchEnabled = this._watchEnabled;
-      this._api.directUnbind = this._directUnbind;
+      // The Zigbee2MQTT backend always unbinds directly itself.
+      if (IS_ZHA) this._api.directUnbind = this._directUnbind;
     }
     this._lqiThr = probe.lqi || { ...LQI_RECOMMENDED };
     this._experimentalKnown = true;
@@ -770,7 +775,7 @@ export class ZhaBindingMapCard extends HTMLElement {
     }
 
     const useShared = confirm(
-      "ZHA Bindings Manager found shared storage (the ZHA Bindings Manager integration) on this Home Assistant instance.\n\n" +
+      `${PRODUCT.name} found shared storage (the ${PRODUCT.name} integration) on this Home Assistant instance.\n\n` +
         "Use shared storage? Anything shared storage is missing (bindings, floor plan, filters, and other settings) " +
         "will be filled in from this browser's local copy. Anything already saved there — e.g. from another browser " +
         "or device — will NOT be overwritten.\n\n" +
@@ -871,7 +876,7 @@ export class ZhaBindingMapCard extends HTMLElement {
     if (badge) {
       if (this._storageMode === "shared") {
         badge.textContent = "☁ Shared in Home Assistant";
-        badge.title = "This card's scan data is saved centrally via the ZHA Bindings Manager integration — available from any browser or device.";
+        badge.title = `This card's scan data is saved centrally via the ${PRODUCT.name} integration — available from any browser or device.`;
       } else if (this._storageMode === "local") {
         badge.textContent = "🔒 This browser only";
         badge.title = this._backendAvailable
@@ -887,7 +892,7 @@ export class ZhaBindingMapCard extends HTMLElement {
     if (detail) {
       detail.textContent =
         this._storageMode === "shared"
-          ? "Using shared storage: this browser's scan data is saved via the ZHA Bindings Manager integration, so it's the same data in every browser and device that opens this card."
+          ? `Using shared storage: this browser's scan data is saved via the ${PRODUCT.name} integration, so it's the same data in every browser and device that opens this card.`
           : "Using this browser's local storage: scan data is only available here, not shared with other browsers or devices.";
     }
 
@@ -1366,7 +1371,7 @@ export class ZhaBindingMapCard extends HTMLElement {
       <div class="stale-row">
         <span><strong>${sum.total} lost binding${sum.total === 1 ? "" : "s"}</strong> on ${nDev} device${nDev === 1 ? "" : "s"}:
           ${nDev === 1 ? "it" : "they"} had ${sum.total === 1 ? "this binding" : "these bindings"} before and ${nDev === 1 ? "doesn't" : "don't"} any more,
-          and ${sum.total === 1 ? "it wasn't" : "they weren't"} removed in ZHA Bindings Manager, so a button may no longer control what it used to.${
+          and ${sum.total === 1 ? "it wasn't" : "they weren't"} removed in ${PRODUCT.name}, so a button may no longer control what it used to.${
             sum.queued
               ? ` ${sum.queued} ${sum.queued === 1 ? "is" : "are"} asleep: ${sum.queued === 1 ? "it'll" : "they'll"} be put back the next time you press one of ${
                   sum.queued === 1 ? "its" : "their"
@@ -1422,7 +1427,7 @@ export class ZhaBindingMapCard extends HTMLElement {
         `${r.missingGroups.length} group membership${r.missingGroups.length === 1 ? "" : "s"} (${r.missingGroups.map((g) => g.name).join(", ")})`
       );
     if (this._settingsEnabled) parts.push("its settings");
-    if (!parts.length) return "nothing that ZHA Bindings Manager knew about";
+    if (!parts.length) return `nothing that ${PRODUCT.name} knew about`;
     return parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
   }
 
@@ -1718,7 +1723,7 @@ export class ZhaBindingMapCard extends HTMLElement {
       <div class="drawer-section-title">Configuration</div>
       <p class="hint">${escapeHtml(status)}${battery ? " It runs on battery: press one of its buttons just before backing up or restoring." : ""}</p>
       <div class="drawer-settings-actions">
-        <button class="btn btn-small" id="drawer-settings-backup" ${busy ? "disabled" : ""} title="Reads every setting ZHA knows on this device and saves it">${busy ? "Reading…" : "Back up now"}</button>
+        <button class="btn btn-small" id="drawer-settings-backup" ${busy ? "disabled" : ""} title="Reads every setting ${PRODUCT.system} knows on this device and saves it">${busy ? "Reading…" : "Back up now"}</button>
         ${
           any
             ? `<button class="btn btn-small" id="drawer-settings-view" title="See the saved settings next to what it has now, and restore them">View and restore…</button>
@@ -1731,9 +1736,17 @@ export class ZhaBindingMapCard extends HTMLElement {
       </div>
       <details class="drawer-lost-expect"><summary>What's saved</summary>
         <ul>
-          <li>Every setting ZHA knows on each endpoint: power-on behaviour, dimming levels and speeds, and maker-specific settings its quirk defines (for example SONOFF's detach-relay mode and network LED).</li>
+          <li>${
+            IS_ZHA
+              ? "Every setting ZHA knows on each endpoint: power-on behaviour, dimming levels and speeds, and maker-specific settings its quirk defines (for example SONOFF's detach-relay mode and network LED)."
+              : "Every setting Zigbee2MQTT lists for it as configuration: power-on behaviour, LED indicator, detach relay and similar, as its device page in Zigbee2MQTT shows them."
+          }</li>
           <li>Its group memberships and bindings, for the record. Bindings are put back by Lost bindings, groups by Restore everything.</li>
-          <li>Not saved: settings ZHA has no definition for (there's no safe way to write them back), timers, and identify, time, poll and update settings.</li>
+          <li>${
+            IS_ZHA
+              ? "Not saved: settings ZHA has no definition for (there's no safe way to write them back), timers, and identify, time, poll and update settings."
+              : "Not saved: controls (on/off, brightness, colour, position), and anything Zigbee2MQTT can't write."
+          }</li>
           <li>Nothing is written until you've seen the list and pressed Write. Each setting is read back afterwards.</li>
         </ul>
       </details>
@@ -3037,12 +3050,10 @@ export class ZhaBindingMapCard extends HTMLElement {
   _drawerLostHtml(d, rel) {
     const hasOwn = rel.controls.length > 0 || this._rawBindings().some((b) => normIeee(b.sourceIeee) === normIeee(d.ieee));
     if (!this._watchEnabled) {
-      // The nightly check is the ZHA integration's; Zigbee Network Manager
-      // has no integration yet (stage 3).
-      if (!IS_ZHA || this._backendInstalled || !hasOwn) return "";
+      if (this._backendInstalled || !hasOwn) return "";
       return `<div class="drawer-section"><div class="drawer-section-title">Lost bindings</div>
         <p class="hint">Devices sometimes lose their bindings (a reset, a firmware update, a power cut on some models). Install the
-        ZHA Bindings Manager integration and it checks every night and tells you, or puts them back for you.</p></div>`;
+        ${PRODUCT.name} integration and it checks every night and tells you, or puts them back for you.</p></div>`;
     }
     const w = lostFor(this._lost, d.ieee);
     if (!hasOwn && !w.expected && w.policy === "notify") return "";
@@ -6485,7 +6496,7 @@ export class ZhaBindingMapCard extends HTMLElement {
     this._drawerShareOpen = false;
     this._drawerRouteOpen = false;
     this._renderDrawer();
-    if (this._experimental && IS_ZHA) this._activityLoad();
+    if (this._experimental && (IS_ZHA || this._backendInstalled)) this._activityLoad();
     const el = this._q("#drawer");
     this._wireDrawerSwipe();
     if (el) {
@@ -7282,9 +7293,9 @@ export class ZhaBindingMapCard extends HTMLElement {
   _renderActivity() {
     const el = this._q("#activity-section");
     if (!el) return;
-    // Counting messages needs a listener running in the background, which
-    // is the integration's (Zigbee2MQTT: stage 3).
-    if (!IS_ZHA) {
+    // Counting messages needs a listener running in the background: the
+    // integration's.
+    if (!IS_ZHA && !this._backendInstalled) {
       el.innerHTML = "";
       return;
     }

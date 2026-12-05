@@ -18,6 +18,7 @@
 import { MqttBridge } from "./mqtt.js";
 import { Z2M_CLUSTER_IDS } from "./z2m-clusters.js";
 import { ZCL_NAMES } from "./zcl-names.js";
+import { ZhaApi } from "./zha.js";
 
 /** "0xa4c138133139ffff" → "a4:c1:38:13:31:39:ff:ff" */
 export function z2mToIeee(addr) {
@@ -170,6 +171,10 @@ export class Z2mApi {
   constructor(hass, { baseTopic = "zigbee2mqtt" } = {}) {
     this.hass = hass;
     this.system = Z2mApi.system;
+    /** Zigbee Network Manager's integration (optional): shared storage and
+     *  the background features, the same commands as ZHA Bindings
+     *  Manager's integration under its own domain. */
+    this.domain = "zigbee_network_manager";
     this.watchEnabled = false;
     // Unbinds are sent as a ZDO request when Zigbee2MQTT can't do them, so
     // the card never needs zha-toolkit's remove-and-restore workaround.
@@ -419,6 +424,17 @@ export class Z2mApi {
       }
     }
     if (errors.length) throw new Error(errors.join("; "));
+    // Removed on purpose: the integration's watch mustn't call it lost.
+    if (unbind)
+      await this._reportRemoved({
+        sourceIeee,
+        sourceEndpoint: endpoint,
+        clusterIds: ids,
+        isGroup: target.groupId != null,
+        groupId: target.groupId != null ? Number(target.groupId) : null,
+        targetIeee: target.groupId != null ? null : target.ieee,
+        targetEndpoint: target.groupId != null ? null : opts.dstEndpoint != null ? Number(opts.dstEndpoint) : null,
+      });
     return { success: true };
   }
 
@@ -441,7 +457,18 @@ export class Z2mApi {
   /** Same contract as the ZHA integration's direct unbind: works for a
    *  binding to a device or group Zigbee2MQTT no longer knows. */
   async unbindDirect(sourceIeee, endpoint, clusterId, target = {}) {
-    return this._zdoBind(true, sourceIeee, endpoint, clusterId, target);
+    const res = await this._zdoBind(true, sourceIeee, endpoint, clusterId, target);
+    const isGroup = target.groupId != null;
+    await this._reportRemoved({
+      sourceIeee,
+      sourceEndpoint: Number(endpoint),
+      clusterIds: [Number(clusterId)],
+      isGroup,
+      groupId: isGroup ? Number(target.groupId) : null,
+      targetIeee: isGroup ? null : target.targetIeee,
+      targetEndpoint: isGroup ? null : target.targetEndpoint,
+    });
+    return res;
   }
 
   /** Every binding on one endpoint and cluster, whatever its target. */
@@ -451,6 +478,7 @@ export class Z2mApi {
     for (const b of matches) {
       await this._zdoBind(true, sourceIeee, endpoint, clusterId, b.isGroup ? { groupId: b.groupId } : { targetIeee: b.targetIeee, targetEndpoint: b.targetEndpoint });
     }
+    await this._reportRemoved({ sourceIeee, sourceEndpoint: Number(endpoint), clusterIds: [Number(clusterId)] });
     return { success: true, removed: matches.length };
   }
 
@@ -772,11 +800,30 @@ export class Z2mApi {
   nativeBindDevices = notAvailable("Binding every matching cluster at once");
   nativeUnbindDevices = notAvailable("Removing every binding at once");
   removeZhaDevice = notAvailable("Removing a device from here");
-  reportLeftGroup = async () => {};
-  // Background features from the companion integration (stage 3). The card
-  // only asks for these when the integration says they're on, which it
-  // never does here; these keep anything that asks anyway harmless.
-  settingsGet = async () => ({ snapshots: [], after_reset: null });
-  deviceScans = async () => ({ scans: {} });
+  // Zigbee2MQTT handles firmware updates itself.
   otaClaimants = async () => ({ claimants: [] });
 }
+
+// The integration's commands are the same as ZHA Bindings Manager's, under
+// this backend's domain (this.domain), so they're shared rather than copied.
+[
+  "evidenceGet",
+  "settingsGet",
+  "settingsBackup",
+  "settingsPlan",
+  "settingsApply",
+  "settingsImport",
+  "watchRepairedDismiss",
+  "watchGet",
+  "watchPutBack",
+  "watchForget",
+  "watchPolicy",
+  "watchFallback",
+  "watchCheckAll",
+  "_reportRemoved",
+  "reportLeftGroup",
+  "deviceScans",
+  "activityGet",
+].forEach((name) => {
+  Z2mApi.prototype[name] = ZhaApi.prototype[name];
+});

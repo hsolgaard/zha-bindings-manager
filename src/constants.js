@@ -31,10 +31,10 @@ const SYSTEM_NAME = { zha: "ZHA", zigbee2mqtt: "Zigbee2MQTT" };
 /** What the user sees: product name, subtitle, the system's own name, and
  *  the custom element the build registers. */
 export const PRODUCT = IS_SCANNER
-  ? { name: "Zigbee Capabilities Scanner", subtitle: "", system: "ZHA", tag: "zigbee-capabilities-scanner-card", defaultCardId: "zcs" }
+  ? { name: "Zigbee Capabilities Scanner", subtitle: "", system: "ZHA", tag: "zigbee-capabilities-scanner-card", defaultCardId: "zcs", integration: "zha_bindings_manager", panelTag: null }
   : IS_ZHA
-  ? { name: "ZHA Bindings Manager", subtitle: "", system: "ZHA", tag: "zha-binding-map-card", defaultCardId: null }
-  : { name: "Zigbee Network Manager", subtitle: "for Zigbee2MQTT", system: "Zigbee2MQTT", tag: "zigbee-network-manager-card", defaultCardId: "znm" };
+  ? { name: "ZHA Bindings Manager", subtitle: "", system: "ZHA", tag: "zha-binding-map-card", defaultCardId: null, integration: "zha_bindings_manager", panelTag: "zha-bindings-manager-panel" }
+  : { name: "Zigbee Network Manager", subtitle: "for Zigbee2MQTT", system: "Zigbee2MQTT", tag: "zigbee-network-manager-card", defaultCardId: "znm", integration: "zigbee_network_manager", panelTag: "zigbee-network-manager-panel" };
 
 /** Scanner only: switch to "zha" or "zigbee2mqtt". */
 export function useSystem(system) {

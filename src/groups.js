@@ -1,6 +1,7 @@
 // Pure logic for the Groups tab (1.5.0). card.js does the calls and renders.
 
 import { normIeee } from "./utils.js";
+import { IS_ZHA } from "./constants.js";
 
 /**
  * One row per ZHA group: its members and what's bound to it.
@@ -154,8 +155,8 @@ export function groupDeleteReasons(devices) {
         ? `${d.name} didn't answer: it's on battery, so wake it (press a button) and try again.`
         : `${d.name} didn't answer: it may be offline or switched off at the wall.`;
     }
-    if (errs.length) return `${d.name}: zha-toolkit said ${errs.slice(0, 2).join("; ")}.`;
-    return `${d.name}: zha-toolkit reported success, but the binding is still there.`;
+    if (errs.length) return `${d.name}: ${IS_ZHA ? "zha-toolkit" : "Zigbee2MQTT"} said ${errs.slice(0, 2).join("; ")}.`;
+    return `${d.name}: ${IS_ZHA ? "zha-toolkit" : "Zigbee2MQTT"} reported success, but the binding is still there.`;
   });
 }
 

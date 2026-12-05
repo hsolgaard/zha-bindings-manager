@@ -6,6 +6,8 @@
 // and never sends the Unbind request; reported to zha-toolkit).
 // -----------------------------------------------------------------------
 
+import { IS_ZHA } from "./constants.js";
+
 /** "binds_remove_all failed: Unknown error" -> "Unknown error". */
 export function toolkitErrorText(err) {
   const msg = (err && (err.message || String(err))) || "";
@@ -39,7 +41,7 @@ export function explainUnbindFailure({ errors = [], targetRemoved = false, targe
   }
   if (real.length) {
     const fromDevice = real.every((e) => /^the device /i.test(e));
-    return `${fromDevice ? "" : "zha-toolkit said: "}${real.slice(0, 2).join("; ")}${real.length > 2 ? " (and more)" : ""}.`.replace(/^the/, "The");
+    return `${fromDevice ? "" : `${IS_ZHA ? "zha-toolkit" : "Zigbee2MQTT"} said: `}${real.slice(0, 2).join("; ")}${real.length > 2 ? " (and more)" : ""}.`.replace(/^the/, "The");
   }
   return "";
 }

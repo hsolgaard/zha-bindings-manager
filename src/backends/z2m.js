@@ -411,7 +411,10 @@ export class Z2mApi {
         if (res && Array.isArray(res.failed) && res.failed.length) throw new Error(`Zigbee2MQTT reported ${unbind ? "unbind" : "bind"} failed for ${res.failed.join(", ")}`);
       } catch (err) {
         const msg = String(err.message || err);
-        if (/does not exist|Nothing to (un)?bind|does not have endpoint/i.test(msg)) {
+        // Zigbee2MQTT's own "Failed to unbind" hides the device's answer (it's
+        // only in its log), so an unbind is retried directly: that either
+        // works or gives the reason (NO_ENTRY, NOT_SUPPORTED, no answer).
+        if (/does not exist|Nothing to (un)?bind|does not have endpoint/i.test(msg) || (unbind && /failed to unbind|unbind failed/i.test(msg))) {
           try {
             await this._zdoBind(unbind, sourceIeee, endpoint, id, { groupId: target.groupId, targetIeee: target.ieee, targetEndpoint: opts.dstEndpoint != null ? opts.dstEndpoint : 1 });
             continue;

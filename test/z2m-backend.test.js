@@ -336,3 +336,19 @@ describe("Network tab from Zigbee2MQTT's network map", () => {
     expect(link.lqi).toBe(180);
   });
 });
+
+import { systemsPresent, pickSystem } from "../src/constants.js";
+
+describe("scanner: which Zigbee system", () => {
+  const bridge = { b: { identifiers: [["mqtt", "zigbee2mqtt_bridge_0x00124b0000000001"]] } };
+  const otherMqtt = { m: { identifiers: [["mqtt", "tasmota_plug"]] } };
+  it("counts Zigbee2MQTT only when its bridge is registered, not just MQTT", () => {
+    expect(systemsPresent({ config: { components: ["zha", "mqtt"] }, devices: otherMqtt })).toEqual({ zha: true, zigbee2mqtt: false });
+    expect(systemsPresent({ config: { components: ["zha", "mqtt"] }, devices: bridge })).toEqual({ zha: true, zigbee2mqtt: true });
+  });
+  it("prefers the card's setting, then ZHA, then Zigbee2MQTT, else none", () => {
+    expect(pickSystem({ config: { components: ["zha"] }, devices: bridge }, { system: "zigbee2mqtt" })).toBe("zigbee2mqtt");
+    expect(pickSystem({ config: { components: ["mqtt"] }, devices: bridge })).toBe("zigbee2mqtt");
+    expect(pickSystem({ config: { components: ["mqtt"] }, devices: otherMqtt })).toBe(null);
+  });
+});

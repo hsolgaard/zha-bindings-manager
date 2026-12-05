@@ -81,17 +81,27 @@
     IS_ZHA = system === "zha";
     PRODUCT.system = SYSTEM_NAME[system] || system;
   }
+  function systemsPresent(hass) {
+    const comps = hass && hass.config && hass.config.components || [];
+    const devices = Object.values(hass && hass.devices || {});
+    return {
+      zha: comps.includes("zha"),
+      zigbee2mqtt: devices.some((d) => (d.identifiers || []).some(([domain, id]) => domain === "mqtt" && String(id).startsWith("zigbee2mqtt_bridge_")))
+    };
+  }
   function pickSystem(hass, config = {}) {
     if (config.system === "zha" || config.system === "zigbee2mqtt") return config.system;
-    const comps = hass && hass.config && hass.config.components || [];
-    return comps.includes("zha") ? "zha" : "zigbee2mqtt";
+    const has = systemsPresent(hass);
+    if (has.zha) return "zha";
+    if (has.zigbee2mqtt) return "zigbee2mqtt";
+    return null;
   }
   function bothSystems(hass) {
-    const comps = hass && hass.config && hass.config.components || [];
-    return comps.includes("zha") && comps.includes("mqtt");
+    const has = systemsPresent(hass);
+    return has.zha && has.zigbee2mqtt;
   }
   var CARD_VERSION = "1.14.0";
-  var BUILD_TAG = true ? "stage-0@bf1c77f" : "";
+  var BUILD_TAG = true ? "stage-0@28b3263" : "";
   var GUIDE_URL = "https://lab.solgaard.uk/zha-bindings-manager/";
   var CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
   var DEFAULT_BINDABLE_OUT_CLUSTERS = [5, 6, 8, 258, 768];
@@ -6744,11 +6754,22 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
     set hass(hass) {
       const first = !this._hass;
       this._hass = hass;
-      const system = IS_SCANNER ? this._system || (this._system = pickSystem(hass, this._config)) : ZIGBEE_SYSTEM;
+      const picked = IS_SCANNER ? this._system || pickSystem(hass, this._config) : null;
+      let lateSwitch = false;
+      if (IS_SCANNER && picked && !this._system) {
+        this._system = picked;
+        if (this._api && this._api.system !== picked) {
+          this._api = null;
+          lateSwitch = !first;
+        }
+      }
+      this._noSystem = IS_SCANNER && !picked;
+      const system = IS_SCANNER ? picked || "zha" : ZIGBEE_SYSTEM;
       if (IS_SCANNER) useSystem(system);
       if (this._api && this._api.setHass && this._api.system === system) this._api.setHass(hass);
       else if (!this._api || system === "zha" || this._api.system !== system)
         this._api = createBackend(hass, system, { baseTopic: this._config && this._config.base_topic || "zigbee2mqtt" });
+      if (lateSwitch) this._reloadDevices({ quiet: true }).then(() => this._render());
       this._api.watchEnabled = !!this._watchEnabled;
       this._api.directUnbind = !!this._directUnbind;
       if (first) {
@@ -6980,8 +7001,8 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
      *  browser. */
     async _resolveStorageProvider() {
       if (IS_SCANNER) {
-        const probe2 = IS_ZHA ? await HaStorageProvider.probe(this._hass).catch(() => ({})) : {};
-        this._integrationEnv = { version: probe2.version || "", radio_type: probe2.radioType || "", zigpy_version: probe2.zigpyVersion || "", coordinator_firmware: probe2.coordinatorFirmware || "" };
+        const probe2 = await HaStorageProvider.probe(this._hass).catch(() => ({}));
+        this._integrationEnv = IS_ZHA ? { version: probe2.version || "", radio_type: probe2.radioType || "", zigpy_version: probe2.zigpyVersion || "", coordinator_firmware: probe2.coordinatorFirmware || "" } : {};
         this._installationIdFromIntegration = probe2.installationId || null;
         this._backendAvailable = false;
         this._experimental = false;
@@ -6992,6 +7013,10 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
         return;
       }
       const probe = IS_ZHA ? await HaStorageProvider.probe(this._hass) : { available: false, installed: false, experimental: true };
+      if (!IS_ZHA) {
+        const zbm = await HaStorageProvider.probe(this._hass).catch(() => ({}));
+        if (zbm && zbm.installationId) probe.installationId = zbm.installationId;
+      }
       this._backendAvailable = probe.available;
       this._backendInstalled = probe.installed;
       this._backendVersion = probe.version;
@@ -12081,6 +12106,12 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
       const el = this._q("#view-scanner");
       if (!el) return;
       if (!this._capExpIndex && !this._capExpLoading && !this._capExpError) this._capExpLoadIndex();
+      if (this._noSystem) {
+        el.innerHTML = `<div class="scanner-intro"><p>No Zigbee system found. This card works with Home Assistant's own
+        <strong>ZHA</strong> integration, or with <strong>Zigbee2MQTT</strong> connected through Home Assistant's MQTT
+        integration. If you use one of them, check it's running, then reload this page.</p></div>`;
+        return;
+      }
       const zhaNoToolkit = IS_ZHA && !toolkitAvailable(this._hass, "scan_device");
       const term = (this._scannerFilter || "").trim().toLowerCase();
       const devices = this._devices.filter((d) => d.device_type !== "Coordinator").filter((d) => !term || [this._deviceLabel(d), d.manufacturer, d.model, this._areaName(d.area_id)].join(" ").toLowerCase().includes(term)).sort((a, b) => this._areaName(a.area_id).localeCompare(this._areaName(b.area_id)) || this._deviceLabel(a).localeCompare(this._deviceLabel(b)));

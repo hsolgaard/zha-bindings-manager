@@ -417,11 +417,25 @@ export class ZhaBindingMapCard extends HTMLElement {
     // The Zigbee2MQTT backend keeps what it has read from the bridge, so
     // it's made once and handed each new hass; ZHA's is cheap to remake.
     // The scanner works with either system and picks one now.
-    const system = IS_SCANNER ? this._system || (this._system = pickSystem(hass, this._config)) : ZIGBEE_SYSTEM;
+    // Neither found yet (the registry can arrive after the first update):
+    // assume ZHA for now and look again on the next update.
+    const picked = IS_SCANNER ? this._system || pickSystem(hass, this._config) : null;
+    let lateSwitch = false;
+    if (IS_SCANNER && picked && !this._system) {
+      this._system = picked;
+      if (this._api && this._api.system !== picked) {
+        this._api = null;
+        lateSwitch = !first;
+      }
+    }
+    this._noSystem = IS_SCANNER && !picked;
+    const system = IS_SCANNER ? picked || "zha" : ZIGBEE_SYSTEM;
     if (IS_SCANNER) useSystem(system);
     if (this._api && this._api.setHass && this._api.system === system) this._api.setHass(hass);
     else if (!this._api || system === "zha" || this._api.system !== system)
       this._api = createBackend(hass, system, { baseTopic: (this._config && this._config.base_topic) || "zigbee2mqtt" });
+    // Zigbee2MQTT showed up only after the first update: read its devices.
+    if (lateSwitch) this._reloadDevices({ quiet: true }).then(() => this._render());
     this._api.watchEnabled = !!this._watchEnabled;
     this._api.directUnbind = !!this._directUnbind;
     if (first) {
@@ -674,9 +688,12 @@ export class ZhaBindingMapCard extends HTMLElement {
     if (IS_SCANNER) {
       // The scanner keeps its few settings in this browser and offers no
       // integration features, but where ZHA Bindings Manager's integration
-      // is installed it still describes the system for shared scans.
-      const probe = IS_ZHA ? await HaStorageProvider.probe(this._hass).catch(() => ({})) : {};
-      this._integrationEnv = { version: probe.version || "", radio_type: probe.radioType || "", zigpy_version: probe.zigpyVersion || "", coordinator_firmware: probe.coordinatorFirmware || "" };
+      // is installed it still describes the system for shared scans, and its
+      // installation ID is the home's, whichever system is scanned.
+      const probe = await HaStorageProvider.probe(this._hass).catch(() => ({}));
+      this._integrationEnv = IS_ZHA
+        ? { version: probe.version || "", radio_type: probe.radioType || "", zigpy_version: probe.zigpyVersion || "", coordinator_firmware: probe.coordinatorFirmware || "" }
+        : {};
       this._installationIdFromIntegration = probe.installationId || null;
       this._backendAvailable = false;
       this._experimental = false;
@@ -691,6 +708,13 @@ export class ZhaBindingMapCard extends HTMLElement {
     // Its Network tab reads Zigbee2MQTT's own network map, so it needs no
     // integration and is offered as a beta straight away.
     const probe = IS_ZHA ? await HaStorageProvider.probe(this._hass) : { available: false, installed: false, experimental: true };
+    // The installation ID identifies the home, not the Zigbee system: where
+    // ZHA Bindings Manager's integration is installed, Zigbee Network
+    // Manager uses its ID too, so one home counts once in the database.
+    if (!IS_ZHA) {
+      const zbm = await HaStorageProvider.probe(this._hass).catch(() => ({}));
+      if (zbm && zbm.installationId) probe.installationId = zbm.installationId;
+    }
     this._backendAvailable = probe.available;
     this._backendInstalled = probe.installed;
     this._backendVersion = probe.version;
@@ -6642,6 +6666,12 @@ export class ZhaBindingMapCard extends HTMLElement {
     const el = this._q("#view-scanner");
     if (!el) return;
     if (!this._capExpIndex && !this._capExpLoading && !this._capExpError) this._capExpLoadIndex();
+    if (this._noSystem) {
+      el.innerHTML = `<div class="scanner-intro"><p>No Zigbee system found. This card works with Home Assistant's own
+        <strong>ZHA</strong> integration, or with <strong>Zigbee2MQTT</strong> connected through Home Assistant's MQTT
+        integration. If you use one of them, check it's running, then reload this page.</p></div>`;
+      return;
+    }
     const zhaNoToolkit = IS_ZHA && !toolkitAvailable(this._hass, "scan_device");
     const term = (this._scannerFilter || "").trim().toLowerCase();
     const devices = this._devices

@@ -43,18 +43,34 @@ export function useSystem(system) {
   PRODUCT.system = SYSTEM_NAME[system] || system;
 }
 
-/** Scanner only: which system to use. The card's `system:` option wins;
- *  otherwise ZHA if it's loaded, else Zigbee2MQTT. */
-export function pickSystem(hass, config = {}) {
-  if (config.system === "zha" || config.system === "zigbee2mqtt") return config.system;
+/** Which Zigbee systems this Home Assistant actually runs. ZHA: the
+ *  integration is loaded. Zigbee2MQTT: its bridge is in the device registry
+ *  (it registers itself through MQTT discovery as "zigbee2mqtt_bridge_…"),
+ *  so an MQTT broker used for other things doesn't count. */
+export function systemsPresent(hass) {
   const comps = (hass && hass.config && hass.config.components) || [];
-  return comps.includes("zha") ? "zha" : "zigbee2mqtt";
+  const devices = Object.values((hass && hass.devices) || {});
+  return {
+    zha: comps.includes("zha"),
+    zigbee2mqtt: devices.some((d) => (d.identifiers || []).some(([domain, id]) => domain === "mqtt" && String(id).startsWith("zigbee2mqtt_bridge_"))),
+  };
 }
 
-/** Scanner only: both systems present, so it can offer a switch. */
+/** Scanner only: which system to use. The card's `system:` option wins;
+ *  otherwise ZHA if it's running, else Zigbee2MQTT if it's running, else
+ *  null (neither found). */
+export function pickSystem(hass, config = {}) {
+  if (config.system === "zha" || config.system === "zigbee2mqtt") return config.system;
+  const has = systemsPresent(hass);
+  if (has.zha) return "zha";
+  if (has.zigbee2mqtt) return "zigbee2mqtt";
+  return null;
+}
+
+/** Scanner only: both systems running, so it can offer a switch. */
 export function bothSystems(hass) {
-  const comps = (hass && hass.config && hass.config.components) || [];
-  return comps.includes("zha") && comps.includes("mqtt");
+  const has = systemsPresent(hass);
+  return has.zha && has.zigbee2mqtt;
 }
 
 export const CARD_VERSION = "1.14.0";

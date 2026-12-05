@@ -36,6 +36,12 @@ export function explainUnbindFailure({ errors = [], targetRemoved = false, targe
       "won't remove a binding they created themselves. A factory reset of the device clears it."
     );
   }
+  if (real.some((e) => /NOT_PERMITTED|NOT_AUTHORIZED/.test(e))) {
+    return (
+      "The device refused (NOT_PERMITTED): it won't let this binding be removed by request. Some newer firmware only " +
+      "accepts binding changes for a short time after joining. A factory reset of the device clears its bindings."
+    );
+  }
   if (real.some((e) => /NOT_SUPPORTED/.test(e))) {
     return "The device answered NOT_SUPPORTED: it doesn't let bindings be removed this way. A factory reset of the device clears them.";
   }

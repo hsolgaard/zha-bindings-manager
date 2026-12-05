@@ -40,7 +40,7 @@ const ZDO_BIND_REQUEST = 0x0021;
 const ZDO_UNBIND_REQUEST = 0x0022;
 const ADDR_MODE_GROUP = 1;
 const ADDR_MODE_IEEE = 3;
-const ZDO_STATUS = { 0x00: "SUCCESS", 0x82: "INVALID_EP", 0x84: "NOT_SUPPORTED", 0x88: "NO_ENTRY", 0x8c: "TABLE_FULL", 0x8d: "NOT_AUTHORIZED" };
+const ZDO_STATUS = { 0x00: "SUCCESS", 0x80: "INV_REQUESTTYPE", 0x82: "INVALID_EP", 0x84: "NOT_SUPPORTED", 0x85: "TIMEOUT", 0x88: "NO_ENTRY", 0x8a: "INSUFFICIENT_SPACE", 0x8b: "NOT_PERMITTED", 0x8c: "TABLE_FULL", 0x8d: "NOT_AUTHORIZED" };
 
 export class NotAvailableError extends Error {}
 const notAvailable = (what) => async () => {

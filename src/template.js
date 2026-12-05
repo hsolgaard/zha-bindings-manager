@@ -1,4 +1,4 @@
-import { DEFAULT_SCAN_BATCH_SIZE, DEFAULT_RETRY_COUNT, CARD_VERSION, BUILD_TAG, CHANGELOG_URL, GUIDE_URL, IS_ZHA, PRODUCT } from "./constants.js";
+import { DEFAULT_SCAN_BATCH_SIZE, DEFAULT_RETRY_COUNT, CARD_VERSION, BUILD_TAG, CHANGELOG_URL, GUIDE_URL, IS_ZHA, IS_SCANNER, PRODUCT } from "./constants.js";
 
 export const SHELL_HTML = `
 <div class="card">
@@ -66,7 +66,8 @@ export const SHELL_HTML = `
   </div>
   <div id="status" class="status" style="display:none"></div>
 
-  <div id="view-graph" class="view active">
+  <div id="view-scanner" class="view${IS_SCANNER ? " active" : ""}"></div>
+  <div id="view-graph" class="view${IS_SCANNER ? "" : " active"}">
     <div class="graph-toolbar">
       <label class="row"><input type="checkbox" id="f-coordinator"> Coordinator</label>
       <label class="row"><input type="checkbox" id="f-routers"> Routers</label>

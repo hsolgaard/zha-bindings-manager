@@ -115,6 +115,18 @@ const z2mOptions = {
   define: { __ZIGBEE_SYSTEM__: JSON.stringify("zigbee2mqtt"), __BUILD_TAG__: BUILD_TAG },
 };
 
+// Zigbee Capabilities Scanner: the same source again, showing only the
+// check-and-share screen, for ZHA or Zigbee2MQTT (picked when it loads).
+const SCANNER_BANNER = Z2M_BANNER.replace("Zigbee Network Manager for Zigbee2MQTT\n * --------------------------------------", "Zigbee Capabilities Scanner\n * ---------------------------")
+  .replace("Talks to Zigbee2MQTT through Home Assistant's MQTT integration.", "Works with ZHA (needs zha-toolkit) or Zigbee2MQTT (through Home Assistant's MQTT integration).")
+  .replace("custom:zigbee-network-manager-card", "custom:zigbee-capabilities-scanner-card");
+const scannerOptions = {
+  ...options,
+  outfile: "zigbee-capabilities-scanner.js",
+  banner: { js: SCANNER_BANNER },
+  define: { __ZIGBEE_SYSTEM__: JSON.stringify("auto"), __BUILD_TAG__: BUILD_TAG },
+};
+
 async function run() {
   if (watch) {
     const ctx = await esbuild.context(options);
@@ -130,6 +142,8 @@ async function run() {
     console.log("Built zha-binding-map-card.js from src/index.js");
     await esbuild.build(z2mOptions);
     console.log("Built zigbee-network-manager.js from src/index.js");
+    await esbuild.build(scannerOptions);
+    console.log("Built zigbee-capabilities-scanner.js from src/index.js");
     syncCapexplorerToDocs();
   }
 }

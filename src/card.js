@@ -12,6 +12,10 @@ import {
   CLUSTER_COMMANDS,
   CARD_VERSION,
   ZIGBEE_SYSTEM,
+  IS_SCANNER,
+  useSystem,
+  pickSystem,
+  bothSystems,
   prettyClusterName,
   IS_ZHA,
   PRODUCT,
@@ -241,7 +245,7 @@ export class ZhaBindingMapCard extends HTMLElement {
       manufacturers: new Set(), // empty = show all
       areas: new Set(), // area_id ("__none__" for "no area") — empty = show all
     };
-    this._view = "graph";
+    this._view = IS_SCANNER ? "scanner" : "graph";
     // Capability Explorer tab state — index is the flat community dataset
     // (see capexplorer.js), loaded lazily the first time the tab is opened
     // and cached (memory + localStorage) by fetchCapabilityIndex itself, so
@@ -412,8 +416,12 @@ export class ZhaBindingMapCard extends HTMLElement {
     this._hass = hass;
     // The Zigbee2MQTT backend keeps what it has read from the bridge, so
     // it's made once and handed each new hass; ZHA's is cheap to remake.
-    if (this._api && !IS_ZHA) this._api.setHass(hass);
-    else this._api = createBackend(hass, ZIGBEE_SYSTEM, { baseTopic: (this._config && this._config.base_topic) || "zigbee2mqtt" });
+    // The scanner works with either system and picks one now.
+    const system = IS_SCANNER ? this._system || (this._system = pickSystem(hass, this._config)) : ZIGBEE_SYSTEM;
+    if (IS_SCANNER) useSystem(system);
+    if (this._api && this._api.setHass && this._api.system === system) this._api.setHass(hass);
+    else if (!this._api || system === "zha" || this._api.system !== system)
+      this._api = createBackend(hass, system, { baseTopic: (this._config && this._config.base_topic) || "zigbee2mqtt" });
     this._api.watchEnabled = !!this._watchEnabled;
     this._api.directUnbind = !!this._directUnbind;
     if (first) {
@@ -663,6 +671,21 @@ export class ZhaBindingMapCard extends HTMLElement {
    *  inventing new dialog UI for something that happens at most once per
    *  browser. */
   async _resolveStorageProvider() {
+    if (IS_SCANNER) {
+      // The scanner keeps its few settings in this browser and offers no
+      // integration features, but where ZHA Bindings Manager's integration
+      // is installed it still describes the system for shared scans.
+      const probe = IS_ZHA ? await HaStorageProvider.probe(this._hass).catch(() => ({})) : {};
+      this._integrationEnv = { version: probe.version || "", radio_type: probe.radioType || "", zigpy_version: probe.zigpyVersion || "", coordinator_firmware: probe.coordinatorFirmware || "" };
+      this._installationIdFromIntegration = probe.installationId || null;
+      this._backendAvailable = false;
+      this._experimental = false;
+      this._experimentalKnown = true;
+      this._storageMode = "local";
+      this._storage = this._localStorage;
+      this._toggleExperimentalUi();
+      return;
+    }
     // The companion integration is ZHA-only for now: the Zigbee2MQTT build
     // keeps everything in this browser until its own integration exists.
     // Its Network tab reads Zigbee2MQTT's own network map, so it needs no
@@ -4200,6 +4223,7 @@ export class ZhaBindingMapCard extends HTMLElement {
     const root = this.shadowRoot;
     if (!root.firstChild) {
       root.innerHTML = SHELL_HTML + `<style>${STYLE}</style>`;
+      if (IS_SCANNER) root.querySelector(".card").classList.add("scanner-mode");
       this._wireShell();
       if (this.tabInUrl) this._applyHashView();
     }
@@ -4213,6 +4237,7 @@ export class ZhaBindingMapCard extends HTMLElement {
     if (this._view === "groups") this._renderGroupsTab();
     if (this._view === "capexplorer") this._renderCapabilityExplorer();
     if (this._view === "mesh") this._renderMesh();
+    if (this._view === "scanner") this._renderScanner();
     this._toggleExperimentalUi();
     this._refreshDrawer();
   }
@@ -6609,6 +6634,105 @@ export class ZhaBindingMapCard extends HTMLElement {
 
   /** 1.5.0: whether this model is in the community capability database.
    *  Returns HTML (escaped here). Loads the index once if it isn't yet. */
+  /** Zigbee Capabilities Scanner: the whole product on one screen. Every
+   *  device, whether the community database has its model, and one button
+   *  that checks it and leads to sharing (the same endpoints view and
+   *  shared record as the managers use). */
+  _renderScanner() {
+    const el = this._q("#view-scanner");
+    if (!el) return;
+    if (!this._capExpIndex && !this._capExpLoading && !this._capExpError) this._capExpLoadIndex();
+    const zhaNoToolkit = IS_ZHA && !toolkitAvailable(this._hass, "scan_device");
+    const term = (this._scannerFilter || "").trim().toLowerCase();
+    const devices = this._devices
+      .filter((d) => d.device_type !== "Coordinator")
+      .filter((d) => !term || [this._deviceLabel(d), d.manufacturer, d.model, this._areaName(d.area_id)].join(" ").toLowerCase().includes(term))
+      .sort((a, b) => this._areaName(a.area_id).localeCompare(this._areaName(b.area_id)) || this._deviceLabel(a).localeCompare(this._deviceLabel(b)));
+    const index = this._capExpIndex;
+    const matches = index ? matchLocalDevices(devices, index) : [];
+    const inDb = (d) => {
+      if (!index) return null;
+      const m = matches.find((x) => x && x.device && normIeee(x.device.ieee) === normIeee(d.ieee));
+      return m ? m.entries.length : 0;
+    };
+    const missing = index ? devices.filter((d) => (d.manufacturer || d.model) && inDb(d) === 0).length : null;
+    const other = IS_ZHA ? "zigbee2mqtt" : "zha";
+    const switchLine = bothSystems(this._hass)
+      ? ` <a href="#" class="src-link" id="scanner-switch">Use ${other === "zha" ? "ZHA" : "Zigbee2MQTT"} instead</a>`
+      : "";
+    const rows = devices
+      .map((d) => {
+        const n = inDb(d);
+        const status =
+          !d.manufacturer && !d.model
+            ? `<span class="muted">Unknown model</span>`
+            : n == null
+            ? `<span class="muted">${this._capExpError ? "Couldn't load the database" : "Checking…"}</span>`
+            : n === 0
+            ? `<span class="drawer-db-missing">Not in it yet</span>`
+            : `In it <span class="muted">(${n} firmware observation${n === 1 ? "" : "s"})</span>`;
+        const battery = this._isBatteryDevice(d);
+        return `<tr>
+          <td><strong>${escapeHtml(this._deviceLabel(d))}</strong>${battery ? ` <span class="muted" title="Runs on battery: press a button on it just before you check, so it's awake.">🔋</span>` : ""}</td>
+          <td>${escapeHtml([d.manufacturer, d.model].filter(Boolean).join(" ") || "Unknown")}</td>
+          <td>${escapeHtml(d.area_id ? this._areaName(d.area_id) : "")}</td>
+          <td>${status}</td>
+          <td><button class="btn btn-small ${n === 0 ? "btn-primary" : ""}" data-scanner-check="${escapeHtml(d.ieee)}" ${zhaNoToolkit ? "disabled" : ""}>Check and share…</button></td>
+        </tr>`;
+      })
+      .join("");
+    el.innerHTML = `
+      <div class="scanner-intro">
+        <p>Help the next person know what a Zigbee device really does before they buy it. Pick a device and the card asks it
+          which clusters, attributes and commands it supports. You review the result and share it with the
+          <a href="https://zigbee.solgaard.uk" target="_blank" rel="noopener">Zigbee Capabilities Database</a> as a GitHub issue.
+          It's anonymised: model, firmware and capabilities only, no names or addresses.</p>
+        <p class="hint">Reading from ${escapeHtml(PRODUCT.system)}.${switchLine}
+          ${missing ? ` <strong>${missing}</strong> of your models ${missing === 1 ? "isn't" : "aren't"} in the database yet: those are the most useful to share.` : ""}</p>
+        ${
+          zhaNoToolkit
+            ? `<p class="flow-callout flow-result-warning">Checking a ZHA device needs <a href="https://github.com/mdeweerd/zha-toolkit" target="_blank" rel="noopener">zha-toolkit</a>
+                (install it from HACS, then restart Home Assistant). It's what asks the device.</p>`
+            : ""
+        }
+      </div>
+      <input id="scanner-filter" class="search" placeholder="Find a device…" value="${escapeHtml(this._scannerFilter || "")}">
+      <table class="scanner-table">
+        <thead><tr><th>Device</th><th>Model</th><th>Room</th><th>Community database</th><th></th></tr></thead>
+        <tbody>${rows || `<tr><td colspan="5" class="muted">${this._devices.length ? "No device matches." : "Loading devices…"}</td></tr>`}</tbody>
+      </table>`;
+    const filter = this._q("#scanner-filter");
+    if (filter)
+      filter.addEventListener("input", (e) => {
+        this._scannerFilter = e.target.value;
+        const pos = e.target.selectionStart;
+        this._renderScanner();
+        const again = this._q("#scanner-filter");
+        if (again) {
+          again.focus();
+          again.setSelectionRange(pos, pos);
+        }
+      });
+    this._qa("#view-scanner [data-scanner-check]").forEach((b) =>
+      b.addEventListener("click", () => {
+        const d = this._devices.find((x) => x.ieee === b.dataset.scannerCheck);
+        if (d) this._openDeviceExplodedView(d, { checkAll: true });
+      })
+    );
+    const sw = this._q("#scanner-switch");
+    if (sw)
+      sw.addEventListener("click", async (e) => {
+        e.preventDefault();
+        this._system = other;
+        useSystem(other);
+        this._api = createBackend(this._hass, other, { baseTopic: (this._config && this._config.base_topic) || "zigbee2mqtt" });
+        this._clusterCache.clear();
+        this._commandScans.clear();
+        await this._reloadDevices({ quiet: true });
+        this._renderScanner();
+      });
+  }
+
   _drawerCommunityStatus(d) {
     if (!d.manufacturer && !d.model) return `<span class="muted">Unknown model</span>`;
     if (!this._capExpIndex) {
@@ -11748,6 +11872,7 @@ export class ZhaBindingMapCard extends HTMLElement {
         // place so a "Checking…" placeholder resolves into a real answer.
         if (this._drawerIeee && this._q("#drawer-body")) this._renderDrawer();
         if (this._view === "devices") this._renderDevicesTab();
+        if (this._view === "scanner") this._renderScanner();
         if (this._explodedDeviceIeee && this._q("#dialog").classList.contains("open")) {
           const d = this._devices.find((x) => x.ieee === this._explodedDeviceIeee);
           if (d) this._renderExplodedView(d);

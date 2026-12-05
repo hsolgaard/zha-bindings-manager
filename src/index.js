@@ -12,7 +12,7 @@
 
 import { ZhaBindingMapCard } from "./card.js";
 import { ZhaBindingsPanel } from "./panel.js";
-import { CARD_VERSION, BUILD_TAG, IS_ZHA, PRODUCT } from "./constants.js";
+import { CARD_VERSION, BUILD_TAG, IS_ZHA, IS_SCANNER, ZIGBEE_SYSTEM, PRODUCT } from "./constants.js";
 
 // Logged once per script load (not per card instance) so you can confirm
 // which build is actually active straight from the browser console —
@@ -45,7 +45,7 @@ if (existingCard) {
 
 // The integration's sidebar panel (see panel.js). Harmless in a card-only
 // install: nothing uses it unless the integration registers the panel.
-if (IS_ZHA && !customElements.get("zha-bindings-manager-panel")) {
+if (ZIGBEE_SYSTEM === "zha" && !customElements.get("zha-bindings-manager-panel")) {
   customElements.define("zha-bindings-manager-panel", ZhaBindingsPanel);
 }
 
@@ -58,7 +58,9 @@ function registerCardPicker() {
     // reflect the "ZHA Bindings Manager" project name.
     type: PRODUCT.tag,
     name: PRODUCT.subtitle ? `${PRODUCT.name} ${PRODUCT.subtitle}` : PRODUCT.name,
-    description: IS_ZHA
+    description: IS_SCANNER
+      ? "Check what your Zigbee devices really support and share it with the Zigbee Capabilities Database. Works with ZHA and Zigbee2MQTT."
+      : IS_ZHA
       ? "Visual manager for ZHA Zigbee direct bindings — graph/table overview plus drag-and-drop bind/unbind, built on top of zha-toolkit."
       : "Your Zigbee2MQTT network in Home Assistant: devices, live bindings, groups and health, by room and floor.",
   });

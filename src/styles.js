@@ -1,4 +1,12 @@
 export const STYLE = `
+/* Zigbee Capabilities Scanner: one screen, no managing. */
+.scanner-mode .tabs, .scanner-mode #btn-scan, .scanner-mode #btn-rescan-settings,
+.scanner-mode #storage-mode-badge, .scanner-mode #search { display: none !important; }
+.scanner-intro p { margin: 4px 0 8px; }
+.scanner-table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+.scanner-table th, .scanner-table td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--divider-color, #e0e0e0); vertical-align: middle; }
+.scanner-table td:last-child { text-align: right; white-space: nowrap; }
+#scanner-filter { max-width: 320px; }
 :host { display:block; max-width:100%; }
 .card {
   background: var(--ha-card-background, var(--card-background-color, #fff));

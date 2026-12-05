@@ -16,15 +16,46 @@ export const ZTK_DOMAIN = "zha_toolkit";
 // package.json's "version" when cutting a release.
 /** Which Zigbee system this build of the card is for, set by build.js:
  *  "zha" for ZHA Bindings Manager, "zigbee2mqtt" for Zigbee Network
- *  Manager. Tests and unbundled use default to ZHA. */
+ *  Manager, "auto" for Zigbee Capabilities Scanner (works with either,
+ *  chosen when Home Assistant connects). Tests and unbundled use default
+ *  to ZHA. */
 /* global __ZIGBEE_SYSTEM__ */
 export const ZIGBEE_SYSTEM = typeof __ZIGBEE_SYSTEM__ !== "undefined" ? __ZIGBEE_SYSTEM__ : "zha";
-export const IS_ZHA = ZIGBEE_SYSTEM === "zha";
+/** Zigbee Capabilities Scanner: one screen to check devices and share them
+ *  with the community database, nothing else. */
+export const IS_SCANNER = ZIGBEE_SYSTEM === "auto";
+/** The system in use. Fixed for the two managers; the scanner sets it with
+ *  useSystem() once it knows (live binding: importers see the change). */
+export let IS_ZHA = ZIGBEE_SYSTEM === "zha" || IS_SCANNER;
+const SYSTEM_NAME = { zha: "ZHA", zigbee2mqtt: "Zigbee2MQTT" };
 /** What the user sees: product name, subtitle, the system's own name, and
  *  the custom element the build registers. */
-export const PRODUCT = IS_ZHA
+export const PRODUCT = IS_SCANNER
+  ? { name: "Zigbee Capabilities Scanner", subtitle: "", system: "ZHA", tag: "zigbee-capabilities-scanner-card", defaultCardId: "zcs" }
+  : IS_ZHA
   ? { name: "ZHA Bindings Manager", subtitle: "", system: "ZHA", tag: "zha-binding-map-card", defaultCardId: null }
   : { name: "Zigbee Network Manager", subtitle: "for Zigbee2MQTT", system: "Zigbee2MQTT", tag: "zigbee-network-manager-card", defaultCardId: "znm" };
+
+/** Scanner only: switch to "zha" or "zigbee2mqtt". */
+export function useSystem(system) {
+  if (!IS_SCANNER) return;
+  IS_ZHA = system === "zha";
+  PRODUCT.system = SYSTEM_NAME[system] || system;
+}
+
+/** Scanner only: which system to use. The card's `system:` option wins;
+ *  otherwise ZHA if it's loaded, else Zigbee2MQTT. */
+export function pickSystem(hass, config = {}) {
+  if (config.system === "zha" || config.system === "zigbee2mqtt") return config.system;
+  const comps = (hass && hass.config && hass.config.components) || [];
+  return comps.includes("zha") ? "zha" : "zigbee2mqtt";
+}
+
+/** Scanner only: both systems present, so it can offer a switch. */
+export function bothSystems(hass) {
+  const comps = (hass && hass.config && hass.config.components) || [];
+  return comps.includes("zha") && comps.includes("mqtt");
+}
 
 export const CARD_VERSION = "1.14.0";
 /* global __BUILD_TAG__ */

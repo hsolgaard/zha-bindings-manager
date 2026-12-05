@@ -8681,8 +8681,7 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
         share.addEventListener("click", () => {
           this._drawerShareOpen = true;
           this._renderDrawer();
-          const box = this._q("#drawer-body .drawer-share");
-          if (box && box.scrollIntoView) box.scrollIntoView({ block: "nearest", behavior: "smooth" });
+          this._scrollDrawerTo(".drawer-share");
         });
       const start = root.querySelector("#drawer-answers-start");
       if (start)
@@ -8796,10 +8795,21 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
     </div>`;
     }
     /** Side panel: lost bindings and the watch setting for one device. */
+    /** Brings a part of the side panel into view after it opens, so a click
+     *  visibly does something. Runs after _renderDrawer's own scroll restore
+     *  (one animation frame), which would otherwise undo it. */
+    _scrollDrawerTo(sel) {
+      requestAnimationFrame(
+        () => requestAnimationFrame(() => {
+          const el = this._q(`#drawer-body ${sel}`);
+          if (el && el.scrollIntoView) el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+        })
+      );
+    }
     _drawerLostHtml(d, rel) {
       const hasOwn = rel.controls.length > 0 || this._rawBindings().some((b) => normIeee(b.sourceIeee) === normIeee(d.ieee));
       if (!this._watchEnabled) {
-        if (this._backendInstalled || !hasOwn) return "";
+        if (!IS_ZHA || this._backendInstalled || !hasOwn) return "";
         return `<div class="drawer-section"><div class="drawer-section-title">Lost bindings</div>
         <p class="hint">Devices sometimes lose their bindings (a reset, a firmware update, a power cut on some models). Install the
         ZHA Bindings Manager integration and it checks every night and tells you, or puts them back for you.</p></div>`;
@@ -12099,6 +12109,7 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
       on("#drawer-share", () => {
         this._drawerShareOpen = !this._drawerShareOpen;
         this._renderDrawer();
+        if (this._drawerShareOpen) this._scrollDrawerTo(".drawer-share");
       });
       const dbShare = this._q("#drawer-db-share");
       if (dbShare)

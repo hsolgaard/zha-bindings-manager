@@ -2973,6 +2973,18 @@ export class ZhaBindingMapCard extends HTMLElement {
     );
   }
 
+  /** The device with any facts its own capability scans found that the
+   *  device list lacks (Zigbee2MQTT doesn't publish the manufacturer code;
+   *  its scans read it from the Node Descriptor). */
+  _withScannedFacts(d) {
+    if (!d || d.manufacturer_code != null) return d;
+    for (const [key, entry] of this._commandScans || []) {
+      if (!key.startsWith(`${normIeee(d.ieee)}:`) || !entry || !entry.scan) continue;
+      if (entry.scan.manufacturer_code != null) return { ...d, manufacturer_code: entry.scan.manufacturer_code };
+    }
+    return d;
+  }
+
   _drawerLostHtml(d, rel) {
     const hasOwn = rel.controls.length > 0 || this._rawBindings().some((b) => normIeee(b.sourceIeee) === normIeee(d.ieee));
     if (!this._watchEnabled) {
@@ -9129,7 +9141,7 @@ export class ZhaBindingMapCard extends HTMLElement {
       manufacturer: d.manufacturer || null,
       model: d.model || null,
       identity,
-      device: deviceFacts(d),
+      device: deviceFacts(this._withScannedFacts(d)),
       ...(Object.keys(observed).length ? { observed } : {}),
       endpoints,
       ...this._submissionContext(),

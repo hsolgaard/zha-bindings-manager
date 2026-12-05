@@ -46,6 +46,7 @@ const notAvailable = (what) => async () => {
   throw new NotAvailableError(`${what} isn't available with Zigbee2MQTT.`);
 };
 
+const GLOBAL_ATTRS = { 0xfffd: "cluster_revision", 0xfffe: "reporting_status" };
 const hex = (n, w = 4) => `0x${Number(n).toString(16).padStart(w, "0")}`;
 const snake = (name) => String(name).replace(/([a-z0-9])([A-Z])/g, "$1_$2").replace(/([A-Z])([A-Z][a-z])/g, "$1_$2").toLowerCase();
 const ACCESS = (bits) => [bits & 1 ? "READ" : null, bits & 2 ? "WRITE" : null, bits & 4 ? "REPORT" : null].filter(Boolean).join("|");
@@ -548,7 +549,7 @@ export class Z2mApi {
     // Zigbee2MQTT doesn't publish the manufacturer code; the device's Node
     // Descriptor has it (schema 2 device facts).
     if (!this._mfrCodes.has(ieee)) {
-      const node = await this.nodeDescriptor(ieee).catch(() => null);
+      const node = (await this.nodeDescriptor(ieee).catch(() => null)) || (await this.nodeDescriptor(ieee).catch(() => null));
       if (node && node.manufacturerCode) {
         this._mfrCodes.set(ieee, node.manufacturerCode);
         const obj = this._deviceObjs.get(ieee);
@@ -566,6 +567,8 @@ export class Z2mApi {
       const epOut = { id: ep, profile: hex(desc.profileId), device_type: hex(desc.deviceId), in_clusters: {}, out_clusters: {} };
       for (const cid of desc.inClusterList || []) {
         const names = ZCL_NAMES[cid] || [null, {}, {}, {}];
+        // Global attributes every cluster may have, by zigpy's names.
+        const attrName = (id) => names[1][id] || GLOBAL_ATTRS[id] || hex(id);
         const key = hex(cid);
         const entry = { cluster_id: cid, title: names[0] || ownName(cid), name: names[0] || ownName(cid), attributes: {}, commands_received: {}, commands_generated: {} };
         // Command discovery isn't asked: zigbee-herdsman's raw requests wait
@@ -575,7 +578,7 @@ export class Z2mApi {
         // tells the card to say so rather than "no commands confirmed".
         const attrs = await this._discoverAttributes(ieee, ep, cid).catch(() => null);
         (attrs || []).forEach((a) => {
-          const row = { attribute_id: a.id, attribute_name: names[1][a.id] || hex(a.id) };
+          const row = { attribute_id: a.id, attribute_name: attrName(a.id) };
           if (a.access != null) row.access = ACCESS(a.access);
           entry.attributes[hex(a.id)] = row;
         });
@@ -594,7 +597,15 @@ export class Z2mApi {
       }
       endpoints.push(epOut);
     }
-    return { ieee, nwk: hex(e.network_address), model: e.model_id || "", manufacturer: e.manufacturer || "", commands_checked: false, endpoints };
+    return {
+      ieee,
+      nwk: hex(e.network_address),
+      model: e.model_id || "",
+      manufacturer: e.manufacturer || "",
+      manufacturer_code: this._mfrCodes.get(ieee) ?? null,
+      commands_checked: false,
+      endpoints,
+    };
   }
 
   async simpleDescriptor(ieee, endpoint) {

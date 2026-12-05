@@ -249,22 +249,27 @@ describe("Zigbee2MQTT backend", () => {
     const { hass } = fakeHass({
       answer: (body) => {
         const p = body.params;
+        if (p.profile_id === 0 && p.cluster_key === 2) return { status: "ok", data: [0, { manufacturerCode: 4742 }] };
         if (p.profile_id === 0) return { status: "ok", data: [0, { profileId: 0x0104, deviceId: 0x0051, inClusterList: [6, 0x0702], outClusterList: [] }] };
         const k = p.zcl.command_key;
         sent.push(k);
         if (k === "discoverExt") return { status: "error", error: '{"commandIdentifier":11} timed out after 10000ms' };
-        if (k === "discover") return p.cluster_key === 6 ? frame(0x0d, [1, 0x00, 0x00, 0x10, 0x03, 0x40, 0x30]) : frame(0x0d, [1, 0x00, 0x00, 0x25]);
+        if (k === "discover") return p.cluster_key === 6 ? frame(0x0d, [1, 0x00, 0x00, 0x10, 0x03, 0x40, 0x30]) : frame(0x0d, [1, 0x00, 0x00, 0x25, 0xfd, 0xff, 0x21]);
         throw new Error(k);
       },
     });
     const api = createBackend(hass, "zigbee2mqtt");
     await api.fetchDevices();
-    const ep = (await api.scanDeviceCommands(PLUG, { endpoint: 1 })).endpoints[0];
+    const scan = await api.scanDeviceCommands(PLUG, { endpoint: 1 });
+    expect(scan.manufacturer_code).toBe(4742);
+    const ep = scan.endpoints[0];
     expect(ep.in_clusters["0x0006"].attributes).toEqual({
       "0x0000": { attribute_id: 0, attribute_name: "on_off" },
       "0x4003": { attribute_id: 0x4003, attribute_name: "start_up_on_off" },
     });
     expect(ep.in_clusters["0x0702"].attributes["0x0000"].attribute_name).toBe("current_summ_delivered");
+    // Global attributes are named even where zigpy's cluster doesn't list them.
+    expect(ep.in_clusters["0x0702"].attributes["0xfffd"].attribute_name).toBe("cluster_revision");
     // The extended request is tried once, then the plain one for the rest.
     expect(sent.filter((k) => k === "discoverExt")).toHaveLength(1);
   });

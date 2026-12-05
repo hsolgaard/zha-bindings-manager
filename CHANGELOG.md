@@ -2,21 +2,21 @@
 
 All notable changes to ZHA Bindings Manager are documented here.
 
-## [1.15.0b1]
+## [1.15.0]
 
 ### Added
 
-- **Zigbee Network Manager, for Zigbee2MQTT** (beta). The same card, built for Zigbee2MQTT and talking to it through
+- **Zigbee Network Manager, for Zigbee2MQTT** (beta, released as 1.15.0b1). The same card, built for Zigbee2MQTT and talking to it through
   Home Assistant's MQTT connection: bindings, groups, the Advanced tab, scans and capability sharing, renaming, the
   Network tab (beta), and, with its integration, lost bindings, settings backups and Replace a device. It's published
   from its own repositories (`zigbee-network-manager` for the card, `zigbee-network-manager-integration` for the
   integration) and built from this one.
-- **Zigbee Capabilities Scanner** (beta). A small card for ZHA or Zigbee2MQTT users who only want to scan their devices
+- **Zigbee Capabilities Scanner.** A small card for ZHA or Zigbee2MQTT users who only want to scan their devices
   and share the results with the community database. Published from `zigbee-capabilities-scanner`.
 
 ### Changed
 
-- **New licence: GNU AGPL v3.0** (from 1.15.0). It keeps the project open source and makes sure changed versions,
+- **New licence: GNU AGPL v3.0.** It keeps the project open source and makes sure changed versions,
   including ones run for others, stay open with the credits intact. Releases up to 1.14.0 stay under MIT.
   Contributions now need a contributor licence agreement (see CONTRIBUTING.md).
 - **Advanced tab:** the cluster list follows the target you pick (a device, a group or the coordinator), grouped

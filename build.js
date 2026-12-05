@@ -24,6 +24,11 @@ function buildTag() {
   }
 }
 const BUILD_TAG = JSON.stringify(buildTag());
+// Each product can be at its own stage: package.json "productVersions" gives
+// a build its own version (Zigbee Network Manager in beta while ZHA Bindings
+// Manager and the scanner are released, for example).
+const versionFor = (system) => ((pkg.productVersions || {})[system]) || pkg.version;
+const CARD_VERSION_FOR = (system) => JSON.stringify(versionFor(system));
 const watch = process.argv.includes("--watch");
 
 // docs/ is the standalone zigbee-capabilities website (GitHub Pages, see
@@ -90,7 +95,7 @@ const options = {
   minify: false,
   legalComments: "none",
   banner: { js: BANNER },
-  define: { __ZIGBEE_SYSTEM__: JSON.stringify("zha"), __BUILD_TAG__: BUILD_TAG },
+  define: { __ZIGBEE_SYSTEM__: JSON.stringify("zha"), __BUILD_TAG__: BUILD_TAG, __CARD_VERSION__: CARD_VERSION_FOR("zha") },
 };
 
 // Zigbee Network Manager for Zigbee2MQTT: the same source with the
@@ -102,7 +107,7 @@ const Z2M_BANNER = `/**
  * Talks to Zigbee2MQTT through Home Assistant's MQTT integration.
  * Dashboard YAML: \`type: custom:zigbee-network-manager-card\`
  *
- * Version: ${pkg.version}
+ * Version: ${versionFor("zigbee2mqtt")}
  *
  * Copyright (C) 2026 Hans Solgaard
  * SPDX-License-Identifier: AGPL-3.0-only
@@ -112,19 +117,20 @@ const z2mOptions = {
   ...options,
   outfile: "zigbee-network-manager.js",
   banner: { js: Z2M_BANNER },
-  define: { __ZIGBEE_SYSTEM__: JSON.stringify("zigbee2mqtt"), __BUILD_TAG__: BUILD_TAG },
+  define: { __ZIGBEE_SYSTEM__: JSON.stringify("zigbee2mqtt"), __BUILD_TAG__: BUILD_TAG, __CARD_VERSION__: CARD_VERSION_FOR("zigbee2mqtt") },
 };
 
 // Zigbee Capabilities Scanner: the same source again, showing only the
 // check-and-share screen, for ZHA or Zigbee2MQTT (picked when it loads).
 const SCANNER_BANNER = Z2M_BANNER.replace("Zigbee Network Manager for Zigbee2MQTT\n * --------------------------------------", "Zigbee Capabilities Scanner\n * ---------------------------")
   .replace("Talks to Zigbee2MQTT through Home Assistant's MQTT integration.", "Works with ZHA (needs zha-toolkit) or Zigbee2MQTT (through Home Assistant's MQTT integration).")
-  .replace("custom:zigbee-network-manager-card", "custom:zigbee-capabilities-scanner-card");
+  .replace("custom:zigbee-network-manager-card", "custom:zigbee-capabilities-scanner-card")
+  .replace(`Version: ${versionFor("zigbee2mqtt")}`, `Version: ${versionFor("auto")}`);
 const scannerOptions = {
   ...options,
   outfile: "zigbee-capabilities-scanner.js",
   banner: { js: SCANNER_BANNER },
-  define: { __ZIGBEE_SYSTEM__: JSON.stringify("auto"), __BUILD_TAG__: BUILD_TAG },
+  define: { __ZIGBEE_SYSTEM__: JSON.stringify("auto"), __BUILD_TAG__: BUILD_TAG, __CARD_VERSION__: CARD_VERSION_FOR("auto") },
 };
 
 async function run() {

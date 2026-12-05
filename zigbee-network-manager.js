@@ -75,6 +75,7 @@
   var IS_ZHA = ZIGBEE_SYSTEM === "zha";
   var PRODUCT = IS_ZHA ? { name: "ZHA Bindings Manager", subtitle: "", system: "ZHA", tag: "zha-binding-map-card", defaultCardId: null } : { name: "Zigbee Network Manager", subtitle: "for Zigbee2MQTT", system: "Zigbee2MQTT", tag: "zigbee-network-manager-card", defaultCardId: "znm" };
   var CARD_VERSION = "1.14.0";
+  var BUILD_TAG = true ? "stage-0@0ab7d42" : "";
   var GUIDE_URL = "https://lab.solgaard.uk/zha-bindings-manager/";
   var CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
   var DEFAULT_BINDABLE_OUT_CLUSTERS = [5, 6, 8, 258, 768];
@@ -1940,23 +1941,40 @@
       }
       return ids2;
     }
-    /** ZCL Discover Attributes Extended: [{id, access}]. Asks for 16 at a
-     *  time: a larger answer may not fit in one Zigbee frame, and some
-     *  devices refuse rather than send fewer. */
+    /** ZCL attribute discovery: [{id, access}] (access only from the
+     *  extended request). Some versions of zigbee-herdsman don't know the
+     *  extended request's answer and wait for a Default Response instead,
+     *  which never comes; once that's seen, the plain request (which they
+     *  do know) is used for the rest of the session. 16 at a time, so an
+     *  answer fits in one Zigbee frame. */
     async _discoverAttributes(ieee, ep, clusterId) {
+      if (this._extDiscovery !== false) {
+        try {
+          const res = await this._discoverAttributesWith(ieee, ep, clusterId, true);
+          this._extDiscovery = true;
+          if (res) return res;
+        } catch (err) {
+          if (!/timed out/i.test(String(err.message || err)) || this._extDiscovery === true) throw err;
+          this._extDiscovery = false;
+        }
+      }
+      return this._discoverAttributesWith(ieee, ep, clusterId, false);
+    }
+    async _discoverAttributesWith(ieee, ep, clusterId, extended) {
       const out = [];
       let start = 0;
+      const size = extended ? 4 : 3;
       for (let page = 0; page < 32; page++) {
-        const f = await this._zcl(ieee, ep, clusterId, "discoverExt", { startAttrId: start, maxAttrIds: 16 });
+        const f = await this._zcl(ieee, ep, clusterId, extended ? "discoverExt" : "discover", { startAttrId: start, maxAttrIds: 16 }, extended ? 5e3 : 1e4);
         if (!f || f.command === 11) {
           if (!out.length) console.info(`Zigbee Network Manager: attribute discovery on ${hex(clusterId)} declined`, f);
           return out.length ? out : null;
         }
         const [complete, ...rest] = f.payload;
         let last = -1;
-        for (let i = 0; i + 4 <= rest.length; i += 4) {
+        for (let i = 0; i + size <= rest.length; i += size) {
           const id = rest[i] | rest[i + 1] << 8;
-          out.push({ id, access: rest[i + 3] });
+          out.push(extended ? { id, access: rest[i + 3] } : { id });
           last = id;
         }
         if (complete === 1 || last < 0) break;
@@ -2011,12 +2029,12 @@
           const names = ZCL_NAMES[cid] || [null, {}, {}, {}];
           const key = hex(cid);
           const entry = { cluster_id: cid, title: names[0] || ownName(cid), name: names[0] || ownName(cid), attributes: {}, commands_received: {}, commands_generated: {} };
-          const received = await this._discoverCommands(ieee, ep, cid, false).catch(() => null);
-          (received || []).forEach((id) => entry.commands_received[hex(id, 2)] = { command_id: id, command_name: names[2][id] || hex(id, 2) });
-          const generated = await this._discoverCommands(ieee, ep, cid, true).catch(() => null);
-          (generated || []).forEach((id) => entry.commands_generated[hex(id, 2)] = { command_id: id, command_name: names[3][id] || hex(id, 2) });
           const attrs = await this._discoverAttributes(ieee, ep, cid).catch(() => null);
-          (attrs || []).forEach((a) => entry.attributes[hex(a.id)] = { attribute_id: a.id, attribute_name: names[1][a.id] || hex(a.id), access: ACCESS(a.access) });
+          (attrs || []).forEach((a) => {
+            const row = { attribute_id: a.id, attribute_name: names[1][a.id] || hex(a.id) };
+            if (a.access != null) row.access = ACCESS(a.access);
+            entry.attributes[hex(a.id)] = row;
+          });
           if (cid === 0) {
             const values = await this._readBasic(ieee, ep, [3, 6, 16384]).catch(() => ({}));
             Object.entries(values).forEach(([id, v]) => {
@@ -2032,7 +2050,7 @@
         }
         endpoints.push(epOut);
       }
-      return { ieee, nwk: hex(e.network_address), model: e.model_id || "", manufacturer: e.manufacturer || "", endpoints };
+      return { ieee, nwk: hex(e.network_address), model: e.model_id || "", manufacturer: e.manufacturer || "", commands_checked: false, endpoints };
     }
     async simpleDescriptor(ieee, endpoint) {
       const nwk = this._nwkOf(ieee);
@@ -4016,7 +4034,7 @@
     <button class="btn btn-primary" id="btn-scan" title="Read current bindings from your Zigbee devices">Scan bindings</button>
     <button class="btn btn-small" id="btn-rescan-settings" title="Scan settings">\u2699</button>
     <a id="card-version" class="card-version muted" href="${CHANGELOG_URL}" target="_blank" rel="noopener"
-      title="${PRODUCT.name} v${CARD_VERSION}. Click to open the changelog.">v${CARD_VERSION}</a>
+      title="${PRODUCT.name} v${CARD_VERSION}${BUILD_TAG ? ` (test build ${BUILD_TAG})` : ""}. Click to open the changelog.">v${CARD_VERSION}${BUILD_TAG ? ` \xB7 ${BUILD_TAG}` : ""}</a>
   </div>
   <div id="rescan-settings-panel" class="filter-panel">
     <div class="filter-group">
@@ -13716,7 +13734,9 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
             ${expanded ? `<div class="ep-cmd-cluster-body">${bodyHtml}</div>` : ""}
           </div>`;
       }).join("");
-      const discoveryNote = scanned && relevantIds.length > 0 && confirmedClusterCount === 0 ? `<p class="hint ep-cmd-discovery-note">This scan didn't confirm any commands across ${relevantIds.length} cluster${relevantIds.length === 1 ? "" : "s"} checked. That usually means this device's firmware doesn't implement Zigbee's command-discovery request at all
+      const commandsUnavailable = scanned && entry.scan && entry.scan.commands_checked === false;
+      const discoveryNote = commandsUnavailable ? `<p class="hint ep-cmd-discovery-note">Zigbee2MQTT can't ask a device which commands it supports yet (its raw requests
+          don't wait for that answer), so commands weren't checked. The clusters and attributes below were read from the device.</p>` : scanned && relevantIds.length > 0 && confirmedClusterCount === 0 ? `<p class="hint ep-cmd-discovery-note">This scan didn't confirm any commands across ${relevantIds.length} cluster${relevantIds.length === 1 ? "" : "s"} checked. That usually means this device's firmware doesn't implement Zigbee's command-discovery request at all
             (common on some vendors' devices, Philips Hue/Signify among them) rather than a temporary communication problem
             \u2014 re-checking is unlikely to change the result.</p>` : "";
       const compareHtml = scanned ? this._capExpCompareMyDeviceHtml(d, ep, entry.scan) : "";
@@ -17606,7 +17626,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
 
   // src/index.js
   console.info(
-    `%c ${PRODUCT.tag.toUpperCase()} %c v${CARD_VERSION} `,
+    `%c ${PRODUCT.tag.toUpperCase()} %c v${CARD_VERSION}${BUILD_TAG ? ` ${BUILD_TAG}` : ""} `,
     "color: white; background: #039be5; font-weight: 700; border-radius: 3px 0 0 3px;",
     "color: #039be5; background: white; font-weight: 700; border-radius: 0 3px 3px 0;"
   );

@@ -91,7 +91,7 @@
   var IS_ZHA = ZIGBEE_SYSTEM === "zha";
   var PRODUCT = IS_ZHA ? { name: "ZHA Bindings Manager", subtitle: "", system: "ZHA", tag: "zha-binding-map-card", defaultCardId: null } : { name: "Zigbee Network Manager", subtitle: "for Zigbee2MQTT", system: "Zigbee2MQTT", tag: "zigbee-network-manager-card", defaultCardId: "znm" };
   var CARD_VERSION = "1.14.0";
-  var BUILD_TAG = true ? "stage-0@dd2fc11" : "";
+  var BUILD_TAG = true ? "stage-0@2613c3c" : "";
   var GUIDE_URL = "https://lab.solgaard.uk/zha-bindings-manager/";
   var CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
   var DEFAULT_BINDABLE_OUT_CLUSTERS = [5, 6, 8, 258, 768];

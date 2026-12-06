@@ -19,7 +19,7 @@ const ids = (cols) => cols.map((c) => c.id);
 
 describe("Devices tab columns", () => {
   it("shows today's columns by default, in today's order", () => {
-    expect(ids(visibleColumns(null, { ota: true }))).toEqual(["name", "type", "manufacturer", "model", "area", "power", "bindings", "lastScan", "ota"]);
+    expect(ids(visibleColumns(null, { ota: true }))).toEqual(["name", "type", "manufacturer", "model", "area", "power", "bindings", "lastScan", "ota", "update"]);
     expect(ids(visibleColumns(null, {}))).not.toContain("ota");
   });
 
@@ -81,5 +81,13 @@ describe("Devices tab columns", () => {
     expect(lastSeenMs("nonsense")).toBeNull();
     expect(hex4(0x1a2)).toBe("0x01a2");
     expect(hex4(undefined)).toBe("—");
+  });
+});
+
+describe("Update column (1.16.0)", () => {
+  it("appears for someone with an older saved choice, shown, after OTA server", () => {
+    const saved = { order: ["name", "model", "ota", "firmware"], hidden: ["firmware"] };
+    const v = ids(visibleColumns(normaliseColumns(saved), { ota: true }));
+    expect(v.indexOf("update")).toBe(v.indexOf("ota") + 1);
   });
 });

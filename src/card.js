@@ -116,6 +116,7 @@ import {
 import { COMMAND_CHECK_LIMIT_MS, formatElapsed, shouldApplyResult } from "./command-check.js";
 import { bindOutcome, unbindOutcome, OUTCOME_LEVEL, pendingKey, reconcilePending } from "./action-verify.js";
 import { STYLE } from "./styles.js";
+import { updateInfo, versionPairs, deviceDocUrl, assessUpdate, updateTag } from "./firmware-updates.js";
 import { explainUnbindFailure, toolkitErrorText } from "./unbind-errors.js";
 import { groupRows, groupUnbindPlan, groupBindingOp, removeAndRestoreOp, groupIdHex, groupDeleteReasons, deviceOnlyGroups } from "./groups.js";
 import { LQI_RECOMMENDED, buildMesh, routePath, pathVerdict, rateLqi, groupCheck, weakestLinks, meshSuggestions, conflictSourceText, isRouterLike, visibleRouterLinks, routeToCoordinator, routersOnPath, oldestHopRead } from "./mesh.js";
@@ -443,6 +444,7 @@ export class ZhaBindingMapCard extends HTMLElement {
       this._loadAll();
       this._subscribeRegistry();
     }
+    this._fwMaybeRefresh();
   }
 
   get hass() {
@@ -2161,6 +2163,265 @@ export class ZhaBindingMapCard extends HTMLElement {
     });
   }
 
+  // -------------------------------------------------------------------
+  // Firmware updates: "should I install it?" (1.16.0)
+  // Whether there's an update comes from Home Assistant's update entity for
+  // the device, only. What it changes comes from the community database,
+  // where both versions can be matched exactly (src/firmware-updates.js).
+  // -------------------------------------------------------------------
+
+  /** Cheap check on every hass update: recompute only when an update
+   *  entity's versions change, or the device list does. */
+  _fwMaybeRefresh() {
+    if (IS_SCANNER || !this._hass || !this._loaded) return;
+    const h = this._hass;
+    if (h.entities !== this._fwEntitiesRef) {
+      this._fwEntitiesRef = h.entities;
+      this._fwEntityIds = Object.keys(h.entities || {}).filter((id) => id.startsWith("update."));
+    }
+    const sig =
+      this._devices.length +
+      "|" +
+      (this._fwEntityIds || [])
+        .map((id) => {
+          const st = h.states[id];
+          return st ? `${id}=${st.state}:${st.attributes.installed_version}:${st.attributes.latest_version}:${st.attributes.in_progress}` : id;
+        })
+        .join(",");
+    if (sig === this._fwSig) return;
+    this._fwSig = sig;
+    clearTimeout(this._fwTimer);
+    this._fwTimer = setTimeout(() => this._fwRefresh(), 500);
+  }
+
+  async _fwFetchJson(url, memo) {
+    if (!this._fwDocs) this._fwDocs = new Map();
+    const hit = this._fwDocs.get(url);
+    if (hit && Date.now() - hit.at < 6 * 3600 * 1000) return hit.doc;
+    try {
+      const res = await fetch(url, { cache: "no-store" });
+      const doc = res.ok ? await res.json() : null;
+      this._fwDocs.set(url, { doc, at: Date.now() });
+      return doc;
+    } catch (e) {
+      return hit ? hit.doc : null;
+    }
+  }
+
+  async _fwRefresh() {
+    if (this._fwBusy) {
+      this._fwAgain = true;
+      return;
+    }
+    this._fwBusy = true;
+    try {
+      const pending = [];
+      for (const d of this._devices) {
+        if (this._isRemovedDevice(d.ieee) || d.device_type === "Coordinator") continue;
+        const reg = this._haDeviceRegistryEntry(d.ieee);
+        const info = reg ? updateInfo(this._hass, reg.id) : null;
+        if (info) pending.push({ d, info });
+      }
+      const fw = new Map();
+      if (pending.some((p) => p.info.available)) {
+        let index = this._capExpIndex;
+        if (!index) {
+          try {
+            index = await fetchCapabilityIndex();
+            this._capExpIndex = index;
+          } catch (e) {
+            index = null;
+          }
+        }
+        const repo = `https://raw.githubusercontent.com/${CAPABILITY_DB_REPO}/main/data`;
+        const knownIssues = await this._fwFetchJson(`${repo}/known-issues.json`);
+        if (!this._z2mModels) fetchZ2mModels().then((m) => (this._z2mModels = m)).catch(() => {});
+        for (const { d, info } of pending) {
+          if (!info.available) {
+            fw.set(normIeee(d.ieee), { info, upToDate: true });
+            continue;
+          }
+          const m = index ? matchLocalDevices([d], index)[0] : null;
+          const key = m ? `${m.manufacturerSlug}/${m.modelSlug}` : null;
+          const doc = m ? await this._fwFetchJson(deviceDocUrl(m.manufacturerSlug, m.modelSlug)) : null;
+          const a = assessUpdate({
+            info,
+            entries: m ? m.entries : [],
+            pairs: versionPairs(doc),
+            knownIssues,
+            key,
+            nameFor: (c) => {
+              const n = clusterName(c);
+              return /^Cluster 0x/.test(n) ? null : n;
+            },
+          });
+          fw.set(normIeee(d.ieee), { ...a, key, tag: updateTag(a) });
+        }
+      } else {
+        for (const { d, info } of pending) fw.set(normIeee(d.ieee), { info, upToDate: !info.available });
+      }
+      this._fw = fw;
+    } finally {
+      this._fwBusy = false;
+    }
+    this._renderFirmwareBanner();
+    if (this._view === "devices") this._renderDevicesTab();
+    if (this._drawerIeee) this._renderDrawer();
+    if (this._fwAgain) {
+      this._fwAgain = false;
+      this._fwRefresh();
+    }
+  }
+
+  /** Devices with an update Home Assistant offers, most important first. */
+  _fwOffered() {
+    const out = [];
+    for (const [ieee, a] of this._fw || []) {
+      if (!a || !a.info || !a.info.available) continue;
+      const d = this._devices.find((x) => normIeee(x.ieee) === ieee);
+      if (!d) continue;
+      out.push({ d, a, rank: { warn: 0, good: 1, info: 2 }[(a.tag && a.tag.level) || "info"] });
+    }
+    return out.sort((x, y) => x.rank - y.rank || this._deviceLabel(x.d).localeCompare(this._deviceLabel(y.d)));
+  }
+
+  _fwVersionText(v, name = null) {
+    if (v == null) return "?";
+    if (name) return `${name} (${v})`;
+    const n = typeof v === "string" && /^0x/i.test(v) ? parseInt(v, 16) : null;
+    return n != null && !Number.isNaN(n) ? `${v} (${n})` : String(v);
+  }
+
+  _renderFirmwareBanner() {
+    const el = this._q("#firmware-banner");
+    if (!el) return;
+    const list = this._fwOffered();
+    const key = list.map((x) => `${normIeee(x.d.ieee)}@${x.a.info.latest}`).join(",");
+    let dismissed = null;
+    try {
+      dismissed = localStorage.getItem("zbm-firmware-dismissed");
+    } catch (e) {
+      /* always shown */
+    }
+    if (!list.length || dismissed === key) {
+      el.style.display = "none";
+      el.innerHTML = "";
+      return;
+    }
+    const known = list.filter((x) => x.a.status === "findings" || x.a.status === "same");
+    const firsts = list.filter((x) => x.a.status === "unknown-new").length;
+    const shown = list.slice(0, 4);
+    const items = shown
+      .map(
+        (x) =>
+          `<a href="#" class="fw-banner-dev" data-fw-ieee="${escapeHtml(x.d.ieee)}">${escapeHtml(this._deviceLabel(x.d))}</a>${
+            x.a.tag ? ` <span class="fw-tag fw-${escapeHtml(x.a.tag.level)}">${escapeHtml(x.a.tag.text)}</span>` : ""
+          }`
+      )
+      .join(", ");
+    const more = list.length > shown.length ? ` and ${list.length - shown.length} more` : "";
+    const lead = `<strong>Firmware update${list.length === 1 ? "" : "s"} for ${list.length} device${list.length === 1 ? "" : "s"}</strong>`;
+    const why = known.length
+      ? ` The community has scanned ${known.length === list.length ? (list.length === 1 ? "it" : "them") : `${known.length} of them`} before and after: see what changes before you install.`
+      : firsts
+      ? " Nobody has shared a scan of the new version yet: be the first, after you update."
+      : "";
+    el.innerHTML = `<div class="stale-row fw-row">
+        <span>⬆ ${lead}: ${items}${more}.${why} <span class="muted">Offered by Home Assistant.</span></span>
+        <button class="btn btn-small btn-primary" id="btn-fw-show">Show</button>
+        <button class="btn btn-small" id="btn-fw-dismiss" title="Hide until another update appears">Dismiss</button>
+      </div>`;
+    el.style.display = "";
+    this._qa("#firmware-banner .fw-banner-dev").forEach((a) =>
+      a.addEventListener("click", (e) => {
+        e.preventDefault();
+        const d = this._devices.find((x) => x.ieee === a.dataset.fwIeee);
+        if (d) this._openDeviceDrawer(d);
+      })
+    );
+    const show = this._q("#btn-fw-show");
+    if (show)
+      show.addEventListener("click", () => {
+        if (!this._deviceColumns) this._deviceColumns = Cols.defaultColumns();
+        if (this._deviceColumns.hidden.includes("update")) this._deviceColumns = { ...this._deviceColumns, hidden: this._deviceColumns.hidden.filter((i) => i !== "update") };
+        this._devicesSort = { key: "update", dir: 1 };
+        this._switchView("devices");
+      });
+    const dis = this._q("#btn-fw-dismiss");
+    if (dis)
+      dis.addEventListener("click", () => {
+        try {
+          localStorage.setItem("zbm-firmware-dismissed", key);
+        } catch (e) {
+          /* not remembered */
+        }
+        el.style.display = "none";
+      });
+  }
+
+  _fwUpdateCell(d) {
+    const a = this._fw && this._fw.get(normIeee(d.ieee));
+    if (!a) return { html: "", sort: null };
+    if (a.info.inProgress) return { html: `<span class="muted">Updating…</span>`, sort: 3 };
+    if (!a.info.available) return { html: `<span class="muted">Up to date</span>`, sort: 4, title: `Installed: ${a.info.installed || "?"}` };
+    const tag = a.tag || { text: "Update available", level: "info" };
+    const rank = { warn: 0, good: 1, info: 2 }[tag.level];
+    const title = [`Home Assistant offers ${this._fwVersionText(a.info.latest, a.names && a.names.to)} (installed: ${this._fwVersionText(a.info.installed, a.names && a.names.from)}).`, ...(a.findings || []).map((f) => `• ${f.text}`)].join("\n");
+    return {
+      html: `<a href="#" class="src-link fw-tag fw-${escapeHtml(tag.level)}" data-ieee="${escapeHtml(d.ieee)}">${escapeHtml(tag.text)}</a>`,
+      sort: rank,
+      title,
+    };
+  }
+
+  _fwZ2mLink(d) {
+    const code = this._z2mModels ? z2mProductCode(this._z2mModels, d.manufacturer, d.model, { ambiguous: AMBIGUOUS_TUYA_MODELS.includes(d.model) }) : null;
+    if (code) return `https://www.zigbee2mqtt.io/devices/${encodeURIComponent(code.replace(/\//g, "_"))}.html`;
+    return d.model ? `https://www.zigbee2mqtt.io/supported-devices/#s=${encodeURIComponent(d.model)}` : null;
+  }
+
+  _drawerFirmwareHtml(d) {
+    const a = this._fw && this._fw.get(normIeee(d.ieee));
+    if (!a || !a.info || !a.info.available) return "";
+    const info = a.info;
+    const haUrl = deviceHaUrl(d);
+    const z2m = this._fwZ2mLink(d);
+    const findings = a.findings || [];
+    const icon = (f) => (f.bad ? "⚠" : f.good ? "✓" : "•");
+    let body = "";
+    if (a.status === "findings" || a.status === "same") {
+      body = findings.length
+        ? `<p>What changes, from scans the community shared of both versions:</p>
+           <ul class="fw-findings">${findings.map((f) => `<li class="${f.bad ? "fw-bad" : f.good ? "fw-good" : ""}">${icon(f)} ${escapeHtml(f.text)}</li>`).join("")}</ul>`
+        : `<p>The community has scanned both versions and found no difference in what it can do.</p>`;
+      if (a.fromUnknown) body += `<p class="hint">Nobody has shared a scan of the version you have, so this is what the new version can do, not what's new.</p>`;
+    } else if (a.status === "unknown-new") {
+      body = `${findings.length ? `<ul class="fw-findings">${findings.map((f) => `<li class="${f.bad ? "fw-bad" : "fw-good"}">${icon(f)} ${escapeHtml(f.text)}</li>`).join("")}</ul>` : ""}
+        <p><strong>Be the first:</strong> nobody has shared a scan of this version yet. After you update, check and share its capabilities, so the next person knows what it changes.</p>
+        <button class="btn btn-small" id="drawer-fw-share">Check and share capabilities…</button>`;
+    } else if (a.status === "unmatched") {
+      body = `<p class="hint">The community database has this model, but the versions can't be matched exactly, so it doesn't guess what changes. A scan after you update fixes that.</p>
+        <button class="btn btn-small" id="drawer-fw-share">Check and share capabilities…</button>`;
+    } else {
+      body = `<p class="hint">This model isn't in the community database yet. Sharing a scan before and after you update shows everyone what the update changes.</p>
+        <button class="btn btn-small" id="drawer-fw-share">Check and share capabilities…</button>`;
+    }
+    return `<div class="drawer-section drawer-fw">
+      <div class="drawer-section-title">Firmware update available</div>
+      <p>Home Assistant offers <strong>${escapeHtml(this._fwVersionText(info.latest, a.names && a.names.to))}</strong>; you have ${escapeHtml(
+        this._fwVersionText(info.installed, a.names && a.names.from)
+      )}.
+        ${info.releaseUrl ? `<a href="${escapeHtml(info.releaseUrl)}" target="_blank" rel="noopener">Release notes</a>` : ""}</p>
+      ${info.releaseSummary ? `<p class="hint">${escapeHtml(info.releaseSummary)}</p>` : ""}
+      ${body}
+      <div class="dialog-actions">
+        ${haUrl ? `<a class="btn btn-small btn-primary" href="${escapeHtml(haUrl)}" target="_blank" rel="noopener" title="Install it from the device's page in Home Assistant">Install in Home Assistant</a>` : ""}
+        ${z2m ? `<a class="btn btn-small" href="${escapeHtml(z2m)}" target="_blank" rel="noopener" title="Zigbee2MQTT's page for this device often lists options and actions that newer firmware adds">Zigbee2MQTT's page</a>` : ""}
+      </div>
+      <p class="hint">Whether an update exists comes from Home Assistant${IS_ZHA ? "'s firmware providers" : ""}. Zigbee2MQTT's device page often mentions what newer firmware adds there, which can hint at what you'd gain.</p>
+    </div>`;
+  }
+
   _firmwareOf(d) {
     const reg = d && d.ieee ? this._haDeviceRegistryEntry(d.ieee) : null;
     return (reg && reg.sw_version) || "";
@@ -3196,6 +3457,8 @@ export class ZhaBindingMapCard extends HTMLElement {
     this._groups = groups;
     this._loaded = true;
     this._saveKnownDevices();
+    this._fwSig = null;
+    this._fwMaybeRefresh();
     if (initial) {
       this._setStatus("success", `Loaded ${this._devices.length} devices, ${this._groups.length} groups.`);
     } else if (vanished.length && !quiet) {
@@ -6869,6 +7132,7 @@ export class ZhaBindingMapCard extends HTMLElement {
       </div>
       ${this._drawerNameRoomHtml(d)}
       ${problems}
+      ${this._drawerFirmwareHtml(d)}
       ${this._drawerRepairedHtml(d)}
       <div class="drawer-section">
         <div class="drawer-section-title">Controls</div>
@@ -6994,6 +7258,11 @@ export class ZhaBindingMapCard extends HTMLElement {
       } finally {
         this._refreshDrawer();
       }
+    });
+    on("#drawer-fw-share", () => {
+      this._drawerShareOpen = true;
+      this._renderDrawer();
+      this._scrollDrawerTo(".drawer-share");
     });
     on("#drawer-share", () => {
       this._drawerShareOpen = !this._drawerShareOpen;
@@ -9122,6 +9391,9 @@ export class ZhaBindingMapCard extends HTMLElement {
     const items = [];
     let addedAttrs = 0;
     diff.forEach((row) => {
+      // A whole cluster the newer version has (Scenes, say) is the biggest
+      // news of all: it used to go unlisted.
+      if (row.onlyIn === "B") items.push(`${row.name && !/^0x/i.test(row.name) ? row.name : `Cluster ${row.clusterId}`} (new)`);
       (row.addedCommands || []).forEach((name) => items.push(name));
       (row.attributeChanges || []).forEach((a) => {
         if (a.change === "added") addedAttrs++;
@@ -11051,6 +11323,8 @@ export class ZhaBindingMapCard extends HTMLElement {
         const name = this._nameIfKnown(p.parent) || p.parent;
         return { html: `${escapeHtml(name)}${typeof p.lqi === "number" ? ` <span class="muted">(LQI ${p.lqi})</span>` : ""}`, sort: name };
       }
+      case "update":
+        return this._fwUpdateCell(d);
       case "community": {
         if (!d.manufacturer && !d.model) return plain(null);
         if (!this._capExpIndex) return { html: `<span class="muted">${this._capExpError ? "Couldn't load" : "Checking…"}</span>`, sort: null };

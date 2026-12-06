@@ -1,0 +1,384 @@
+// -----------------------------------------------------------------------
+// Firmware updates: "there's an update, should I install it?"
+// (PRD - Firmware Updates (Should I Install It), Dec 2026)
+//
+// Whether an update exists comes from Home Assistant only: the device's own
+// update entity (ZHA makes one from its firmware providers, Zigbee2MQTT
+// through MQTT discovery). What the update changes comes from the community
+// capabilities database, compared endpoint by endpoint, and only where both
+// versions can be matched exactly and both were checked for what's claimed.
+// Pure functions; the card does the fetching and drawing.
+// -----------------------------------------------------------------------
+
+import { CAPABILITY_DB_REPO } from "./capexplorer-constants.js";
+
+/** A 32-bit firmware file version as an integer: from a number, a decimal
+ *  string ("4102") or a 0x hex string ("0x00001006"). Anything else (dotted
+ *  versions such as "1.0.6", build strings, text) gives null: no guessing. */
+export function fileVersionInt(v) {
+  if (typeof v === "number") return Number.isInteger(v) && v >= 0 ? v : null;
+  if (typeof v !== "string") return null;
+  const s = v.trim();
+  if (/^0x[0-9a-f]{1,8}$/i.test(s)) return parseInt(s, 16);
+  if (/^\d{1,10}$/.test(s)) return Number(s);
+  return null;
+}
+
+/** Home Assistant's update entity for a device registry entry, or null.
+ *  { entityId, installed, latest, installedInt, latestInt, available,
+ *    inProgress, releaseUrl, releaseSummary } */
+export function updateInfo(hass, deviceRegId) {
+  if (!hass || !deviceRegId || !hass.entities || !hass.states) return null;
+  for (const [entityId, ent] of Object.entries(hass.entities)) {
+    if (!entityId.startsWith("update.") || !ent || ent.device_id !== deviceRegId) continue;
+    const st = hass.states[entityId];
+    if (!st) continue;
+    const a = st.attributes || {};
+    const installed = a.installed_version != null ? String(a.installed_version) : null;
+    const latest = a.latest_version != null ? String(a.latest_version) : null;
+    return {
+      entityId,
+      installed,
+      latest,
+      installedInt: fileVersionInt(installed),
+      latestInt: fileVersionInt(latest),
+      available: st.state === "on" && !!latest && latest !== installed,
+      inProgress: a.in_progress === true || typeof a.in_progress === "number" || typeof a.update_percentage === "number",
+      releaseUrl: a.release_url || null,
+      releaseSummary: a.release_summary || null,
+    };
+  }
+  return null;
+}
+
+/** The URL of one device's file in the database. */
+export function deviceDocUrl(manufacturerSlug, modelSlug) {
+  return `https://raw.githubusercontent.com/${CAPABILITY_DB_REPO}/main/data/${manufacturerSlug}/${modelSlug}.json`;
+}
+
+/** Which file version each firmware name stands for, for one model, from
+ *  scans that recorded both (the device's own build name and the version
+ *  Home Assistant holds for it). Map<int, Set<name>>. Evidence, not a guess. */
+export function versionPairs(deviceDoc) {
+  const pairs = new Map();
+  for (const o of (deviceDoc && deviceDoc.observations) || []) {
+    const id = (o && o.identity) || {};
+    const n = fileVersionInt(id.registry_firmware);
+    if (n == null || !id.sw_build_id) continue;
+    if (!pairs.has(n)) pairs.set(n, new Set());
+    pairs.get(n).add(String(id.sw_build_id));
+  }
+  return pairs;
+}
+
+/** The database's entries for one firmware file version: entries whose
+ *  firmware is itself that number, or a name a scan paired with it. */
+export function entriesForVersion(entries, versionInt, pairs) {
+  if (versionInt == null) return [];
+  return (entries || []).filter((e) => sameVersion(e.firmware, versionInt, pairs));
+}
+
+/** Whether a firmware as the database names it is this file version: the
+ *  same number, or a name a scan paired with it. */
+export function sameVersion(name, versionInt, pairs) {
+  if (versionInt == null || name == null) return false;
+  if (fileVersionInt(name) === versionInt) return true;
+  const names = pairs && pairs.get(versionInt);
+  return !!names && names.has(String(name));
+}
+
+// ---- plain language -------------------------------------------------------
+
+const hex4 = (n) => `0x${Number(n).toString(16).padStart(4, "0")}`;
+const cid = (c) => (typeof c === "number" ? hex4(c) : String(c).toLowerCase());
+
+/** What gaining (or losing) a cluster means, in words. Server side ("in"):
+ *  what the device itself can do or report; client side ("out"): what it
+ *  can do to other devices. Clusters not listed fall back to their name. */
+const IN_MEANING = {
+  "0x0004": "can be added to groups",
+  "0x0005": "supports scenes",
+  "0x0006": "can be switched on and off",
+  "0x0008": "can be dimmed",
+  "0x0019": "acts as a firmware update server for other devices",
+  "0x0020": "supports poll control (a battery device checks in on a schedule)",
+  "0x0102": "can be controlled as a blind or cover",
+  "0x0201": "works as a thermostat",
+  "0x0202": "has fan control",
+  "0x0300": "supports colour control",
+  "0x0400": "reports light level",
+  "0x0402": "reports temperature",
+  "0x0405": "reports humidity",
+  "0x0406": "reports occupancy",
+  "0x0500": "works as an alarm or contact sensor",
+  "0x0702": "reports energy use",
+  "0x0b04": "reports power, voltage and current",
+  "0x0b05": "reports diagnostics",
+};
+const OUT_MEANING = {
+  "0x0005": "can recall scenes on other devices directly",
+  "0x0006": "can switch other devices on and off directly",
+  "0x0008": "can dim other devices directly",
+  "0x0102": "can control blinds directly",
+  "0x0300": "can change other lights' colour directly",
+};
+/** Commands worth saying in words; others use their readable name. */
+const COMMAND_MEANING = {
+  "0x0006:66": "can switch itself off after a set time",
+  "0x0006:64": "supports switching off with an effect",
+  "0x0006:65": "can recall its last state when switched on",
+  "0x0008:7": "supports stopping a dim part-way",
+};
+/** Removing these is good news, not a loss. */
+const GOOD_TO_LOSE_IN = new Set(["0x0019"]);
+/** Client clusters that don't change what a user can do. */
+const QUIET_OUT = new Set(["0x0000", "0x0003", "0x0019", "0x000a"]);
+/** Server clusters every device has, or that say nothing to a user. */
+const QUIET_IN = new Set(["0x0000", "0x0003", "0xfc57"]);
+
+const isMaker = (c) => /^0x[0-9a-f]{4}$/.test(c) && parseInt(c, 16) >= 0xfc00;
+
+const bindable = (outs) => (outs || []).map(cid).filter((c) => OUT_MEANING[c]);
+
+/** A cluster's readable name from an entry, or its id. */
+function clusterLabel(entry, c, nameFor) {
+  const fromEntry = entry && entry.clusters && entry.clusters[c] && entry.clusters[c].name;
+  return (nameFor && nameFor(c)) || fromEntry || c;
+}
+
+// ---- the comparison --------------------------------------------------------
+
+/**
+ * What changes from one firmware to another, for one model, from the
+ * database's entries for each (endpoint by endpoint; Green Power, endpoint
+ * 242, left out). Only claims what both versions were checked for:
+ * - endpoints and clusters come from the device's own lists, always there;
+ * - a command counts as new only if the older version's commands for that
+ *   cluster were checked and it wasn't there (absent or present: false);
+ * - a setting counts as new only if the older version's attributes for that
+ *   cluster were read at all.
+ * Returns [{ kind, change: "added"|"removed", endpoint, text, good, bad }],
+ * most useful first. nameFor(clusterId) gives a cluster's readable name.
+ */
+export function compareFirmware(fromEntries, toEntries, { nameFor = null } = {}) {
+  const byEp = (list) => {
+    const m = new Map();
+    for (const e of list || []) if (Number(e.endpoint) !== 242 && !m.has(Number(e.endpoint))) m.set(Number(e.endpoint), e);
+    return m;
+  };
+  const A = byEp(fromEntries);
+  const B = byEp(toEntries);
+  const out = [];
+  if (!A.size || !B.size) return out;
+  const allEps = new Set([...A.keys(), ...B.keys()]);
+
+  for (const [ep, b] of B) {
+    const a = A.get(ep);
+    if (!a) {
+      const binds = bindable(b.out_clusters);
+      out.push({
+        kind: "endpoint",
+        change: "added",
+        endpoint: ep,
+        good: binds.length > 0,
+        text: binds.length ? `New endpoint ${ep}: ${binds.map((c) => OUT_MEANING[c]).join(", ")}` : `New endpoint ${ep}`,
+      });
+      continue;
+    }
+    // Clusters, both sides.
+    for (const [side, meaning, quiet] of [
+      ["in_clusters", IN_MEANING, QUIET_IN],
+      ["out_clusters", OUT_MEANING, QUIET_OUT],
+    ]) {
+      const ca = new Set((a[side] || []).map(cid));
+      const cb = new Set((b[side] || []).map(cid));
+      for (const c of cb) {
+        if (ca.has(c) || quiet.has(c)) continue;
+        const words = meaning[c];
+        const bad = side === "in_clusters" && GOOD_TO_LOSE_IN.has(c);
+        out.push({
+          kind: "cluster",
+          change: "added",
+          endpoint: ep,
+          cluster: c,
+          side,
+          good: !bad && !!words,
+          bad,
+          text: words
+            ? `${cap(words)}`
+            : side === "in_clusters" && isMaker(c)
+            ? `Adds the maker's own settings (cluster ${c})`
+            : `Adds ${clusterLabel(b, c, nameFor)}`,
+        });
+      }
+      for (const c of ca) {
+        if (cb.has(c) || quiet.has(c)) continue;
+        const words = meaning[c];
+        const good = side === "in_clusters" && GOOD_TO_LOSE_IN.has(c);
+        out.push({
+          kind: "cluster",
+          change: "removed",
+          endpoint: ep,
+          cluster: c,
+          side,
+          good,
+          bad: !good && !!words,
+          text: good
+            ? `No longer ${words}, so it can't hold up other devices' updates`
+            : words
+            ? `No longer ${words}`
+            : `Drops ${clusterLabel(a, c, nameFor)}`,
+        });
+      }
+    }
+    // Commands and settings within clusters both versions have.
+    for (const [c, cb] of Object.entries(b.clusters || {})) {
+      const key = cid(c);
+      const ca = a.clusters && (a.clusters[c] || a.clusters[key]);
+      if (!ca) continue;
+      const checked = (ca.commands_received_scan_count || 0) > 0;
+      if (checked) {
+        const before = new Map((ca.commands_received || []).map((r) => [Number(r.id), r]));
+        for (const r of cb.commands_received || []) {
+          if (!r.present || r.conflicting) continue;
+          const old = before.get(Number(r.id));
+          if (old && old.present) continue;
+          const words = COMMAND_MEANING[`${key}:${Number(r.id)}`];
+          out.push({
+            kind: "command",
+            change: "added",
+            endpoint: ep,
+            cluster: key,
+            good: true,
+            text: words ? `${cap(words)}` : `${clusterLabel(b, key, nameFor)}: accepts "${r.name || `command ${r.id}`}"`,
+          });
+        }
+        if ((cb.commands_received_scan_count || 0) > 0) {
+          const after = new Map((cb.commands_received || []).map((r) => [Number(r.id), r]));
+          for (const r of ca.commands_received || []) {
+            if (!r.present || r.conflicting) continue;
+            const now = after.get(Number(r.id));
+            if (!now || now.present) continue;
+            out.push({
+              kind: "command",
+              change: "removed",
+              endpoint: ep,
+              cluster: key,
+              bad: true,
+              text: `${clusterLabel(a, key, nameFor)}: no longer accepts "${r.name || `command ${r.id}`}"`,
+            });
+          }
+        }
+      }
+      const attrsA = ca.attributes_confirmed || [];
+      if (attrsA.length) {
+        const ids = new Set(attrsA.map((x) => Number(x.id)));
+        const added = (cb.attributes_confirmed || []).filter((x) => !ids.has(Number(x.id)) && Number(x.id) < 0xfff0);
+        if (added.length) {
+          const names = added.map((x) => {
+            const n = x.resolved_name || x.name;
+            return n && !/^(0x)?[0-9a-f]+$/i.test(n) ? n.replace(/_/g, " ") : `setting ${hex4(x.id)}`;
+          });
+          out.push({
+            kind: "attribute",
+            change: "added",
+            endpoint: ep,
+            cluster: key,
+            good: true,
+            text: `${isMaker(key) ? "Maker's own settings" : clusterLabel(b, key, nameFor)}: ${added.length} new setting${added.length === 1 ? "" : "s"} or reading${added.length === 1 ? "" : "s"} (${names.join(", ")})`,
+          });
+        }
+      }
+    }
+  }
+  for (const [ep, a] of A) {
+    if (B.has(ep)) continue;
+    const binds = bindable(a.out_clusters);
+    out.push({ kind: "endpoint", change: "removed", endpoint: ep, bad: true, text: `Endpoint ${ep} is gone${binds.length ? ` (it ${binds.map((c) => OUT_MEANING[c]).join(", ")})` : ""}` });
+  }
+  // The same change on several endpoints is one finding.
+  const merged = new Map();
+  for (const f of out) {
+    const k = f.kind === "endpoint" ? `${f.kind}|${f.change}|${f.endpoint}` : `${f.kind}|${f.change}|${f.text}`;
+    if (merged.has(k)) merged.get(k).endpoints.push(f.endpoint);
+    else merged.set(k, { ...f, endpoints: [f.endpoint] });
+  }
+  const list = [...merged.values()].map((f) => {
+    if (f.kind === "endpoint" || allEps.size < 2) return f;
+    const eps = [...new Set(f.endpoints)].sort((x, y) => x - y);
+    const shared = [...allEps].filter((e) => A.has(e) && B.has(e));
+    const label = eps.length === shared.length && eps.length > 1 ? "every endpoint" : eps.length === 1 ? `endpoint ${eps[0]}` : `endpoints ${eps.slice(0, -1).join(", ")} and ${eps[eps.length - 1]}`;
+    return { ...f, text: `${f.text} (${label})` };
+  });
+  const rank = (f) => (f.bad ? 0 : f.kind === "endpoint" ? 1 : f.kind === "command" ? 2 : f.kind === "cluster" ? 3 : 4);
+  return list.sort((x, y) => rank(x) - rank(y) || x.endpoint - y.endpoint);
+}
+
+function cap(s) {
+  return s ? s[0].toUpperCase() + s.slice(1) : s;
+}
+
+/** Known issues (data/known-issues.json) for one model that say something
+ *  about the offered version: a problem seen on it, or one seen on the
+ *  installed version and not on the offered one. Versions are matched by
+ *  number, as everywhere else. */
+export function issueFindings(knownIssuesDoc, key, fromInt, toInt, pairs = null) {
+  const dev = knownIssuesDoc && knownIssuesDoc.devices && knownIssuesDoc.devices[key];
+  const out = [];
+  if (!dev || toInt == null) return out;
+  for (const issue of dev.issues || []) {
+    const rows = issue.firmware || [];
+    const onTo = rows.find((r) => sameVersion(r.firmware, toInt, pairs));
+    const onFrom = fromInt != null ? rows.find((r) => sameVersion(r.firmware, fromInt, pairs)) : null;
+    const reports = (r) => `${r.bad} report${r.bad === 1 ? "" : "s"}`;
+    if (onTo && onTo.bad > 0) {
+      out.push({ kind: "issue", change: "problem", bad: true, issueId: issue.id, text: `Reported problem: ${issue.title} (${reports(onTo)} on this version${issue.confirmed ? "" : ", not confirmed"})` });
+    } else if (onFrom && onFrom.bad > 0 && onTo && onTo.good > 0) {
+      out.push({ kind: "issue", change: "fixed", good: true, issueId: issue.id, text: `Fixes a reported problem: ${issue.title.charAt(0).toLowerCase()}${issue.title.slice(1)} (${onTo.good} good report${onTo.good === 1 ? "" : "s"} on this version)` });
+    }
+  }
+  return out;
+}
+
+/** One device's update, ready to show. status:
+ *  - "findings": the community knows what changes (findings non-empty);
+ *  - "same": both versions known, nothing that matters changes;
+ *  - "unknown-new": nothing shared for the offered version yet (be the first);
+ *  - "unmatched": a version couldn't be matched to the database exactly;
+ *  - "no-model": the model isn't in the database. */
+export function assessUpdate({ info, entries, pairs, knownIssues, key, nameFor }) {
+  if (!info || !info.available) return null;
+  const nameOf = (n) => (pairs && pairs.get(n) ? [...pairs.get(n)][0] : null);
+  const base = { info, findings: [], status: "no-model", names: { from: nameOf(info.installedInt), to: nameOf(info.latestInt) } };
+  if (!entries || !entries.length) return base;
+  if (info.latestInt == null || info.installedInt == null) return { ...base, status: "unmatched" };
+  const toEntries = entriesForVersion(entries, info.latestInt, pairs);
+  const fromEntries = entriesForVersion(entries, info.installedInt, pairs);
+  const issues = issueFindings(knownIssues, key, info.installedInt, info.latestInt, pairs);
+  if (!toEntries.length) return { ...base, findings: issues, status: issues.length ? "findings" : "unknown-new" };
+  let diff = fromEntries.length ? compareFirmware(fromEntries, toEntries, { nameFor }) : [];
+  // A fixed "update server" problem already says what losing 0x0019 means.
+  if (issues.some((f) => f.change === "fixed" && f.issueId === "scan:ota_server")) {
+    diff = diff.filter((f) => !(f.kind === "cluster" && f.cluster === "0x0019" && f.side === "in_clusters" && f.change === "removed"));
+  }
+  const findings = [...issues.filter((f) => f.bad), ...issues.filter((f) => !f.bad), ...diff];
+  if (!fromEntries.length) return { ...base, findings, status: findings.length ? "findings" : "unmatched", fromUnknown: true };
+  return { ...base, findings, status: findings.length ? "findings" : "same" };
+}
+
+/** A short tag for the Devices tab and the notice. */
+export function updateTag(a) {
+  if (!a) return null;
+  const bad = a.findings.find((f) => f.bad && f.kind === "issue");
+  if (bad) return { text: "Reported problem", level: "warn" };
+  if (a.status === "findings") {
+    const good = a.findings.filter((f) => f.good).length;
+    const lost = a.findings.filter((f) => f.bad).length;
+    if (good && !lost) return { text: `${good} improvement${good === 1 ? "" : "s"}`, level: "good" };
+    if (lost && !good) return { text: `${lost} thing${lost === 1 ? "" : "s"} removed`, level: "warn" };
+    return { text: `${a.findings.length} change${a.findings.length === 1 ? "" : "s"}`, level: "info" };
+  }
+  if (a.status === "same") return { text: "No changes found", level: "info" };
+  if (a.status === "unknown-new") return { text: "Be the first to share", level: "info" };
+  return { text: "Update available", level: "info" };
+}

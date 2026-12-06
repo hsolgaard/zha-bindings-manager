@@ -101,7 +101,7 @@
     return has.zha && has.zigbee2mqtt;
   }
   var CARD_VERSION = "1.15.0b1";
-  var BUILD_TAG = true ? "" : "";
+  var BUILD_TAG = true ? "firmware-updates@cfd55cf" : "";
   var GUIDE_URL = ZIGBEE_SYSTEM === "zigbee2mqtt" ? "https://lab.solgaard.uk/zigbee-network-manager/" : "https://lab.solgaard.uk/zha-bindings-manager/";
   var CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
   var DEFAULT_BINDABLE_OUT_CLUSTERS = [5, 6, 8, 258, 768];
@@ -2105,26 +2105,26 @@
         }
       }
       const own = await this.fetchClusters(ieee).catch(() => []);
-      const ownName = (cid) => {
-        const c = own.find((x) => x.id === cid && !/^0x/.test(x.name));
-        return c ? c.name : this._nameOf(cid);
+      const ownName = (cid2) => {
+        const c = own.find((x) => x.id === cid2 && !/^0x/.test(x.name));
+        return c ? c.name : this._nameOf(cid2);
       };
       for (const ep of eps) {
         const desc = await this.simpleDescriptor(ieee, ep);
         if (!desc) throw new Error(`endpoint ${ep} didn't answer`);
         const epOut = { id: ep, profile: hex(desc.profileId), device_type: hex(desc.deviceId), in_clusters: {}, out_clusters: {} };
-        for (const cid of desc.inClusterList || []) {
-          const names = ZCL_NAMES[cid] || [null, {}, {}, {}];
+        for (const cid2 of desc.inClusterList || []) {
+          const names = ZCL_NAMES[cid2] || [null, {}, {}, {}];
           const attrName = (id) => names[1][id] || GLOBAL_ATTRS[id] || hex(id);
-          const key = hex(cid);
-          const entry = { cluster_id: cid, title: names[0] || ownName(cid), name: names[0] || ownName(cid), attributes: {}, commands_received: {}, commands_generated: {} };
-          const attrs = await this._discoverAttributes(ieee, ep, cid).catch(() => null);
+          const key = hex(cid2);
+          const entry = { cluster_id: cid2, title: names[0] || ownName(cid2), name: names[0] || ownName(cid2), attributes: {}, commands_received: {}, commands_generated: {} };
+          const attrs = await this._discoverAttributes(ieee, ep, cid2).catch(() => null);
           (attrs || []).forEach((a) => {
             const row = { attribute_id: a.id, attribute_name: attrName(a.id) };
             if (a.access != null) row.access = ACCESS(a.access);
             entry.attributes[hex(a.id)] = row;
           });
-          if (cid === 0) {
+          if (cid2 === 0) {
             const values = await this._readBasic(ieee, ep, [3, 6, 16384]).catch(() => ({}));
             Object.entries(values).forEach(([id, v]) => {
               const k = hex(Number(id));
@@ -2133,9 +2133,9 @@
           }
           epOut.in_clusters[key] = entry;
         }
-        for (const cid of desc.outClusterList || []) {
-          const names = ZCL_NAMES[cid] || [null];
-          epOut.out_clusters[hex(cid)] = { cluster_id: cid, title: names[0] || ownName(cid), name: names[0] || ownName(cid) };
+        for (const cid2 of desc.outClusterList || []) {
+          const names = ZCL_NAMES[cid2] || [null];
+          epOut.out_clusters[hex(cid2)] = { cluster_id: cid2, title: names[0] || ownName(cid2), name: names[0] || ownName(cid2) };
         }
         endpoints.push(epOut);
       }
@@ -4085,6 +4085,7 @@
     { id: "watch", label: "If it loses one", show: false, needs: "watch", title: "What happens when it loses a binding: Off, Tell me or Put back automatically." },
     { id: "lastScan", label: "Last scan", show: true, needs: null, title: "When its bindings were last read, and how it answered." },
     { id: "ota", label: "OTA server", show: true, needs: "ota", title: "The device it asks for firmware updates. It should be the coordinator. Click a cell to check it." },
+    { id: "update", label: "Update", show: true, needs: null, title: "A firmware update Home Assistant offers, and what the community found it changes. Click to see." },
     { id: "firmware", label: "Firmware", show: false, needs: null, title: "Firmware version, from Home Assistant's device registry." },
     { id: "quirk", label: "Quirk", show: false, needs: "zha", title: "The ZHA quirk that adapts the device, if any. Point at it for the full name." },
     { id: "lqi", label: "LQI", show: false, needs: "zha", title: `Link quality of the last message ${PRODUCT.system} received from it (0\u2013255, higher is better).` },
@@ -4249,6 +4250,7 @@
     </div>
   </div>
   <div id="status" class="status" style="display:none"></div>
+  <div id="firmware-banner" class="stale-banner fw-banner" style="display:none"></div>
 
   <div id="view-scanner" class="view${IS_SCANNER ? " active" : ""}"></div>
   <div id="view-graph" class="view${IS_SCANNER ? "" : " active"}">
@@ -5050,38 +5052,38 @@
   }
   var plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   var list = (names) => names.join(", ");
-  function groupSupportSummary(res, clusterLabel2, groupName) {
+  function groupSupportSummary(res, clusterLabel3, groupName) {
     if (!res.total) {
       return {
         level: "empty",
-        text: `${groupName} has no members yet, so nothing will act on ${clusterLabel2} commands sent to it.`
+        text: `${groupName} has no members yet, so nothing will act on ${clusterLabel3} commands sent to it.`
       };
     }
     const known = res.supported.length + res.unsupported.length;
     const unknownNote = res.unknown.length ? ` Not checked yet: ${list(res.unknown)}.` : "";
     if (!known) {
-      return { level: "unknown", text: `Checking which devices in ${groupName} support ${clusterLabel2}\u2026` };
+      return { level: "unknown", text: `Checking which devices in ${groupName} support ${clusterLabel3}\u2026` };
     }
     if (!res.unsupported.length) {
       return {
         level: "ok",
-        text: `${res.supported.length === res.total ? res.total === 1 ? "The device" : `All ${res.total} devices` : plural(res.supported.length, "device", "devices")} in ${groupName} support${res.supported.length === 1 ? "s" : ""} ${clusterLabel2}.${unknownNote}`
+        text: `${res.supported.length === res.total ? res.total === 1 ? "The device" : `All ${res.total} devices` : plural(res.supported.length, "device", "devices")} in ${groupName} support${res.supported.length === 1 ? "s" : ""} ${clusterLabel3}.${unknownNote}`
       };
     }
     if (!res.supported.length) {
       return {
         level: "warning",
-        text: `No device in ${groupName} supports ${clusterLabel2} (${list(res.unsupported)}). The binding can still be made, but nothing in the group will act on these commands.${unknownNote}`
+        text: `No device in ${groupName} supports ${clusterLabel3} (${list(res.unsupported)}). The binding can still be made, but nothing in the group will act on these commands.${unknownNote}`
       };
     }
     return {
       level: "info",
-      text: `${res.supported.length} of ${res.total} devices in ${groupName} support ${clusterLabel2} (${list(
+      text: `${res.supported.length} of ${res.total} devices in ${groupName} support ${clusterLabel3} (${list(
         res.supported
       )}). Not supported: ${list(res.unsupported)}, which will ignore these commands.${unknownNote}`
     };
   }
-  function groupSupportHealth(res, clusterLabel2, groupName) {
+  function groupSupportHealth(res, clusterLabel3, groupName) {
     if (!res.total) {
       return {
         level: "warning",
@@ -5096,17 +5098,17 @@
       return {
         level: "warning",
         code: "group_cluster_unsupported",
-        message: `No device in ${groupName} supports ${clusterLabel2}.`,
-        why: `The source sends ${clusterLabel2} commands to the group, but none of its members (${list(
+        message: `No device in ${groupName} supports ${clusterLabel3}.`,
+        why: `The source sends ${clusterLabel3} commands to the group, but none of its members (${list(
           res.unsupported
         )}) can act on them. The binding is valid but does nothing, and it uses one of the source's binding-table slots.`,
-        recommendation: `Remove this binding, or add a device that supports ${clusterLabel2} to the group.`
+        recommendation: `Remove this binding, or add a device that supports ${clusterLabel3} to the group.`
       };
     }
     return {
       level: "info",
       code: "group_cluster_partial",
-      message: `${res.supported.length} of ${res.total} devices in ${groupName} support ${clusterLabel2}.`,
+      message: `${res.supported.length} of ${res.total} devices in ${groupName} support ${clusterLabel3}.`,
       why: `Not supported: ${list(res.unsupported)}. Those devices ignore these commands, while the others act on them.`,
       recommendation: null
     };
@@ -5567,6 +5569,17 @@ a.btn { display:inline-block; text-decoration:none; }
 .pending-list { margin:0; padding-left:20px; }
 .status-warning { background: rgba(255,152,0,0.16); color: var(--primary-text-color); }
 .status .status-action { margin-left:8px; flex:0 0 auto; }
+.fw-banner { background: rgba(33,150,243,0.12); }
+.fw-tag { font-size:0.85em; padding:1px 6px; border-radius:10px; white-space:nowrap; }
+.fw-good { background: rgba(76,206,172,0.18); color:#2e9e83; }
+.fw-warn { background: rgba(255,179,0,0.2); color:#b26a00; }
+.fw-info { background: rgba(33,150,243,0.14); color: var(--primary-color, #03a9f4); }
+a.fw-tag { text-decoration:none; }
+.drawer-fw { border-left:3px solid var(--primary-color, #03a9f4); padding-left:10px; }
+.fw-findings { list-style:none; padding-left:0; margin:6px 0; }
+.fw-findings li { margin:3px 0; }
+.fw-findings li.fw-good { background:none; color: inherit; }
+.fw-findings li.fw-bad { color:#b26a00; }
 .stale-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 .stale-row > span { flex: 1 1 260px; }
 .lost-banner { background: rgba(219,68,55,0.10); }
@@ -6073,6 +6086,301 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
   .capexp-mode-btn { width: 100%; }
 }
 `;
+
+  // src/firmware-updates.js
+  function fileVersionInt(v) {
+    if (typeof v === "number") return Number.isInteger(v) && v >= 0 ? v : null;
+    if (typeof v !== "string") return null;
+    const s = v.trim();
+    if (/^0x[0-9a-f]{1,8}$/i.test(s)) return parseInt(s, 16);
+    if (/^\d{1,10}$/.test(s)) return Number(s);
+    return null;
+  }
+  function updateInfo(hass, deviceRegId) {
+    if (!hass || !deviceRegId || !hass.entities || !hass.states) return null;
+    for (const [entityId, ent] of Object.entries(hass.entities)) {
+      if (!entityId.startsWith("update.") || !ent || ent.device_id !== deviceRegId) continue;
+      const st = hass.states[entityId];
+      if (!st) continue;
+      const a = st.attributes || {};
+      const installed = a.installed_version != null ? String(a.installed_version) : null;
+      const latest = a.latest_version != null ? String(a.latest_version) : null;
+      return {
+        entityId,
+        installed,
+        latest,
+        installedInt: fileVersionInt(installed),
+        latestInt: fileVersionInt(latest),
+        available: st.state === "on" && !!latest && latest !== installed,
+        inProgress: a.in_progress === true || typeof a.in_progress === "number" || typeof a.update_percentage === "number",
+        releaseUrl: a.release_url || null,
+        releaseSummary: a.release_summary || null
+      };
+    }
+    return null;
+  }
+  function deviceDocUrl(manufacturerSlug, modelSlug) {
+    return `https://raw.githubusercontent.com/${CAPABILITY_DB_REPO}/main/data/${manufacturerSlug}/${modelSlug}.json`;
+  }
+  function versionPairs(deviceDoc) {
+    const pairs = /* @__PURE__ */ new Map();
+    for (const o of deviceDoc && deviceDoc.observations || []) {
+      const id = o && o.identity || {};
+      const n = fileVersionInt(id.registry_firmware);
+      if (n == null || !id.sw_build_id) continue;
+      if (!pairs.has(n)) pairs.set(n, /* @__PURE__ */ new Set());
+      pairs.get(n).add(String(id.sw_build_id));
+    }
+    return pairs;
+  }
+  function entriesForVersion(entries, versionInt, pairs) {
+    if (versionInt == null) return [];
+    return (entries || []).filter((e) => sameVersion(e.firmware, versionInt, pairs));
+  }
+  function sameVersion(name, versionInt, pairs) {
+    if (versionInt == null || name == null) return false;
+    if (fileVersionInt(name) === versionInt) return true;
+    const names = pairs && pairs.get(versionInt);
+    return !!names && names.has(String(name));
+  }
+  var hex43 = (n) => `0x${Number(n).toString(16).padStart(4, "0")}`;
+  var cid = (c) => typeof c === "number" ? hex43(c) : String(c).toLowerCase();
+  var IN_MEANING = {
+    "0x0004": "can be added to groups",
+    "0x0005": "supports scenes",
+    "0x0006": "can be switched on and off",
+    "0x0008": "can be dimmed",
+    "0x0019": "acts as a firmware update server for other devices",
+    "0x0020": "supports poll control (a battery device checks in on a schedule)",
+    "0x0102": "can be controlled as a blind or cover",
+    "0x0201": "works as a thermostat",
+    "0x0202": "has fan control",
+    "0x0300": "supports colour control",
+    "0x0400": "reports light level",
+    "0x0402": "reports temperature",
+    "0x0405": "reports humidity",
+    "0x0406": "reports occupancy",
+    "0x0500": "works as an alarm or contact sensor",
+    "0x0702": "reports energy use",
+    "0x0b04": "reports power, voltage and current",
+    "0x0b05": "reports diagnostics"
+  };
+  var OUT_MEANING = {
+    "0x0005": "can recall scenes on other devices directly",
+    "0x0006": "can switch other devices on and off directly",
+    "0x0008": "can dim other devices directly",
+    "0x0102": "can control blinds directly",
+    "0x0300": "can change other lights' colour directly"
+  };
+  var COMMAND_MEANING = {
+    "0x0006:66": "can switch itself off after a set time",
+    "0x0006:64": "supports switching off with an effect",
+    "0x0006:65": "can recall its last state when switched on",
+    "0x0008:7": "supports stopping a dim part-way"
+  };
+  var GOOD_TO_LOSE_IN = /* @__PURE__ */ new Set(["0x0019"]);
+  var QUIET_OUT = /* @__PURE__ */ new Set(["0x0000", "0x0003", "0x0019", "0x000a"]);
+  var QUIET_IN = /* @__PURE__ */ new Set(["0x0000", "0x0003", "0xfc57"]);
+  var isMaker = (c) => /^0x[0-9a-f]{4}$/.test(c) && parseInt(c, 16) >= 64512;
+  var bindable = (outs) => (outs || []).map(cid).filter((c) => OUT_MEANING[c]);
+  function clusterLabel2(entry, c, nameFor) {
+    const fromEntry = entry && entry.clusters && entry.clusters[c] && entry.clusters[c].name;
+    return nameFor && nameFor(c) || fromEntry || c;
+  }
+  function compareFirmware(fromEntries, toEntries, { nameFor = null } = {}) {
+    const byEp = (list3) => {
+      const m = /* @__PURE__ */ new Map();
+      for (const e of list3 || []) if (Number(e.endpoint) !== 242 && !m.has(Number(e.endpoint))) m.set(Number(e.endpoint), e);
+      return m;
+    };
+    const A = byEp(fromEntries);
+    const B = byEp(toEntries);
+    const out = [];
+    if (!A.size || !B.size) return out;
+    const allEps = /* @__PURE__ */ new Set([...A.keys(), ...B.keys()]);
+    for (const [ep, b] of B) {
+      const a = A.get(ep);
+      if (!a) {
+        const binds = bindable(b.out_clusters);
+        out.push({
+          kind: "endpoint",
+          change: "added",
+          endpoint: ep,
+          good: binds.length > 0,
+          text: binds.length ? `New endpoint ${ep}: ${binds.map((c) => OUT_MEANING[c]).join(", ")}` : `New endpoint ${ep}`
+        });
+        continue;
+      }
+      for (const [side, meaning, quiet] of [
+        ["in_clusters", IN_MEANING, QUIET_IN],
+        ["out_clusters", OUT_MEANING, QUIET_OUT]
+      ]) {
+        const ca = new Set((a[side] || []).map(cid));
+        const cb = new Set((b[side] || []).map(cid));
+        for (const c of cb) {
+          if (ca.has(c) || quiet.has(c)) continue;
+          const words = meaning[c];
+          const bad = side === "in_clusters" && GOOD_TO_LOSE_IN.has(c);
+          out.push({
+            kind: "cluster",
+            change: "added",
+            endpoint: ep,
+            cluster: c,
+            side,
+            good: !bad && !!words,
+            bad,
+            text: words ? `${cap(words)}` : side === "in_clusters" && isMaker(c) ? `Adds the maker's own settings (cluster ${c})` : `Adds ${clusterLabel2(b, c, nameFor)}`
+          });
+        }
+        for (const c of ca) {
+          if (cb.has(c) || quiet.has(c)) continue;
+          const words = meaning[c];
+          const good = side === "in_clusters" && GOOD_TO_LOSE_IN.has(c);
+          out.push({
+            kind: "cluster",
+            change: "removed",
+            endpoint: ep,
+            cluster: c,
+            side,
+            good,
+            bad: !good && !!words,
+            text: good ? `No longer ${words}, so it can't hold up other devices' updates` : words ? `No longer ${words}` : `Drops ${clusterLabel2(a, c, nameFor)}`
+          });
+        }
+      }
+      for (const [c, cb] of Object.entries(b.clusters || {})) {
+        const key = cid(c);
+        const ca = a.clusters && (a.clusters[c] || a.clusters[key]);
+        if (!ca) continue;
+        const checked = (ca.commands_received_scan_count || 0) > 0;
+        if (checked) {
+          const before = new Map((ca.commands_received || []).map((r) => [Number(r.id), r]));
+          for (const r of cb.commands_received || []) {
+            if (!r.present || r.conflicting) continue;
+            const old = before.get(Number(r.id));
+            if (old && old.present) continue;
+            const words = COMMAND_MEANING[`${key}:${Number(r.id)}`];
+            out.push({
+              kind: "command",
+              change: "added",
+              endpoint: ep,
+              cluster: key,
+              good: true,
+              text: words ? `${cap(words)}` : `${clusterLabel2(b, key, nameFor)}: accepts "${r.name || `command ${r.id}`}"`
+            });
+          }
+          if ((cb.commands_received_scan_count || 0) > 0) {
+            const after = new Map((cb.commands_received || []).map((r) => [Number(r.id), r]));
+            for (const r of ca.commands_received || []) {
+              if (!r.present || r.conflicting) continue;
+              const now = after.get(Number(r.id));
+              if (!now || now.present) continue;
+              out.push({
+                kind: "command",
+                change: "removed",
+                endpoint: ep,
+                cluster: key,
+                bad: true,
+                text: `${clusterLabel2(a, key, nameFor)}: no longer accepts "${r.name || `command ${r.id}`}"`
+              });
+            }
+          }
+        }
+        const attrsA = ca.attributes_confirmed || [];
+        if (attrsA.length) {
+          const ids2 = new Set(attrsA.map((x) => Number(x.id)));
+          const added = (cb.attributes_confirmed || []).filter((x) => !ids2.has(Number(x.id)) && Number(x.id) < 65520);
+          if (added.length) {
+            const names = added.map((x) => {
+              const n = x.resolved_name || x.name;
+              return n && !/^(0x)?[0-9a-f]+$/i.test(n) ? n.replace(/_/g, " ") : `setting ${hex43(x.id)}`;
+            });
+            out.push({
+              kind: "attribute",
+              change: "added",
+              endpoint: ep,
+              cluster: key,
+              good: true,
+              text: `${isMaker(key) ? "Maker's own settings" : clusterLabel2(b, key, nameFor)}: ${added.length} new setting${added.length === 1 ? "" : "s"} or reading${added.length === 1 ? "" : "s"} (${names.join(", ")})`
+            });
+          }
+        }
+      }
+    }
+    for (const [ep, a] of A) {
+      if (B.has(ep)) continue;
+      const binds = bindable(a.out_clusters);
+      out.push({ kind: "endpoint", change: "removed", endpoint: ep, bad: true, text: `Endpoint ${ep} is gone${binds.length ? ` (it ${binds.map((c) => OUT_MEANING[c]).join(", ")})` : ""}` });
+    }
+    const merged = /* @__PURE__ */ new Map();
+    for (const f of out) {
+      const k = f.kind === "endpoint" ? `${f.kind}|${f.change}|${f.endpoint}` : `${f.kind}|${f.change}|${f.text}`;
+      if (merged.has(k)) merged.get(k).endpoints.push(f.endpoint);
+      else merged.set(k, { ...f, endpoints: [f.endpoint] });
+    }
+    const list2 = [...merged.values()].map((f) => {
+      if (f.kind === "endpoint" || allEps.size < 2) return f;
+      const eps = [...new Set(f.endpoints)].sort((x, y) => x - y);
+      const shared = [...allEps].filter((e) => A.has(e) && B.has(e));
+      const label = eps.length === shared.length && eps.length > 1 ? "every endpoint" : eps.length === 1 ? `endpoint ${eps[0]}` : `endpoints ${eps.slice(0, -1).join(", ")} and ${eps[eps.length - 1]}`;
+      return { ...f, text: `${f.text} (${label})` };
+    });
+    const rank = (f) => f.bad ? 0 : f.kind === "endpoint" ? 1 : f.kind === "command" ? 2 : f.kind === "cluster" ? 3 : 4;
+    return list2.sort((x, y) => rank(x) - rank(y) || x.endpoint - y.endpoint);
+  }
+  function cap(s) {
+    return s ? s[0].toUpperCase() + s.slice(1) : s;
+  }
+  function issueFindings(knownIssuesDoc, key, fromInt, toInt, pairs = null) {
+    const dev = knownIssuesDoc && knownIssuesDoc.devices && knownIssuesDoc.devices[key];
+    const out = [];
+    if (!dev || toInt == null) return out;
+    for (const issue of dev.issues || []) {
+      const rows = issue.firmware || [];
+      const onTo = rows.find((r) => sameVersion(r.firmware, toInt, pairs));
+      const onFrom = fromInt != null ? rows.find((r) => sameVersion(r.firmware, fromInt, pairs)) : null;
+      const reports = (r) => `${r.bad} report${r.bad === 1 ? "" : "s"}`;
+      if (onTo && onTo.bad > 0) {
+        out.push({ kind: "issue", change: "problem", bad: true, issueId: issue.id, text: `Reported problem: ${issue.title} (${reports(onTo)} on this version${issue.confirmed ? "" : ", not confirmed"})` });
+      } else if (onFrom && onFrom.bad > 0 && onTo && onTo.good > 0) {
+        out.push({ kind: "issue", change: "fixed", good: true, issueId: issue.id, text: `Fixes a reported problem: ${issue.title.charAt(0).toLowerCase()}${issue.title.slice(1)} (${onTo.good} good report${onTo.good === 1 ? "" : "s"} on this version)` });
+      }
+    }
+    return out;
+  }
+  function assessUpdate({ info, entries, pairs, knownIssues, key, nameFor }) {
+    if (!info || !info.available) return null;
+    const nameOf = (n) => pairs && pairs.get(n) ? [...pairs.get(n)][0] : null;
+    const base = { info, findings: [], status: "no-model", names: { from: nameOf(info.installedInt), to: nameOf(info.latestInt) } };
+    if (!entries || !entries.length) return base;
+    if (info.latestInt == null || info.installedInt == null) return { ...base, status: "unmatched" };
+    const toEntries = entriesForVersion(entries, info.latestInt, pairs);
+    const fromEntries = entriesForVersion(entries, info.installedInt, pairs);
+    const issues = issueFindings(knownIssues, key, info.installedInt, info.latestInt, pairs);
+    if (!toEntries.length) return { ...base, findings: issues, status: issues.length ? "findings" : "unknown-new" };
+    let diff = fromEntries.length ? compareFirmware(fromEntries, toEntries, { nameFor }) : [];
+    if (issues.some((f) => f.change === "fixed" && f.issueId === "scan:ota_server")) {
+      diff = diff.filter((f) => !(f.kind === "cluster" && f.cluster === "0x0019" && f.side === "in_clusters" && f.change === "removed"));
+    }
+    const findings = [...issues.filter((f) => f.bad), ...issues.filter((f) => !f.bad), ...diff];
+    if (!fromEntries.length) return { ...base, findings, status: findings.length ? "findings" : "unmatched", fromUnknown: true };
+    return { ...base, findings, status: findings.length ? "findings" : "same" };
+  }
+  function updateTag(a) {
+    if (!a) return null;
+    const bad = a.findings.find((f) => f.bad && f.kind === "issue");
+    if (bad) return { text: "Reported problem", level: "warn" };
+    if (a.status === "findings") {
+      const good = a.findings.filter((f) => f.good).length;
+      const lost = a.findings.filter((f) => f.bad).length;
+      if (good && !lost) return { text: `${good} improvement${good === 1 ? "" : "s"}`, level: "good" };
+      if (lost && !good) return { text: `${lost} thing${lost === 1 ? "" : "s"} removed`, level: "warn" };
+      return { text: `${a.findings.length} change${a.findings.length === 1 ? "" : "s"}`, level: "info" };
+    }
+    if (a.status === "same") return { text: "No changes found", level: "info" };
+    if (a.status === "unknown-new") return { text: "Be the first to share", level: "info" };
+    return { text: "Update available", level: "info" };
+  }
 
   // src/unbind-errors.js
   function toolkitErrorText(err) {
@@ -6853,6 +7161,7 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
         this._loadAll();
         this._subscribeRegistry();
       }
+      this._fwMaybeRefresh();
     }
     get hass() {
       return this._hass;
@@ -8319,6 +8628,238 @@ Cancel \u2014 keep using this browser only`
         el.style.display = "none";
       });
     }
+    // -------------------------------------------------------------------
+    // Firmware updates: "should I install it?" (1.16.0)
+    // Whether there's an update comes from Home Assistant's update entity for
+    // the device, only. What it changes comes from the community database,
+    // where both versions can be matched exactly (src/firmware-updates.js).
+    // -------------------------------------------------------------------
+    /** Cheap check on every hass update: recompute only when an update
+     *  entity's versions change, or the device list does. */
+    _fwMaybeRefresh() {
+      if (IS_SCANNER || !this._hass || !this._loaded) return;
+      const h = this._hass;
+      if (h.entities !== this._fwEntitiesRef) {
+        this._fwEntitiesRef = h.entities;
+        this._fwEntityIds = Object.keys(h.entities || {}).filter((id) => id.startsWith("update."));
+      }
+      const sig = this._devices.length + "|" + (this._fwEntityIds || []).map((id) => {
+        const st = h.states[id];
+        return st ? `${id}=${st.state}:${st.attributes.installed_version}:${st.attributes.latest_version}:${st.attributes.in_progress}` : id;
+      }).join(",");
+      if (sig === this._fwSig) return;
+      this._fwSig = sig;
+      clearTimeout(this._fwTimer);
+      this._fwTimer = setTimeout(() => this._fwRefresh(), 500);
+    }
+    async _fwFetchJson(url, memo) {
+      if (!this._fwDocs) this._fwDocs = /* @__PURE__ */ new Map();
+      const hit = this._fwDocs.get(url);
+      if (hit && Date.now() - hit.at < 6 * 3600 * 1e3) return hit.doc;
+      try {
+        const res = await fetch(url, { cache: "no-store" });
+        const doc = res.ok ? await res.json() : null;
+        this._fwDocs.set(url, { doc, at: Date.now() });
+        return doc;
+      } catch (e) {
+        return hit ? hit.doc : null;
+      }
+    }
+    async _fwRefresh() {
+      if (this._fwBusy) {
+        this._fwAgain = true;
+        return;
+      }
+      this._fwBusy = true;
+      try {
+        const pending = [];
+        for (const d of this._devices) {
+          if (this._isRemovedDevice(d.ieee) || d.device_type === "Coordinator") continue;
+          const reg = this._haDeviceRegistryEntry(d.ieee);
+          const info = reg ? updateInfo(this._hass, reg.id) : null;
+          if (info) pending.push({ d, info });
+        }
+        const fw = /* @__PURE__ */ new Map();
+        if (pending.some((p) => p.info.available)) {
+          let index = this._capExpIndex;
+          if (!index) {
+            try {
+              index = await fetchCapabilityIndex();
+              this._capExpIndex = index;
+            } catch (e) {
+              index = null;
+            }
+          }
+          const repo = `https://raw.githubusercontent.com/${CAPABILITY_DB_REPO}/main/data`;
+          const knownIssues = await this._fwFetchJson(`${repo}/known-issues.json`);
+          if (!this._z2mModels) fetchZ2mModels().then((m) => this._z2mModels = m).catch(() => {
+          });
+          for (const { d, info } of pending) {
+            if (!info.available) {
+              fw.set(normIeee(d.ieee), { info, upToDate: true });
+              continue;
+            }
+            const m = index ? matchLocalDevices([d], index)[0] : null;
+            const key = m ? `${m.manufacturerSlug}/${m.modelSlug}` : null;
+            const doc = m ? await this._fwFetchJson(deviceDocUrl(m.manufacturerSlug, m.modelSlug)) : null;
+            const a = assessUpdate({
+              info,
+              entries: m ? m.entries : [],
+              pairs: versionPairs(doc),
+              knownIssues,
+              key,
+              nameFor: (c) => {
+                const n = clusterName(c);
+                return /^Cluster 0x/.test(n) ? null : n;
+              }
+            });
+            fw.set(normIeee(d.ieee), { ...a, key, tag: updateTag(a) });
+          }
+        } else {
+          for (const { d, info } of pending) fw.set(normIeee(d.ieee), { info, upToDate: !info.available });
+        }
+        this._fw = fw;
+      } finally {
+        this._fwBusy = false;
+      }
+      this._renderFirmwareBanner();
+      if (this._view === "devices") this._renderDevicesTab();
+      if (this._drawerIeee) this._renderDrawer();
+      if (this._fwAgain) {
+        this._fwAgain = false;
+        this._fwRefresh();
+      }
+    }
+    /** Devices with an update Home Assistant offers, most important first. */
+    _fwOffered() {
+      const out = [];
+      for (const [ieee, a] of this._fw || []) {
+        if (!a || !a.info || !a.info.available) continue;
+        const d = this._devices.find((x) => normIeee(x.ieee) === ieee);
+        if (!d) continue;
+        out.push({ d, a, rank: { warn: 0, good: 1, info: 2 }[a.tag && a.tag.level || "info"] });
+      }
+      return out.sort((x, y) => x.rank - y.rank || this._deviceLabel(x.d).localeCompare(this._deviceLabel(y.d)));
+    }
+    _fwVersionText(v, name = null) {
+      if (v == null) return "?";
+      if (name) return `${name} (${v})`;
+      const n = typeof v === "string" && /^0x/i.test(v) ? parseInt(v, 16) : null;
+      return n != null && !Number.isNaN(n) ? `${v} (${n})` : String(v);
+    }
+    _renderFirmwareBanner() {
+      const el = this._q("#firmware-banner");
+      if (!el) return;
+      const list2 = this._fwOffered();
+      const key = list2.map((x) => `${normIeee(x.d.ieee)}@${x.a.info.latest}`).join(",");
+      let dismissed = null;
+      try {
+        dismissed = localStorage.getItem("zbm-firmware-dismissed");
+      } catch (e) {
+      }
+      if (!list2.length || dismissed === key) {
+        el.style.display = "none";
+        el.innerHTML = "";
+        return;
+      }
+      const known = list2.filter((x) => x.a.status === "findings" || x.a.status === "same");
+      const firsts = list2.filter((x) => x.a.status === "unknown-new").length;
+      const shown = list2.slice(0, 4);
+      const items = shown.map(
+        (x) => `<a href="#" class="fw-banner-dev" data-fw-ieee="${escapeHtml(x.d.ieee)}">${escapeHtml(this._deviceLabel(x.d))}</a>${x.a.tag ? ` <span class="fw-tag fw-${escapeHtml(x.a.tag.level)}">${escapeHtml(x.a.tag.text)}</span>` : ""}`
+      ).join(", ");
+      const more = list2.length > shown.length ? ` and ${list2.length - shown.length} more` : "";
+      const lead = `<strong>Firmware update${list2.length === 1 ? "" : "s"} for ${list2.length} device${list2.length === 1 ? "" : "s"}</strong>`;
+      const why = known.length ? ` The community has scanned ${known.length === list2.length ? list2.length === 1 ? "it" : "them" : `${known.length} of them`} before and after: see what changes before you install.` : firsts ? " Nobody has shared a scan of the new version yet: be the first, after you update." : "";
+      el.innerHTML = `<div class="stale-row fw-row">
+        <span>\u2B06 ${lead}: ${items}${more}.${why} <span class="muted">Offered by Home Assistant.</span></span>
+        <button class="btn btn-small btn-primary" id="btn-fw-show">Show</button>
+        <button class="btn btn-small" id="btn-fw-dismiss" title="Hide until another update appears">Dismiss</button>
+      </div>`;
+      el.style.display = "";
+      this._qa("#firmware-banner .fw-banner-dev").forEach(
+        (a) => a.addEventListener("click", (e) => {
+          e.preventDefault();
+          const d = this._devices.find((x) => x.ieee === a.dataset.fwIeee);
+          if (d) this._openDeviceDrawer(d);
+        })
+      );
+      const show = this._q("#btn-fw-show");
+      if (show)
+        show.addEventListener("click", () => {
+          if (!this._deviceColumns) this._deviceColumns = defaultColumns();
+          if (this._deviceColumns.hidden.includes("update")) this._deviceColumns = { ...this._deviceColumns, hidden: this._deviceColumns.hidden.filter((i) => i !== "update") };
+          this._devicesSort = { key: "update", dir: 1 };
+          this._switchView("devices");
+        });
+      const dis = this._q("#btn-fw-dismiss");
+      if (dis)
+        dis.addEventListener("click", () => {
+          try {
+            localStorage.setItem("zbm-firmware-dismissed", key);
+          } catch (e) {
+          }
+          el.style.display = "none";
+        });
+    }
+    _fwUpdateCell(d) {
+      const a = this._fw && this._fw.get(normIeee(d.ieee));
+      if (!a) return { html: "", sort: null };
+      if (a.info.inProgress) return { html: `<span class="muted">Updating\u2026</span>`, sort: 3 };
+      if (!a.info.available) return { html: `<span class="muted">Up to date</span>`, sort: 4, title: `Installed: ${a.info.installed || "?"}` };
+      const tag = a.tag || { text: "Update available", level: "info" };
+      const rank = { warn: 0, good: 1, info: 2 }[tag.level];
+      const title = [`Home Assistant offers ${this._fwVersionText(a.info.latest, a.names && a.names.to)} (installed: ${this._fwVersionText(a.info.installed, a.names && a.names.from)}).`, ...(a.findings || []).map((f) => `\u2022 ${f.text}`)].join("\n");
+      return {
+        html: `<a href="#" class="src-link fw-tag fw-${escapeHtml(tag.level)}" data-ieee="${escapeHtml(d.ieee)}">${escapeHtml(tag.text)}</a>`,
+        sort: rank,
+        title
+      };
+    }
+    _fwZ2mLink(d) {
+      const code = this._z2mModels ? z2mProductCode(this._z2mModels, d.manufacturer, d.model, { ambiguous: AMBIGUOUS_TUYA_MODELS.includes(d.model) }) : null;
+      if (code) return `https://www.zigbee2mqtt.io/devices/${encodeURIComponent(code.replace(/\//g, "_"))}.html`;
+      return d.model ? `https://www.zigbee2mqtt.io/supported-devices/#s=${encodeURIComponent(d.model)}` : null;
+    }
+    _drawerFirmwareHtml(d) {
+      const a = this._fw && this._fw.get(normIeee(d.ieee));
+      if (!a || !a.info || !a.info.available) return "";
+      const info = a.info;
+      const haUrl = deviceHaUrl(d);
+      const z2m = this._fwZ2mLink(d);
+      const findings = a.findings || [];
+      const icon = (f) => f.bad ? "\u26A0" : f.good ? "\u2713" : "\u2022";
+      let body = "";
+      if (a.status === "findings" || a.status === "same") {
+        body = findings.length ? `<p>What changes, from scans the community shared of both versions:</p>
+           <ul class="fw-findings">${findings.map((f) => `<li class="${f.bad ? "fw-bad" : f.good ? "fw-good" : ""}">${icon(f)} ${escapeHtml(f.text)}</li>`).join("")}</ul>` : `<p>The community has scanned both versions and found no difference in what it can do.</p>`;
+        if (a.fromUnknown) body += `<p class="hint">Nobody has shared a scan of the version you have, so this is what the new version can do, not what's new.</p>`;
+      } else if (a.status === "unknown-new") {
+        body = `${findings.length ? `<ul class="fw-findings">${findings.map((f) => `<li class="${f.bad ? "fw-bad" : "fw-good"}">${icon(f)} ${escapeHtml(f.text)}</li>`).join("")}</ul>` : ""}
+        <p><strong>Be the first:</strong> nobody has shared a scan of this version yet. After you update, check and share its capabilities, so the next person knows what it changes.</p>
+        <button class="btn btn-small" id="drawer-fw-share">Check and share capabilities\u2026</button>`;
+      } else if (a.status === "unmatched") {
+        body = `<p class="hint">The community database has this model, but the versions can't be matched exactly, so it doesn't guess what changes. A scan after you update fixes that.</p>
+        <button class="btn btn-small" id="drawer-fw-share">Check and share capabilities\u2026</button>`;
+      } else {
+        body = `<p class="hint">This model isn't in the community database yet. Sharing a scan before and after you update shows everyone what the update changes.</p>
+        <button class="btn btn-small" id="drawer-fw-share">Check and share capabilities\u2026</button>`;
+      }
+      return `<div class="drawer-section drawer-fw">
+      <div class="drawer-section-title">Firmware update available</div>
+      <p>Home Assistant offers <strong>${escapeHtml(this._fwVersionText(info.latest, a.names && a.names.to))}</strong>; you have ${escapeHtml(
+        this._fwVersionText(info.installed, a.names && a.names.from)
+      )}.
+        ${info.releaseUrl ? `<a href="${escapeHtml(info.releaseUrl)}" target="_blank" rel="noopener">Release notes</a>` : ""}</p>
+      ${info.releaseSummary ? `<p class="hint">${escapeHtml(info.releaseSummary)}</p>` : ""}
+      ${body}
+      <div class="dialog-actions">
+        ${haUrl ? `<a class="btn btn-small btn-primary" href="${escapeHtml(haUrl)}" target="_blank" rel="noopener" title="Install it from the device's page in Home Assistant">Install in Home Assistant</a>` : ""}
+        ${z2m ? `<a class="btn btn-small" href="${escapeHtml(z2m)}" target="_blank" rel="noopener" title="Zigbee2MQTT's page for this device often lists options and actions that newer firmware adds">Zigbee2MQTT's page</a>` : ""}
+      </div>
+      <p class="hint">Whether an update exists comes from Home Assistant${IS_ZHA ? "'s firmware providers" : ""}. Zigbee2MQTT's device page often mentions what newer firmware adds there, which can hint at what you'd gain.</p>
+    </div>`;
+    }
     _firmwareOf(d) {
       const reg = d && d.ieee ? this._haDeviceRegistryEntry(d.ieee) : null;
       return reg && reg.sw_version || "";
@@ -9202,6 +9743,8 @@ Cancel \u2014 keep using this browser only`
       this._groups = groups;
       this._loaded = true;
       this._saveKnownDevices();
+      this._fwSig = null;
+      this._fwMaybeRefresh();
       if (initial) {
         this._setStatus("success", `Loaded ${this._devices.length} devices, ${this._groups.length} groups.`);
       } else if (vanished.length && !quiet) {
@@ -12348,6 +12891,7 @@ Cancel \u2014 keep using this browser only`
       </div>
       ${this._drawerNameRoomHtml(d)}
       ${problems}
+      ${this._drawerFirmwareHtml(d)}
       ${this._drawerRepairedHtml(d)}
       <div class="drawer-section">
         <div class="drawer-section-title">Controls</div>
@@ -12464,6 +13008,11 @@ Cancel \u2014 keep using this browser only`
         } finally {
           this._refreshDrawer();
         }
+      });
+      on("#drawer-fw-share", () => {
+        this._drawerShareOpen = true;
+        this._renderDrawer();
+        this._scrollDrawerTo(".drawer-share");
       });
       on("#drawer-share", () => {
         this._drawerShareOpen = !this._drawerShareOpen;
@@ -14196,6 +14745,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
       const items = [];
       let addedAttrs = 0;
       diff.forEach((row) => {
+        if (row.onlyIn === "B") items.push(`${row.name && !/^0x/i.test(row.name) ? row.name : `Cluster ${row.clusterId}`} (new)`);
         (row.addedCommands || []).forEach((name) => items.push(name));
         (row.attributeChanges || []).forEach((a) => {
           if (a.change === "added") addedAttrs++;
@@ -15816,6 +16366,8 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
           const name = this._nameIfKnown(p.parent) || p.parent;
           return { html: `${escapeHtml(name)}${typeof p.lqi === "number" ? ` <span class="muted">(LQI ${p.lqi})</span>` : ""}`, sort: name };
         }
+        case "update":
+          return this._fwUpdateCell(d);
         case "community": {
           if (!d.manufacturer && !d.model) return plain(null);
           if (!this._capExpIndex) return { html: `<span class="muted">${this._capExpError ? "Couldn't load" : "Checking\u2026"}</span>`, sort: null };

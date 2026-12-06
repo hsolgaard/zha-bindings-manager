@@ -188,6 +188,17 @@ a.btn { display:inline-block; text-decoration:none; }
 .pending-list { margin:0; padding-left:20px; }
 .status-warning { background: rgba(255,152,0,0.16); color: var(--primary-text-color); }
 .status .status-action { margin-left:8px; flex:0 0 auto; }
+.fw-banner { background: rgba(33,150,243,0.12); }
+.fw-tag { font-size:0.85em; padding:1px 6px; border-radius:10px; white-space:nowrap; }
+.fw-good { background: rgba(76,206,172,0.18); color:#2e9e83; }
+.fw-warn { background: rgba(255,179,0,0.2); color:#b26a00; }
+.fw-info { background: rgba(33,150,243,0.14); color: var(--primary-color, #03a9f4); }
+a.fw-tag { text-decoration:none; }
+.drawer-fw { border-left:3px solid var(--primary-color, #03a9f4); padding-left:10px; }
+.fw-findings { list-style:none; padding-left:0; margin:6px 0; }
+.fw-findings li { margin:3px 0; }
+.fw-findings li.fw-good { background:none; color: inherit; }
+.fw-findings li.fw-bad { color:#b26a00; }
 .stale-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 .stale-row > span { flex: 1 1 260px; }
 .lost-banner { background: rgba(219,68,55,0.10); }

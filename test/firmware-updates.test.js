@@ -1,0 +1,142 @@
+import { describe, it, expect } from "vitest";
+import fs from "fs";
+import {
+  fileVersionInt,
+  updateInfo,
+  versionPairs,
+  entriesForVersion,
+  compareFirmware,
+  issueFindings,
+  assessUpdate,
+  updateTag,
+} from "../src/firmware-updates.js";
+
+const fx = (n) => JSON.parse(fs.readFileSync(new URL(`./fixtures/${n}`, import.meta.url)));
+const entries = fx("fw-zbm5-3c-entries.json");
+const doc = fx("fw-zbm5-3c-device.json");
+const issues = fx("fw-zbm5-3c-issues.json");
+const KEY = "sonoff/zbm5-3c-80-86";
+
+describe("fileVersionInt", () => {
+  it("reads numbers, hex and decimal strings, and nothing else", () => {
+    expect(fileVersionInt(4102)).toBe(4102);
+    expect(fileVersionInt("0x00001006")).toBe(0x1006);
+    expect(fileVersionInt("4102")).toBe(4102);
+    expect(fileVersionInt("1.0.6")).toBeNull();
+    expect(fileVersionInt("v2")).toBeNull();
+    expect(fileVersionInt(null)).toBeNull();
+    expect(fileVersionInt(-1)).toBeNull();
+  });
+});
+
+describe("updateInfo", () => {
+  const hass = {
+    entities: { "update.sw_firmware": { device_id: "dev1" }, "light.x": { device_id: "dev1" } },
+    states: {
+      "update.sw_firmware": {
+        state: "on",
+        attributes: { installed_version: "0x00001006", latest_version: "0x00001100", release_url: "https://x" },
+      },
+    },
+  };
+  it("finds the device's update entity", () => {
+    const i = updateInfo(hass, "dev1");
+    expect(i.available).toBe(true);
+    expect(i.installedInt).toBe(0x1006);
+    expect(i.latestInt).toBe(0x1100);
+    expect(i.releaseUrl).toBe("https://x");
+  });
+  it("says nothing for a device without one", () => {
+    expect(updateInfo(hass, "dev2")).toBeNull();
+  });
+  it("isn't available when the entity is off", () => {
+    const h = { ...hass, states: { "update.sw_firmware": { ...hass.states["update.sw_firmware"], state: "off" } } };
+    expect(updateInfo(h, "dev1").available).toBe(false);
+  });
+});
+
+describe("version matching", () => {
+  const pairs = versionPairs(doc);
+  it("pairs build names with file versions only from scans that recorded both", () => {
+    expect([...pairs.get(0x1006)]).toEqual(["1.0.6"]);
+    expect([...pairs.get(0x1100)]).toEqual(["1.1.0"]);
+  });
+  it("finds entries by number through the pairs, and nothing for an unknown version", () => {
+    expect(entriesForVersion(entries, 0x1100, pairs).map((e) => e.endpoint).sort()).toEqual([1, 2, 242, 3]);
+    expect(entriesForVersion(entries, 0x1200, pairs)).toEqual([]);
+    expect(entriesForVersion(entries, 0x1100, new Map())).toEqual([]);
+  });
+});
+
+describe("compareFirmware", () => {
+  const pairs = versionPairs(doc);
+  const from = entriesForVersion(entries, 0x1006, pairs);
+  const to = entriesForVersion(entries, 0x1100, pairs);
+  const texts = compareFirmware(from, to).map((f) => f.text);
+  it("finds the ZBM5-3C 1.1.0 changes, merged across endpoints", () => {
+    expect(texts).toContain("Can switch itself off after a set time (every endpoint)");
+    expect(texts).toContain("Adds the maker's own settings (cluster 0xfc11) (endpoints 2 and 3)");
+    expect(texts.some((t) => t.startsWith("On/Off: 2 new settings") && t.includes("on time, off wait time"))).toBe(true);
+    expect(texts.some((t) => t.startsWith("No longer acts as a firmware update server"))).toBe(true);
+  });
+  it("ignores Green Power", () => {
+    expect(texts.join(" ")).not.toMatch(/0x0021|242/);
+  });
+  it("doesn't claim a new command when the older version's commands weren't checked", () => {
+    const old = JSON.parse(JSON.stringify(from));
+    for (const e of old) if (e.clusters["0x0006"]) e.clusters["0x0006"].commands_received_scan_count = 0;
+    const t = compareFirmware(old, to).map((f) => f.text);
+    expect(t.some((x) => x.includes("switch itself off"))).toBe(false);
+  });
+  it("doesn't claim new settings when the older version's weren't read", () => {
+    const old = JSON.parse(JSON.stringify(from));
+    for (const e of old) if (e.clusters["0x0006"]) e.clusters["0x0006"].attributes_confirmed = [];
+    const t = compareFirmware(old, to).map((f) => f.text);
+    expect(t.some((x) => x.startsWith("On/Off:"))).toBe(false);
+  });
+  it("reports a new whole cluster and a lost one", () => {
+    const a = [{ endpoint: 1, in_clusters: ["0x0006"], out_clusters: [], clusters: {} }];
+    const b = [{ endpoint: 1, in_clusters: ["0x0006", "0x0005"], out_clusters: ["0x0008"], clusters: {} }];
+    expect(compareFirmware(a, b).map((f) => f.text)).toEqual(["Supports scenes", "Can dim other devices directly"]);
+    expect(compareFirmware(b, a).every((f) => f.bad)).toBe(true);
+  });
+  it("needs both versions", () => {
+    expect(compareFirmware([], to)).toEqual([]);
+  });
+});
+
+describe("issueFindings", () => {
+  const pairs = versionPairs(doc);
+  it("says the update fixes the update-server problem", () => {
+    const f = issueFindings(issues, KEY, 0x1006, 0x1100, pairs);
+    expect(f).toHaveLength(1);
+    expect(f[0].change).toBe("fixed");
+  });
+  it("needs the pairs to match dotted names", () => {
+    expect(issueFindings(issues, KEY, 0x1006, 0x1100, new Map())).toEqual([]);
+  });
+});
+
+describe("assessUpdate", () => {
+  const pairs = versionPairs(doc);
+  const info = { available: true, installedInt: 0x1006, latestInt: 0x1100 };
+  it("puts the fix first and doesn't repeat it as a lost cluster", () => {
+    const a = assessUpdate({ info, entries, pairs, knownIssues: issues, key: KEY });
+    expect(a.status).toBe("findings");
+    expect(a.findings[0].kind).toBe("issue");
+    expect(a.findings.some((f) => f.cluster === "0x0019")).toBe(false);
+    expect(updateTag(a).level).toBe("good");
+  });
+  it("asks for a scan when nobody has shared the offered version", () => {
+    const a = assessUpdate({ info: { ...info, latestInt: 0x1200 }, entries, pairs, knownIssues: issues, key: KEY });
+    expect(a.status).toBe("unknown-new");
+    expect(updateTag(a).text).toBe("Be the first to share");
+  });
+  it("won't guess when a version can't be read as a number", () => {
+    const a = assessUpdate({ info: { ...info, latestInt: null }, entries, pairs, key: KEY });
+    expect(a.status).toBe("unmatched");
+  });
+  it("says nothing when there's no update", () => {
+    expect(assessUpdate({ info: { available: false }, entries, pairs })).toBeNull();
+  });
+});

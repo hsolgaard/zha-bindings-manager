@@ -2,6 +2,29 @@
 
 All notable changes to ZHA Bindings Manager are documented here.
 
+## [1.16.0b1]
+
+### Added
+
+- **Firmware updates: should I install it?** When Home Assistant offers a firmware update for a device, the card
+  now says so, and what the community found the update changes:
+  - a notice at the top of every tab, listing the devices with an update, problems first (Show, Dismiss);
+  - an **Update** column on the Devices tab, on by default: improvements, reported problems, "Be the first to share"
+    or "Up to date";
+  - a **Firmware update available** section in the device's side panel: the versions, release notes, what changes,
+    a link to install it in Home Assistant and Zigbee2MQTT's page for the device.
+
+  Whether an update exists comes only from Home Assistant's update entity for the device. What changes comes from
+  scans of both versions in the community database, matched by the exact version number (never guessed from a
+  name): new or lost endpoints and clusters, commands and settings (only where the older version was checked for
+  them too), and known problems fixed or seen on the new version. When nobody has shared the new version yet, it asks
+  you to be the first.
+
+### Fixed
+
+- **Endpoints view, "New capabilities since your version"** didn't list whole clusters the newer firmware adds
+  (Scenes, say). It does now.
+
 ## [1.15.0]
 
 ### Added

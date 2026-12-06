@@ -12309,6 +12309,11 @@ export class ZhaBindingMapCard extends HTMLElement {
         if (identity && identity.sw_build_id) return identity.sw_build_id;
       }
     }
+    // Home Assistant holds the file version ("0x00001006"), which can't be
+    // compared with the build names scans record ("1.0.6"). Where a scan
+    // paired the two (firmware updates, 1.16.0), use its name.
+    const fw = this._fw && this._fw.get(normIeee(device.ieee));
+    if (fw && fw.names && fw.names.from) return fw.names.from;
     const reg = this._haDeviceRegistryEntry(device.ieee);
     return (reg && reg.sw_version) || null;
   }

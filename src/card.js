@@ -2302,7 +2302,7 @@ export class ZhaBindingMapCard extends HTMLElement {
         if (!twin) continue;
         const d2 = this._devices.find((x) => normIeee(x.ieee) === twin[0]);
         a.updateExists = { latest: twin[1].info.latest, latestName: twin[1].names && twin[1].names.to, via: d2 ? this._deviceLabel(d2) : twin[0], viaIeee: twin[0] };
-        a.tag = { text: "Update exists", level: "info" };
+        a.tag = { text: "Not offered yet", level: "info" };
       }
       this._fw = fw;
     } finally {
@@ -2472,9 +2472,9 @@ export class ZhaBindingMapCard extends HTMLElement {
     if (a.info.inProgress) return { html: `<span class="muted">Updating…</span>`, sort: 3 };
     if (!a.info.available && a.updateExists) {
       return {
-        html: `<a href="#" class="src-link fw-tag fw-info" data-ieee="${escapeHtml(d.ieee)}">Update exists</a>`,
+        html: `<a href="#" class="src-link fw-tag fw-info" data-ieee="${escapeHtml(d.ieee)}">Not offered yet</a>`,
         sort: 2.5,
-        title: `Home Assistant says it's up to date, but offers ${a.updateExists.latestName || a.updateExists.latest} to ${a.updateExists.via}, the same model on the same version. Home Assistant only learns of an update when the device asks for one, and this one hasn't yet.`,
+        title: `There is an update for it (${a.updateExists.latestName || a.updateExists.latest}): Home Assistant offers it to ${a.updateExists.via}, the same model on the same version. Home Assistant can't offer it to this one until the device asks for an update, and it hasn't yet. Click for why.`,
       };
     }
     if (!a.info.available) {
@@ -2544,11 +2544,11 @@ export class ZhaBindingMapCard extends HTMLElement {
       const server = res && res.status === "ok" && !res.is_coordinator && res.server ? this._nameIfKnown(res.server) || res.server : null;
       const v = a.updateExists.latestName ? `${a.updateExists.latestName} (${a.updateExists.latest})` : a.updateExists.latest;
       return `<div class="drawer-section drawer-fw">
-        <div class="drawer-section-title">Firmware update exists</div>
-        <p>Home Assistant says this device is up to date, but it offers <strong>${escapeHtml(v)}</strong> to
+        <div class="drawer-section-title">Firmware update: not offered yet</div>
+        <p>There is an update for this device, but Home Assistant can't install it yet. It offers <strong>${escapeHtml(v)}</strong> to
           <a href="#" class="src-link drawer-dev-link" data-ieee="${escapeHtml(a.updateExists.viaIeee)}">${escapeHtml(a.updateExists.via)}</a>,
           the same model on the same version.</p>
-        <p class="hint">Home Assistant only learns of an update when the device asks for one, roughly once a day. This one hasn't asked yet${
+        <p class="hint">Home Assistant only offers an update once the device has asked for one, which devices do now and then, often once a day. This one hasn't asked yet${
           server ? `, or its requests go to ${escapeHtml(server)} instead of the coordinator (see Firmware updates below), so they time out` : ""
         }. Once it asks, the update appears in Home Assistant.</p>
       </div>`;

@@ -101,7 +101,7 @@
     return has.zha && has.zigbee2mqtt;
   }
   var CARD_VERSION = "1.16.0b1";
-  var BUILD_TAG = true ? "firmware-update-tags@23d4ed0" : "";
+  var BUILD_TAG = true ? "firmware-update-tags@c869a44" : "";
   var GUIDE_URL = ZIGBEE_SYSTEM === "zigbee2mqtt" ? "https://lab.solgaard.uk/zigbee-network-manager/" : "https://lab.solgaard.uk/zha-bindings-manager/";
   var CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
   var DEFAULT_BINDABLE_OUT_CLUSTERS = [5, 6, 8, 258, 768];
@@ -4085,7 +4085,7 @@
     { id: "watch", label: "If it loses one", show: false, needs: "watch", title: "What happens when it loses a binding: Off, Tell me or Put back automatically." },
     { id: "lastScan", label: "Last scan", show: true, needs: null, title: "When its bindings were last read, and how it answered." },
     { id: "ota", label: "OTA server", show: true, needs: "ota", title: "The device it asks for firmware updates. It should be the coordinator. Click a cell to check it." },
-    { id: "update", label: "Update", show: true, needs: null, title: "A firmware update Home Assistant offers, and what the community found it changes. Click to see." },
+    { id: "update", label: "Update", show: true, needs: null, title: "Update available: Home Assistant offers an update, ready to install; what it changes, if the community knows. Not offered yet: there is an update (Home Assistant offers it to the same model on the same version), but this device hasn't asked for it yet, so Home Assistant can't install it. Click a tag for details." },
     { id: "firmware", label: "Firmware", show: false, needs: null, title: "Firmware version, from Home Assistant's device registry." },
     { id: "quirk", label: "Quirk", show: false, needs: "zha", title: "The ZHA quirk that adapts the device, if any. Point at it for the full name." },
     { id: "lqi", label: "LQI", show: false, needs: "zha", title: `Link quality of the last message ${PRODUCT.system} received from it (0\u2013255, higher is better).` },
@@ -8864,7 +8864,7 @@ Cancel \u2014 keep using this browser only`
           if (!twin) continue;
           const d2 = this._devices.find((x) => normIeee(x.ieee) === twin[0]);
           a.updateExists = { latest: twin[1].info.latest, latestName: twin[1].names && twin[1].names.to, via: d2 ? this._deviceLabel(d2) : twin[0], viaIeee: twin[0] };
-          a.tag = { text: "Update exists", level: "info" };
+          a.tag = { text: "Not offered yet", level: "info" };
         }
         this._fw = fw;
       } finally {
@@ -9014,9 +9014,9 @@ Cancel \u2014 keep using this browser only`
       if (a.info.inProgress) return { html: `<span class="muted">Updating\u2026</span>`, sort: 3 };
       if (!a.info.available && a.updateExists) {
         return {
-          html: `<a href="#" class="src-link fw-tag fw-info" data-ieee="${escapeHtml(d.ieee)}">Update exists</a>`,
+          html: `<a href="#" class="src-link fw-tag fw-info" data-ieee="${escapeHtml(d.ieee)}">Not offered yet</a>`,
           sort: 2.5,
-          title: `Home Assistant says it's up to date, but offers ${a.updateExists.latestName || a.updateExists.latest} to ${a.updateExists.via}, the same model on the same version. Home Assistant only learns of an update when the device asks for one, and this one hasn't yet.`
+          title: `There is an update for it (${a.updateExists.latestName || a.updateExists.latest}): Home Assistant offers it to ${a.updateExists.via}, the same model on the same version. Home Assistant can't offer it to this one until the device asks for an update, and it hasn't yet. Click for why.`
         };
       }
       if (!a.info.available) {
@@ -9072,11 +9072,11 @@ Cancel \u2014 keep using this browser only`
         const server = res && res.status === "ok" && !res.is_coordinator && res.server ? this._nameIfKnown(res.server) || res.server : null;
         const v = a.updateExists.latestName ? `${a.updateExists.latestName} (${a.updateExists.latest})` : a.updateExists.latest;
         return `<div class="drawer-section drawer-fw">
-        <div class="drawer-section-title">Firmware update exists</div>
-        <p>Home Assistant says this device is up to date, but it offers <strong>${escapeHtml(v)}</strong> to
+        <div class="drawer-section-title">Firmware update: not offered yet</div>
+        <p>There is an update for this device, but Home Assistant can't install it yet. It offers <strong>${escapeHtml(v)}</strong> to
           <a href="#" class="src-link drawer-dev-link" data-ieee="${escapeHtml(a.updateExists.viaIeee)}">${escapeHtml(a.updateExists.via)}</a>,
           the same model on the same version.</p>
-        <p class="hint">Home Assistant only learns of an update when the device asks for one, roughly once a day. This one hasn't asked yet${server ? `, or its requests go to ${escapeHtml(server)} instead of the coordinator (see Firmware updates below), so they time out` : ""}. Once it asks, the update appears in Home Assistant.</p>
+        <p class="hint">Home Assistant only offers an update once the device has asked for one, which devices do now and then, often once a day. This one hasn't asked yet${server ? `, or its requests go to ${escapeHtml(server)} instead of the coordinator (see Firmware updates below), so they time out` : ""}. Once it asks, the update appears in Home Assistant.</p>
       </div>`;
       }
       if (a && a.info && !a.info.available && a.installed && a.installed.status !== "in-db") {

@@ -101,7 +101,7 @@
     return has.zha && has.zigbee2mqtt;
   }
   var CARD_VERSION = "1.16.0";
-  var BUILD_TAG = true ? "firmware-update-tags@c869a44" : "";
+  var BUILD_TAG = true ? "firmware-update-tags@1659458" : "";
   var GUIDE_URL = ZIGBEE_SYSTEM === "zigbee2mqtt" ? "https://lab.solgaard.uk/zigbee-network-manager/" : "https://lab.solgaard.uk/zha-bindings-manager/";
   var CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
   var DEFAULT_BINDABLE_OUT_CLUSTERS = [5, 6, 8, 258, 768];
@@ -9032,10 +9032,21 @@ Cancel \u2014 keep using this browser only`
       const rank = { warn: 0, good: 1, info: 2 }[tag.level];
       const title = [`Home Assistant offers ${this._fwVersionText(a.info.latest, a.names && a.names.to)} (installed: ${this._fwVersionText(a.info.installed, a.names && a.names.from)}).`, ...(a.findings || []).filter((f) => !f.technical).map((f) => `\u2022 ${f.text}`), ...a.z2m && a.z2m.added.length ? [`Zigbee2MQTT says it adds: ${a.z2m.added.map((f) => f.label).join(", ")}`] : []].join("\n");
       return {
-        html: `<a href="#" class="src-link fw-tag fw-${escapeHtml(tag.level)}" data-ieee="${escapeHtml(d.ieee)}">${escapeHtml(tag.text)}</a>`,
+        html: `<a href="#" class="src-link fw-tag fw-${escapeHtml(tag.level)}" data-ieee="${escapeHtml(d.ieee)}">${escapeHtml(tag.text)}</a>${a.info.entityId ? ` <button class="btn btn-small fw-install" data-entity="${escapeHtml(a.info.entityId)}" title="Opens Home Assistant's update dialog for this device: release notes, Install and Skip">Install\u2026</button>` : ""}`,
         sort: rank,
         title
       };
+    }
+    /** Install… buttons open Home Assistant's own update dialog (more-info)
+     *  for the device's update entity, where Install and Skip live. */
+    _fwBindInstall(scope) {
+      this._qa(`${scope} .fw-install`).forEach(
+        (b) => b.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: b.dataset.entity }, bubbles: true, composed: true }));
+        })
+      );
     }
     _fwZ2mLink(d) {
       const code = this._z2mModels ? z2mProductCode(this._z2mModels, d.manufacturer, d.model, { ambiguous: AMBIGUOUS_TUYA_MODELS.includes(d.model) }) : null;
@@ -9054,6 +9065,7 @@ Cancel \u2014 keep using this browser only`
       <p class="hint">You have ${escapeHtml(from)}. ${known ? "What the community found it changes (the endpoint cards below show what applies to each one):" : a.status === "unknown-new" ? "Nobody has shared a scan of the new version yet. After you update, check all endpoints and share the result." : a.status === "unmatched" ? "The database has scans of this model, but can't yet tell which is which version, so it doesn't guess. A check of all endpoints here links your version for this browser; sharing it links it for everyone." : "This model isn't in the community database yet. Check all endpoints and share the result, before and after you update."}</p>
       ${known ? findingsHtml(a.findings, escapeHtml) : ""}
       ${z2mHtml(a.z2m, escapeHtml, { newerText: "firmware newer than anyone has shared: the version offered may or may not include it" })}
+      ${a.info.entityId ? `<button class="btn btn-small btn-primary fw-install" data-entity="${escapeHtml(a.info.entityId)}" title="Opens Home Assistant's update dialog for this device: release notes, Install and Skip">Install\u2026</button>` : ""}
     </div>`;
     }
     /** On one endpoint card: what the offered update changes on it. */
@@ -9127,7 +9139,8 @@ Cancel \u2014 keep using this browser only`
       ${body}
       ${z2mHtml(a.z2m, escapeHtml, { newerText: "firmware newer than anyone has shared: the version offered may or may not include it" })}
       <div class="dialog-actions">
-        ${haUrl ? `<a class="btn btn-small btn-primary" href="${escapeHtml(haUrl)}" target="_blank" rel="noopener" title="Install it from the device's page in Home Assistant">Install in Home Assistant</a>` : ""}
+        ${info.entityId ? `<button class="btn btn-small btn-primary fw-install" data-entity="${escapeHtml(info.entityId)}" title="Opens Home Assistant's update dialog for this device: release notes, Install and Skip">Install\u2026</button>` : ""}
+        ${haUrl ? `<a class="btn btn-small" href="${escapeHtml(haUrl)}" target="_blank" rel="noopener" title="Opens this device's page in Home Assistant, in a new tab">Device page</a>` : ""}
         ${z2m ? `<a class="btn btn-small" href="${escapeHtml(z2m)}" target="_blank" rel="noopener" title="Zigbee2MQTT's page for this device often lists options and actions that newer firmware adds">Zigbee2MQTT's page</a>` : ""}
       </div>
       <p class="hint">Whether an update exists comes from Home Assistant${IS_ZHA ? "'s firmware providers" : ""}. Zigbee2MQTT's device page often mentions what newer firmware adds there, which can hint at what you'd gain.</p>
@@ -13282,6 +13295,7 @@ Cancel \u2014 keep using this browser only`
           this._refreshDrawer();
         }
       });
+      this._fwBindInstall("#drawer-body");
       on("#drawer-fw-share", () => {
         this._drawerShareOpen = true;
         this._renderDrawer();
@@ -14645,6 +14659,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
         <button class="btn" id="explode-close">Close</button>
       </div>`;
       this._q("#explode-close").addEventListener("click", () => this._closeDialog());
+      this._fwBindInstall("#dialog-body");
       const checkAll = this._q("#ep-check-all");
       if (checkAll) checkAll.addEventListener("click", () => this._checkAllEndpoints(d));
       const ctl = this._q("#explode-control-lights");
@@ -16719,6 +16734,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
           return `<td${c.cls ? ` class="${escapeHtml(c.cls)}"` : ""}${c.title ? ` title="${escapeHtml(c.title)}"` : ""}>${c.html}</td>`;
         }).join("")}</tr>`
       ).join("");
+      this._fwBindInstall("#devices-table-body");
       this._qa("#devices-table-body .src-link").forEach((el) => {
         el.addEventListener("click", (e) => {
           e.preventDefault();

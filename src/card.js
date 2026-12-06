@@ -2490,10 +2490,24 @@ export class ZhaBindingMapCard extends HTMLElement {
     const rank = { warn: 0, good: 1, info: 2 }[tag.level];
     const title = [`Home Assistant offers ${this._fwVersionText(a.info.latest, a.names && a.names.to)} (installed: ${this._fwVersionText(a.info.installed, a.names && a.names.from)}).`, ...(a.findings || []).filter((f) => !f.technical).map((f) => `• ${f.text}`), ...(a.z2m && a.z2m.added.length ? [`Zigbee2MQTT says it adds: ${a.z2m.added.map((f) => f.label).join(", ")}`] : [])].join("\n");
     return {
-      html: `<a href="#" class="src-link fw-tag fw-${escapeHtml(tag.level)}" data-ieee="${escapeHtml(d.ieee)}">${escapeHtml(tag.text)}</a>`,
+      html: `<a href="#" class="src-link fw-tag fw-${escapeHtml(tag.level)}" data-ieee="${escapeHtml(d.ieee)}">${escapeHtml(tag.text)}</a>${
+        a.info.entityId ? ` <button class="btn btn-small fw-install" data-entity="${escapeHtml(a.info.entityId)}" title="Opens Home Assistant's update dialog for this device: release notes, Install and Skip">Install…</button>` : ""
+      }`,
       sort: rank,
       title,
     };
+  }
+
+  /** Install… buttons open Home Assistant's own update dialog (more-info)
+   *  for the device's update entity, where Install and Skip live. */
+  _fwBindInstall(scope) {
+    this._qa(`${scope} .fw-install`).forEach((b) =>
+      b.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: b.dataset.entity }, bubbles: true, composed: true }));
+      })
+    );
   }
 
   _fwZ2mLink(d) {
@@ -2522,6 +2536,7 @@ export class ZhaBindingMapCard extends HTMLElement {
       }</p>
       ${known ? findingsHtml(a.findings, escapeHtml) : ""}
       ${z2mHtml(a.z2m, escapeHtml, { newerText: "firmware newer than anyone has shared: the version offered may or may not include it" })}
+      ${a.info.entityId ? `<button class="btn btn-small btn-primary fw-install" data-entity="${escapeHtml(a.info.entityId)}" title="Opens Home Assistant's update dialog for this device: release notes, Install and Skip">Install…</button>` : ""}
     </div>`;
   }
 
@@ -2603,7 +2618,8 @@ export class ZhaBindingMapCard extends HTMLElement {
       ${body}
       ${z2mHtml(a.z2m, escapeHtml, { newerText: "firmware newer than anyone has shared: the version offered may or may not include it" })}
       <div class="dialog-actions">
-        ${haUrl ? `<a class="btn btn-small btn-primary" href="${escapeHtml(haUrl)}" target="_blank" rel="noopener" title="Install it from the device's page in Home Assistant">Install in Home Assistant</a>` : ""}
+        ${info.entityId ? `<button class="btn btn-small btn-primary fw-install" data-entity="${escapeHtml(info.entityId)}" title="Opens Home Assistant's update dialog for this device: release notes, Install and Skip">Install…</button>` : ""}
+        ${haUrl ? `<a class="btn btn-small" href="${escapeHtml(haUrl)}" target="_blank" rel="noopener" title="Opens this device's page in Home Assistant, in a new tab">Device page</a>` : ""}
         ${z2m ? `<a class="btn btn-small" href="${escapeHtml(z2m)}" target="_blank" rel="noopener" title="Zigbee2MQTT's page for this device often lists options and actions that newer firmware adds">Zigbee2MQTT's page</a>` : ""}
       </div>
       <p class="hint">Whether an update exists comes from Home Assistant${IS_ZHA ? "'s firmware providers" : ""}. Zigbee2MQTT's device page often mentions what newer firmware adds there, which can hint at what you'd gain.</p>
@@ -7447,6 +7463,7 @@ export class ZhaBindingMapCard extends HTMLElement {
         this._refreshDrawer();
       }
     });
+    this._fwBindInstall("#drawer-body");
     on("#drawer-fw-share", () => {
       this._drawerShareOpen = true;
       this._renderDrawer();
@@ -9094,6 +9111,7 @@ export class ZhaBindingMapCard extends HTMLElement {
         <button class="btn" id="explode-close">Close</button>
       </div>`;
     this._q("#explode-close").addEventListener("click", () => this._closeDialog());
+    this._fwBindInstall("#dialog-body");
     const checkAll = this._q("#ep-check-all");
     if (checkAll) checkAll.addEventListener("click", () => this._checkAllEndpoints(d));
     const ctl = this._q("#explode-control-lights");
@@ -11608,6 +11626,7 @@ export class ZhaBindingMapCard extends HTMLElement {
       )
       .join("");
 
+    this._fwBindInstall("#devices-table-body");
     this._qa("#devices-table-body .src-link").forEach((el) => {
       el.addEventListener("click", (e) => {
         e.preventDefault();

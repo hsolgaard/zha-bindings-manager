@@ -1209,6 +1209,7 @@ export class ZhaBindingMapCard extends HTMLElement {
     await this._loadFilters();
     await this._loadPositions();
     await this._loadRetryCount();
+    await this._loadDeviceColumns();
     await this._loadScanBatchSize();
     await this._loadFpMarkerScale();
     await this._loadPendingChecks();

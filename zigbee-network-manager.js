@@ -101,7 +101,7 @@
     return has.zha && has.zigbee2mqtt;
   }
   var CARD_VERSION = "1.16.0b1";
-  var BUILD_TAG = true ? "firmware-update-tags@1659458" : "";
+  var BUILD_TAG = true ? "firmware-update-tags@a259cb5" : "";
   var GUIDE_URL = ZIGBEE_SYSTEM === "zigbee2mqtt" ? "https://lab.solgaard.uk/zigbee-network-manager/" : "https://lab.solgaard.uk/zha-bindings-manager/";
   var CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
   var DEFAULT_BINDABLE_OUT_CLUSTERS = [5, 6, 8, 258, 768];
@@ -7945,6 +7945,7 @@ Cancel \u2014 keep using this browser only`
       await this._loadFilters();
       await this._loadPositions();
       await this._loadRetryCount();
+      await this._loadDeviceColumns();
       await this._loadScanBatchSize();
       await this._loadFpMarkerScale();
       await this._loadPendingChecks();

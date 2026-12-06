@@ -10,6 +10,7 @@ import {
   assessUpdate,
   updateTag,
   changesBetween,
+  findingsHtml,
 } from "../src/firmware-updates.js";
 
 const fx = (n) => JSON.parse(fs.readFileSync(new URL(`./fixtures/${n}`, import.meta.url)));
@@ -149,5 +150,23 @@ describe("changesBetween (website)", () => {
     expect(f[0].change).toBe("fixed");
     expect(f.map((x) => x.text)).toContain("Can switch itself off after a set time (every endpoint)");
     expect(f.some((x) => x.cluster === "0x0019")).toBe(false);
+  });
+});
+
+describe("technical details", () => {
+  const pairs = versionPairs(doc);
+  const f = compareFirmware(entriesForVersion(entries, 0x1006, pairs), entriesForVersion(entries, 0x1100, pairs));
+  it("keeps named changes plain and folds number-only ones away", () => {
+    const plain = f.filter((x) => !x.technical).map((x) => x.text);
+    const tech = f.filter((x) => x.technical).map((x) => x.text);
+    expect(plain).toContain("Maker's own settings: 1 new setting or reading (detach relay action event) (endpoint 1)");
+    expect(tech).toContain("Maker's own settings: 1 new setting or reading (setting 0x002b) (endpoint 1)");
+    expect(tech.some((t) => t.includes("cluster 0xfc11"))).toBe(true);
+  });
+  it("counts only plain changes in the tag, and renders the rest under Details", () => {
+    const a = assessUpdate({ info: { available: true, installedInt: 0x1006, latestInt: 0x1100 }, entries, pairs, knownIssues: issues, key: KEY });
+    expect(updateTag(a).text).toBe("4 improvements");
+    const html = findingsHtml(a.findings, (x) => x);
+    expect(html).toContain("<details class=\"fw-tech\"><summary>Technical details (2)</summary>");
   });
 });

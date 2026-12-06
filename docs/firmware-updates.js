@@ -204,6 +204,7 @@ export function compareFirmware(fromEntries, toEntries, { nameFor = null } = {})
           side,
           good: !bad && !!words,
           bad,
+          technical: !words,
           text: words
             ? `${cap(words)}`
             : side === "in_clusters" && isMaker(c)
@@ -223,6 +224,7 @@ export function compareFirmware(fromEntries, toEntries, { nameFor = null } = {})
           side,
           good,
           bad: !good && !!words,
+          technical: !words,
           text: good
             ? `No longer ${words}, so it can't hold up other devices' updates`
             : words
@@ -250,6 +252,7 @@ export function compareFirmware(fromEntries, toEntries, { nameFor = null } = {})
             endpoint: ep,
             cluster: key,
             good: true,
+            technical: !words && !r.name,
             text: words ? `${cap(words)}` : `${clusterLabel(b, key, nameFor)}: accepts "${r.name || `command ${r.id}`}"`,
           });
         }
@@ -275,18 +278,26 @@ export function compareFirmware(fromEntries, toEntries, { nameFor = null } = {})
         const ids = new Set(attrsA.map((x) => Number(x.id)));
         const added = (cb.attributes_confirmed || []).filter((x) => !ids.has(Number(x.id)) && Number(x.id) < 0xfff0);
         if (added.length) {
-          const names = added.map((x) => {
+          // Settings with a known name are news; ones known only by their
+          // number go under the technical details.
+          const label = isMaker(key) ? "Maker's own settings" : clusterLabel(b, key, nameFor);
+          const nameOf = (x) => {
             const n = x.resolved_name || x.name;
-            return n && !/^(0x)?[0-9a-f]+$/i.test(n) ? n.replace(/_/g, " ") : `setting ${hex4(x.id)}`;
-          });
-          out.push({
+            return n && !/^(0x)?[0-9a-f]+$/i.test(n) ? n.replace(/_/g, " ") : null;
+          };
+          const named = added.filter((x) => nameOf(x));
+          const unnamed = added.filter((x) => !nameOf(x));
+          const line = (list, words, technical) => ({
             kind: "attribute",
             change: "added",
             endpoint: ep,
             cluster: key,
             good: true,
-            text: `${isMaker(key) ? "Maker's own settings" : clusterLabel(b, key, nameFor)}: ${added.length} new setting${added.length === 1 ? "" : "s"} or reading${added.length === 1 ? "" : "s"} (${names.join(", ")})`,
+            technical,
+            text: `${label}: ${list.length} new setting${list.length === 1 ? "" : "s"} or reading${list.length === 1 ? "" : "s"} (${words.join(", ")})`,
           });
+          if (named.length) out.push(line(named, named.map(nameOf), false));
+          if (unnamed.length) out.push(line(unnamed, unnamed.map((x) => `setting ${hex4(x.id)}`), true));
         }
       }
     }
@@ -394,13 +405,31 @@ export function updateTag(a) {
   const bad = a.findings.find((f) => f.bad && f.kind === "issue");
   if (bad) return { text: "Reported problem", level: "warn" };
   if (a.status === "findings") {
-    const good = a.findings.filter((f) => f.good).length;
-    const lost = a.findings.filter((f) => f.bad).length;
+    const plain = a.findings.filter((f) => !f.technical);
+    if (!plain.length) return { text: "Technical changes", level: "info" };
+    const good = plain.filter((f) => f.good).length;
+    const lost = plain.filter((f) => f.bad).length;
     if (good && !lost) return { text: `${good} improvement${good === 1 ? "" : "s"}`, level: "good" };
     if (lost && !good) return { text: `${lost} thing${lost === 1 ? "" : "s"} removed`, level: "warn" };
-    return { text: `${a.findings.length} change${a.findings.length === 1 ? "" : "s"}`, level: "info" };
+    return { text: `${plain.length} change${plain.length === 1 ? "" : "s"}`, level: "info" };
   }
   if (a.status === "same") return { text: "No changes found", level: "info" };
   if (a.status === "unknown-new") return { text: "Be the first to share", level: "info" };
   return { text: "Update available", level: "info" };
+}
+
+/** Findings as HTML: plain-language lines first, the technical ones (a
+ *  cluster or setting only known by its number) folded under Details.
+ *  esc escapes text. Shared by the card and the website. */
+export function findingsHtml(findings, esc) {
+  const icon = (f) => (f.bad ? "⚠" : f.good ? "✓" : "•");
+  const li = (f) => `<li class="${f.bad ? "fw-bad" : f.good ? "fw-good" : ""}">${icon(f)} ${esc(f.text)}</li>`;
+  const plain = (findings || []).filter((f) => !f.technical);
+  const tech = (findings || []).filter((f) => f.technical);
+  return `${plain.length ? `<ul class="fw-findings">${plain.map(li).join("")}</ul>` : `<p class="hint">Only technical changes: settings and features known only by their number so far.</p>`}${
+    tech.length
+      ? `<details class="fw-tech"${plain.length ? "" : " open"}><summary>Technical details (${tech.length})</summary><ul class="fw-findings">${tech.map(li).join("")}</ul>
+          <p class="hint">Settings and features the maker added for its own use. Home Assistant or Zigbee2MQTT may offer some of them as options once they support this version.</p></details>`
+      : ""
+  }`;
 }

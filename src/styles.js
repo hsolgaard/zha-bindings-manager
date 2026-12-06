@@ -199,6 +199,8 @@ a.fw-tag { text-decoration:none; }
 .fw-findings li { margin:3px 0; }
 .fw-findings li.fw-good { background:none; color: inherit; }
 .fw-findings li.fw-bad { color:#b26a00; }
+.fw-tech { margin:4px 0 8px; }
+.fw-tech summary { cursor:pointer; color: var(--secondary-text-color); font-size:0.9em; }
 .stale-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 .stale-row > span { flex: 1 1 260px; }
 .lost-banner { background: rgba(219,68,55,0.10); }

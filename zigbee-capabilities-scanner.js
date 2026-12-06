@@ -101,7 +101,7 @@
     return has.zha && has.zigbee2mqtt;
   }
   var CARD_VERSION = "1.16.0b1";
-  var BUILD_TAG = true ? "firmware-updates@101d274" : "";
+  var BUILD_TAG = true ? "firmware-updates@8c0615f" : "";
   var GUIDE_URL = ZIGBEE_SYSTEM === "zigbee2mqtt" ? "https://lab.solgaard.uk/zigbee-network-manager/" : "https://lab.solgaard.uk/zha-bindings-manager/";
   var CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
   var DEFAULT_BINDABLE_OUT_CLUSTERS = [5, 6, 8, 258, 768];
@@ -5580,6 +5580,8 @@ a.fw-tag { text-decoration:none; }
 .fw-findings li { margin:3px 0; }
 .fw-findings li.fw-good { background:none; color: inherit; }
 .fw-findings li.fw-bad { color:#b26a00; }
+.fw-tech { margin:4px 0 8px; }
+.fw-tech summary { cursor:pointer; color: var(--secondary-text-color); font-size:0.9em; }
 .stale-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 .stale-row > span { flex: 1 1 260px; }
 .lost-banner { background: rgba(219,68,55,0.10); }
@@ -6229,6 +6231,7 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
             side,
             good: !bad && !!words,
             bad,
+            technical: !words,
             text: words ? `${cap(words)}` : side === "in_clusters" && isMaker(c) ? `Adds the maker's own settings (cluster ${c})` : `Adds ${clusterLabel2(b, c, nameFor)}`
           });
         }
@@ -6244,6 +6247,7 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
             side,
             good,
             bad: !good && !!words,
+            technical: !words,
             text: good ? `No longer ${words}, so it can't hold up other devices' updates` : words ? `No longer ${words}` : `Drops ${clusterLabel2(a, c, nameFor)}`
           });
         }
@@ -6266,6 +6270,7 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
               endpoint: ep,
               cluster: key,
               good: true,
+              technical: !words && !r.name,
               text: words ? `${cap(words)}` : `${clusterLabel2(b, key, nameFor)}: accepts "${r.name || `command ${r.id}`}"`
             });
           }
@@ -6291,18 +6296,24 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
           const ids2 = new Set(attrsA.map((x) => Number(x.id)));
           const added = (cb.attributes_confirmed || []).filter((x) => !ids2.has(Number(x.id)) && Number(x.id) < 65520);
           if (added.length) {
-            const names = added.map((x) => {
+            const label = isMaker(key) ? "Maker's own settings" : clusterLabel2(b, key, nameFor);
+            const nameOf = (x) => {
               const n = x.resolved_name || x.name;
-              return n && !/^(0x)?[0-9a-f]+$/i.test(n) ? n.replace(/_/g, " ") : `setting ${hex43(x.id)}`;
-            });
-            out.push({
+              return n && !/^(0x)?[0-9a-f]+$/i.test(n) ? n.replace(/_/g, " ") : null;
+            };
+            const named = added.filter((x) => nameOf(x));
+            const unnamed = added.filter((x) => !nameOf(x));
+            const line = (list3, words, technical) => ({
               kind: "attribute",
               change: "added",
               endpoint: ep,
               cluster: key,
               good: true,
-              text: `${isMaker(key) ? "Maker's own settings" : clusterLabel2(b, key, nameFor)}: ${added.length} new setting${added.length === 1 ? "" : "s"} or reading${added.length === 1 ? "" : "s"} (${names.join(", ")})`
+              technical,
+              text: `${label}: ${list3.length} new setting${list3.length === 1 ? "" : "s"} or reading${list3.length === 1 ? "" : "s"} (${words.join(", ")})`
             });
+            if (named.length) out.push(line(named, named.map(nameOf), false));
+            if (unnamed.length) out.push(line(unnamed, unnamed.map((x) => `setting ${hex43(x.id)}`), true));
           }
         }
       }
@@ -6378,15 +6389,25 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
     const bad = a.findings.find((f) => f.bad && f.kind === "issue");
     if (bad) return { text: "Reported problem", level: "warn" };
     if (a.status === "findings") {
-      const good = a.findings.filter((f) => f.good).length;
-      const lost = a.findings.filter((f) => f.bad).length;
+      const plain = a.findings.filter((f) => !f.technical);
+      if (!plain.length) return { text: "Technical changes", level: "info" };
+      const good = plain.filter((f) => f.good).length;
+      const lost = plain.filter((f) => f.bad).length;
       if (good && !lost) return { text: `${good} improvement${good === 1 ? "" : "s"}`, level: "good" };
       if (lost && !good) return { text: `${lost} thing${lost === 1 ? "" : "s"} removed`, level: "warn" };
-      return { text: `${a.findings.length} change${a.findings.length === 1 ? "" : "s"}`, level: "info" };
+      return { text: `${plain.length} change${plain.length === 1 ? "" : "s"}`, level: "info" };
     }
     if (a.status === "same") return { text: "No changes found", level: "info" };
     if (a.status === "unknown-new") return { text: "Be the first to share", level: "info" };
     return { text: "Update available", level: "info" };
+  }
+  function findingsHtml(findings, esc) {
+    const icon = (f) => f.bad ? "\u26A0" : f.good ? "\u2713" : "\u2022";
+    const li = (f) => `<li class="${f.bad ? "fw-bad" : f.good ? "fw-good" : ""}">${icon(f)} ${esc(f.text)}</li>`;
+    const plain = (findings || []).filter((f) => !f.technical);
+    const tech = (findings || []).filter((f) => f.technical);
+    return `${plain.length ? `<ul class="fw-findings">${plain.map(li).join("")}</ul>` : `<p class="hint">Only technical changes: settings and features known only by their number so far.</p>`}${tech.length ? `<details class="fw-tech"${plain.length ? "" : " open"}><summary>Technical details (${tech.length})</summary><ul class="fw-findings">${tech.map(li).join("")}</ul>
+          <p class="hint">Settings and features the maker added for its own use. Home Assistant or Zigbee2MQTT may offer some of them as options once they support this version.</p></details>` : ""}`;
   }
 
   // src/unbind-errors.js
@@ -8830,7 +8851,7 @@ Cancel \u2014 keep using this browser only`
       if (!a.info.available) return { html: `<span class="muted">Up to date</span>`, sort: 4, title: `Installed: ${a.info.installed || "?"}` };
       const tag = a.tag || { text: "Update available", level: "info" };
       const rank = { warn: 0, good: 1, info: 2 }[tag.level];
-      const title = [`Home Assistant offers ${this._fwVersionText(a.info.latest, a.names && a.names.to)} (installed: ${this._fwVersionText(a.info.installed, a.names && a.names.from)}).`, ...(a.findings || []).map((f) => `\u2022 ${f.text}`)].join("\n");
+      const title = [`Home Assistant offers ${this._fwVersionText(a.info.latest, a.names && a.names.to)} (installed: ${this._fwVersionText(a.info.installed, a.names && a.names.from)}).`, ...(a.findings || []).filter((f) => !f.technical).map((f) => `\u2022 ${f.text}`)].join("\n");
       return {
         html: `<a href="#" class="src-link fw-tag fw-${escapeHtml(tag.level)}" data-ieee="${escapeHtml(d.ieee)}">${escapeHtml(tag.text)}</a>`,
         sort: rank,
@@ -8849,18 +8870,17 @@ Cancel \u2014 keep using this browser only`
       const haUrl = deviceHaUrl(d);
       const z2m = this._fwZ2mLink(d);
       const findings = a.findings || [];
-      const icon = (f) => f.bad ? "\u26A0" : f.good ? "\u2713" : "\u2022";
       let body = "";
       if (a.needScanOfNew && findings.length) {
-        body = `<ul class="fw-findings">${findings.map((f) => `<li class="${f.bad ? "fw-bad" : "fw-good"}">${icon(f)} ${escapeHtml(f.text)}</li>`).join("")}</ul>
+        body = `${findingsHtml(findings, escapeHtml)}
         <p>Nobody has shared a full scan of this version yet, so what else it changes isn't known. After you update, check and share its capabilities.</p>
         <button class="btn btn-small" id="drawer-fw-share">Check and share capabilities\u2026</button>`;
       } else if (a.status === "findings" || a.status === "same") {
         body = findings.length ? `<p>What changes, from scans the community shared of both versions:</p>
-           <ul class="fw-findings">${findings.map((f) => `<li class="${f.bad ? "fw-bad" : f.good ? "fw-good" : ""}">${icon(f)} ${escapeHtml(f.text)}</li>`).join("")}</ul>` : `<p>The community has scanned both versions and found no difference in what it can do.</p>`;
+           ${findingsHtml(findings, escapeHtml)}` : `<p>The community has scanned both versions and found no difference in what it can do.</p>`;
         if (a.fromUnknown) body += `<p class="hint">Nobody has shared a scan of the version you have, so this is what the new version can do, not what's new.</p>`;
       } else if (a.status === "unknown-new") {
-        body = `${findings.length ? `<ul class="fw-findings">${findings.map((f) => `<li class="${f.bad ? "fw-bad" : "fw-good"}">${icon(f)} ${escapeHtml(f.text)}</li>`).join("")}</ul>` : ""}
+        body = `${findings.length ? findingsHtml(findings, escapeHtml) : ""}
         <p><strong>Be the first:</strong> nobody has shared a scan of this version yet. After you update, check and share its capabilities, so the next person knows what it changes.</p>
         <button class="btn btn-small" id="drawer-fw-share">Check and share capabilities\u2026</button>`;
       } else if (a.status === "unmatched") {

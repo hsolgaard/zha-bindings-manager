@@ -116,7 +116,7 @@ import {
 import { COMMAND_CHECK_LIMIT_MS, formatElapsed, shouldApplyResult } from "./command-check.js";
 import { bindOutcome, unbindOutcome, OUTCOME_LEVEL, pendingKey, reconcilePending } from "./action-verify.js";
 import { STYLE } from "./styles.js";
-import { updateInfo, versionPairs, deviceDocUrl, assessUpdate, updateTag } from "./firmware-updates.js";
+import { updateInfo, versionPairs, deviceDocUrl, assessUpdate, updateTag, findingsHtml } from "./firmware-updates.js";
 import { explainUnbindFailure, toolkitErrorText } from "./unbind-errors.js";
 import { groupRows, groupUnbindPlan, groupBindingOp, removeAndRestoreOp, groupIdHex, groupDeleteReasons, deviceOnlyGroups } from "./groups.js";
 import { LQI_RECOMMENDED, buildMesh, routePath, pathVerdict, rateLqi, groupCheck, weakestLinks, meshSuggestions, conflictSourceText, isRouterLike, visibleRouterLinks, routeToCoordinator, routersOnPath, oldestHopRead } from "./mesh.js";
@@ -2383,7 +2383,7 @@ export class ZhaBindingMapCard extends HTMLElement {
     if (!a.info.available) return { html: `<span class="muted">Up to date</span>`, sort: 4, title: `Installed: ${a.info.installed || "?"}` };
     const tag = a.tag || { text: "Update available", level: "info" };
     const rank = { warn: 0, good: 1, info: 2 }[tag.level];
-    const title = [`Home Assistant offers ${this._fwVersionText(a.info.latest, a.names && a.names.to)} (installed: ${this._fwVersionText(a.info.installed, a.names && a.names.from)}).`, ...(a.findings || []).map((f) => `• ${f.text}`)].join("\n");
+    const title = [`Home Assistant offers ${this._fwVersionText(a.info.latest, a.names && a.names.to)} (installed: ${this._fwVersionText(a.info.installed, a.names && a.names.from)}).`, ...(a.findings || []).filter((f) => !f.technical).map((f) => `• ${f.text}`)].join("\n");
     return {
       html: `<a href="#" class="src-link fw-tag fw-${escapeHtml(tag.level)}" data-ieee="${escapeHtml(d.ieee)}">${escapeHtml(tag.text)}</a>`,
       sort: rank,
@@ -2404,20 +2404,19 @@ export class ZhaBindingMapCard extends HTMLElement {
     const haUrl = deviceHaUrl(d);
     const z2m = this._fwZ2mLink(d);
     const findings = a.findings || [];
-    const icon = (f) => (f.bad ? "⚠" : f.good ? "✓" : "•");
     let body = "";
     if (a.needScanOfNew && findings.length) {
-      body = `<ul class="fw-findings">${findings.map((f) => `<li class="${f.bad ? "fw-bad" : "fw-good"}">${icon(f)} ${escapeHtml(f.text)}</li>`).join("")}</ul>
+      body = `${findingsHtml(findings, escapeHtml)}
         <p>Nobody has shared a full scan of this version yet, so what else it changes isn't known. After you update, check and share its capabilities.</p>
         <button class="btn btn-small" id="drawer-fw-share">Check and share capabilities…</button>`;
     } else if (a.status === "findings" || a.status === "same") {
       body = findings.length
         ? `<p>What changes, from scans the community shared of both versions:</p>
-           <ul class="fw-findings">${findings.map((f) => `<li class="${f.bad ? "fw-bad" : f.good ? "fw-good" : ""}">${icon(f)} ${escapeHtml(f.text)}</li>`).join("")}</ul>`
+           ${findingsHtml(findings, escapeHtml)}`
         : `<p>The community has scanned both versions and found no difference in what it can do.</p>`;
       if (a.fromUnknown) body += `<p class="hint">Nobody has shared a scan of the version you have, so this is what the new version can do, not what's new.</p>`;
     } else if (a.status === "unknown-new") {
-      body = `${findings.length ? `<ul class="fw-findings">${findings.map((f) => `<li class="${f.bad ? "fw-bad" : "fw-good"}">${icon(f)} ${escapeHtml(f.text)}</li>`).join("")}</ul>` : ""}
+      body = `${findings.length ? findingsHtml(findings, escapeHtml) : ""}
         <p><strong>Be the first:</strong> nobody has shared a scan of this version yet. After you update, check and share its capabilities, so the next person knows what it changes.</p>
         <button class="btn btn-small" id="drawer-fw-share">Check and share capabilities…</button>`;
     } else if (a.status === "unmatched") {

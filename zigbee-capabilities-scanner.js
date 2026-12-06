@@ -101,7 +101,7 @@
     return has.zha && has.zigbee2mqtt;
   }
   var CARD_VERSION = "1.16.0b1";
-  var BUILD_TAG = true ? "firmware-updates@8fe35d9" : "";
+  var BUILD_TAG = true ? "firmware-updates@6f08424" : "";
   var GUIDE_URL = ZIGBEE_SYSTEM === "zigbee2mqtt" ? "https://lab.solgaard.uk/zigbee-network-manager/" : "https://lab.solgaard.uk/zha-bindings-manager/";
   var CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
   var DEFAULT_BINDABLE_OUT_CLUSTERS = [5, 6, 8, 258, 768];
@@ -6333,12 +6333,19 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
   }
   function issueFindings(knownIssuesDoc, key, fromInt, toInt, pairs = null) {
     const dev = knownIssuesDoc && knownIssuesDoc.devices && knownIssuesDoc.devices[key];
+    if (!dev || toInt == null) return [];
+    return issueChanges(
+      dev.issues,
+      (name) => fromInt != null && sameVersion(name, fromInt, pairs),
+      (name) => sameVersion(name, toInt, pairs)
+    );
+  }
+  function issueChanges(issues, isFrom, isTo) {
     const out = [];
-    if (!dev || toInt == null) return out;
-    for (const issue of dev.issues || []) {
+    for (const issue of issues || []) {
       const rows = issue.firmware || [];
-      const onTo = rows.find((r) => sameVersion(r.firmware, toInt, pairs));
-      const onFrom = fromInt != null ? rows.find((r) => sameVersion(r.firmware, fromInt, pairs)) : null;
+      const onTo = rows.find((r) => isTo(r.firmware));
+      const onFrom = rows.find((r) => isFrom(r.firmware));
       const reports = (r) => `${r.bad} report${r.bad === 1 ? "" : "s"}`;
       if (onTo && onTo.bad > 0) {
         out.push({ kind: "issue", change: "problem", bad: true, issueId: issue.id, text: `Reported problem: ${issue.title} (${reports(onTo)} on this version${issue.confirmed ? "" : ", not confirmed"})` });

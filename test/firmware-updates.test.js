@@ -9,6 +9,7 @@ import {
   issueFindings,
   assessUpdate,
   updateTag,
+  changesBetween,
 } from "../src/firmware-updates.js";
 
 const fx = (n) => JSON.parse(fs.readFileSync(new URL(`./fixtures/${n}`, import.meta.url)));
@@ -138,5 +139,15 @@ describe("assessUpdate", () => {
   });
   it("says nothing when there's no update", () => {
     expect(assessUpdate({ info: { available: false }, entries, pairs })).toBeNull();
+  });
+});
+
+describe("changesBetween (website)", () => {
+  it("compares two versions by the names scans recorded", () => {
+    const ki = issues.devices[KEY].issues;
+    const f = changesBetween(entries, ki, "1.0.6", "1.1.0");
+    expect(f[0].change).toBe("fixed");
+    expect(f.map((x) => x.text)).toContain("Can switch itself off after a set time (every endpoint)");
+    expect(f.some((x) => x.cluster === "0x0019")).toBe(false);
   });
 });

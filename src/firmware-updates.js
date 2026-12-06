@@ -324,12 +324,22 @@ function cap(s) {
  *  number, as everywhere else. */
 export function issueFindings(knownIssuesDoc, key, fromInt, toInt, pairs = null) {
   const dev = knownIssuesDoc && knownIssuesDoc.devices && knownIssuesDoc.devices[key];
+  if (!dev || toInt == null) return [];
+  return issueChanges(
+    dev.issues,
+    (name) => fromInt != null && sameVersion(name, fromInt, pairs),
+    (name) => sameVersion(name, toInt, pairs)
+  );
+}
+
+/** The same, for a device's issues and two versions given as matchers
+ *  (the website compares versions by the names scans recorded). */
+export function issueChanges(issues, isFrom, isTo) {
   const out = [];
-  if (!dev || toInt == null) return out;
-  for (const issue of dev.issues || []) {
+  for (const issue of issues || []) {
     const rows = issue.firmware || [];
-    const onTo = rows.find((r) => sameVersion(r.firmware, toInt, pairs));
-    const onFrom = fromInt != null ? rows.find((r) => sameVersion(r.firmware, fromInt, pairs)) : null;
+    const onTo = rows.find((r) => isTo(r.firmware));
+    const onFrom = rows.find((r) => isFrom(r.firmware));
     const reports = (r) => `${r.bad} report${r.bad === 1 ? "" : "s"}`;
     if (onTo && onTo.bad > 0) {
       out.push({ kind: "issue", change: "problem", bad: true, issueId: issue.id, text: `Reported problem: ${issue.title} (${reports(onTo)} on this version${issue.confirmed ? "" : ", not confirmed"})` });
@@ -338,6 +348,18 @@ export function issueFindings(knownIssuesDoc, key, fromInt, toInt, pairs = null)
     }
   }
   return out;
+}
+
+/** Findings for two versions as the database names them, issues first,
+ *  without the 0x0019 line a fixed update-server problem already covers. */
+export function changesBetween(entries, issues, fromName, toName, { nameFor = null } = {}) {
+  const pick = (n) => (entries || []).filter((e) => String(e.firmware) === String(n));
+  const iss = issueChanges(issues, (n) => String(n) === String(fromName), (n) => String(n) === String(toName));
+  let diff = compareFirmware(pick(fromName), pick(toName), { nameFor });
+  if (iss.some((f) => f.change === "fixed" && f.issueId === "scan:ota_server")) {
+    diff = diff.filter((f) => !(f.kind === "cluster" && f.cluster === "0x0019" && f.side === "in_clusters" && f.change === "removed"));
+  }
+  return [...iss.filter((f) => f.bad), ...iss.filter((f) => !f.bad), ...diff];
 }
 
 /** One device's update, ready to show. status:

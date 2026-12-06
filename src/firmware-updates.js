@@ -379,6 +379,46 @@ export function changesBetween(entries, issues, fromName, toName, { nameFor = nu
  *  - "unknown-new": nothing shared for the offered version yet (be the first);
  *  - "unmatched": a version couldn't be matched to the database exactly;
  *  - "no-model": the model isn't in the database. */
+/** Adds pairs seen on this network (a device's own scan recorded its build
+ *  name while Home Assistant held its version number) to the database's. */
+export function withPairs(pairs, extra) {
+  const out = new Map([...(pairs || new Map())].map(([k, v]) => [k, new Set(v)]));
+  for (const [n, name] of extra || []) {
+    if (n == null || !name) continue;
+    if (!out.has(n)) out.set(n, new Set());
+    out.get(n).add(String(name));
+  }
+  return out;
+}
+
+/** Whether every firmware the database names for a model can be matched to
+ *  a version number: then a version with no entries really isn't there. */
+export function allNamesPaired(entries, pairs) {
+  const known = new Set();
+  for (const names of (pairs || new Map()).values()) for (const n of names) known.add(n);
+  return [...new Set((entries || []).map((e) => e.firmware).filter(Boolean))].every((f) => fileVersionInt(f) != null || known.has(String(f)));
+}
+
+/** The version a device already runs: is it in the database?
+ *  status: "in-db", "not-shared" (it isn't), "unmatched" (can't tell),
+ *  "no-model" (the model isn't). */
+export function assessInstalled({ info, entries, pairs }) {
+  const name = info && pairs && pairs.get(info.installedInt) ? [...pairs.get(info.installedInt)][0] : null;
+  if (!entries || !entries.length) return { status: "no-model", name };
+  if (!info || info.installedInt == null) return { status: "unmatched", name };
+  if (entriesForVersion(entries, info.installedInt, pairs).length) return { status: "in-db", name };
+  return { status: allNamesPaired(entries, pairs) ? "not-shared" : "unmatched", name };
+}
+
+/** The Update column for a device that's up to date: a nudge to share
+ *  when its version isn't in the database. */
+export function installedTag(s) {
+  if (!s || s.status === "in-db") return { text: "Up to date", level: "plain" };
+  if (s.status === "not-shared") return { text: `Up to date · ${s.name ? `${s.name} ` : "this version "}not shared yet`, level: "info" };
+  if (s.status === "no-model") return { text: "Up to date · model not shared yet", level: "info" };
+  return { text: "Up to date · share a scan", level: "info" };
+}
+
 export function assessUpdate({ info, entries, pairs, knownIssues, key, nameFor }) {
   if (!info || !info.available) return null;
   const nameOf = (n) => (pairs && pairs.get(n) ? [...pairs.get(n)][0] : null);
@@ -388,7 +428,12 @@ export function assessUpdate({ info, entries, pairs, knownIssues, key, nameFor }
   const toEntries = entriesForVersion(entries, info.latestInt, pairs);
   const fromEntries = entriesForVersion(entries, info.installedInt, pairs);
   const issues = issueFindings(knownIssues, key, info.installedInt, info.latestInt, pairs);
-  if (!toEntries.length) return { ...base, findings: issues, status: issues.length ? "findings" : "unknown-new", needScanOfNew: true, scanPaired: !!(pairs && pairs.get(info.latestInt)) };
+  if (!toEntries.length) {
+    // Nothing for the offered version: either nobody has shared it, or the
+    // database's versions can't all be matched, so it may be there unnamed.
+    const status = issues.length ? "findings" : allNamesPaired(entries, pairs) ? "unknown-new" : "unmatched";
+    return { ...base, findings: issues, status, needScanOfNew: true, scanPaired: !!(pairs && pairs.get(info.latestInt)) };
+  }
   let diff = fromEntries.length ? compareFirmware(fromEntries, toEntries, { nameFor }) : [];
   // A fixed "update server" problem already says what losing 0x0019 means.
   if (issues.some((f) => f.change === "fixed" && f.issueId === "scan:ota_server")) {
@@ -414,7 +459,7 @@ export function updateTag(a) {
     return { text: `${plain.length} change${plain.length === 1 ? "" : "s"}`, level: "info" };
   }
   if (a.status === "same") return { text: "No changes found", level: "info" };
-  if (a.status === "unknown-new") return { text: "Be the first to share", level: "info" };
+  if (a.status === "unknown-new") return { text: `${(a.names && a.names.to) || "New version"} not shared yet`, level: "info" };
   return { text: "Update available", level: "info" };
 }
 

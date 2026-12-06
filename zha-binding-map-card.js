@@ -117,7 +117,7 @@
     return has.zha && has.zigbee2mqtt;
   }
   var CARD_VERSION = "1.16.0";
-  var BUILD_TAG = true ? "" : "";
+  var BUILD_TAG = true ? "firmware-update-tags@740d546" : "";
   var GUIDE_URL = ZIGBEE_SYSTEM === "zigbee2mqtt" ? "https://lab.solgaard.uk/zigbee-network-manager/" : "https://lab.solgaard.uk/zha-bindings-manager/";
   var CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
   var DEFAULT_BINDABLE_OUT_CLUSTERS = [5, 6, 8, 258, 768];
@@ -6385,6 +6385,33 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
     }
     return out;
   }
+  function withPairs(pairs, extra) {
+    const out = new Map([...pairs || /* @__PURE__ */ new Map()].map(([k, v]) => [k, new Set(v)]));
+    for (const [n, name] of extra || []) {
+      if (n == null || !name) continue;
+      if (!out.has(n)) out.set(n, /* @__PURE__ */ new Set());
+      out.get(n).add(String(name));
+    }
+    return out;
+  }
+  function allNamesPaired(entries, pairs) {
+    const known = /* @__PURE__ */ new Set();
+    for (const names of (pairs || /* @__PURE__ */ new Map()).values()) for (const n of names) known.add(n);
+    return [...new Set((entries || []).map((e) => e.firmware).filter(Boolean))].every((f) => fileVersionInt(f) != null || known.has(String(f)));
+  }
+  function assessInstalled({ info, entries, pairs }) {
+    const name = info && pairs && pairs.get(info.installedInt) ? [...pairs.get(info.installedInt)][0] : null;
+    if (!entries || !entries.length) return { status: "no-model", name };
+    if (!info || info.installedInt == null) return { status: "unmatched", name };
+    if (entriesForVersion(entries, info.installedInt, pairs).length) return { status: "in-db", name };
+    return { status: allNamesPaired(entries, pairs) ? "not-shared" : "unmatched", name };
+  }
+  function installedTag(s) {
+    if (!s || s.status === "in-db") return { text: "Up to date", level: "plain" };
+    if (s.status === "not-shared") return { text: `Up to date \xB7 ${s.name ? `${s.name} ` : "this version "}not shared yet`, level: "info" };
+    if (s.status === "no-model") return { text: "Up to date \xB7 model not shared yet", level: "info" };
+    return { text: "Up to date \xB7 share a scan", level: "info" };
+  }
   function assessUpdate({ info, entries, pairs, knownIssues, key, nameFor }) {
     if (!info || !info.available) return null;
     const nameOf = (n) => pairs && pairs.get(n) ? [...pairs.get(n)][0] : null;
@@ -6394,7 +6421,10 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
     const toEntries = entriesForVersion(entries, info.latestInt, pairs);
     const fromEntries = entriesForVersion(entries, info.installedInt, pairs);
     const issues = issueFindings(knownIssues, key, info.installedInt, info.latestInt, pairs);
-    if (!toEntries.length) return { ...base, findings: issues, status: issues.length ? "findings" : "unknown-new", needScanOfNew: true, scanPaired: !!(pairs && pairs.get(info.latestInt)) };
+    if (!toEntries.length) {
+      const status = issues.length ? "findings" : allNamesPaired(entries, pairs) ? "unknown-new" : "unmatched";
+      return { ...base, findings: issues, status, needScanOfNew: true, scanPaired: !!(pairs && pairs.get(info.latestInt)) };
+    }
     let diff = fromEntries.length ? compareFirmware(fromEntries, toEntries, { nameFor }) : [];
     if (issues.some((f) => f.change === "fixed" && f.issueId === "scan:ota_server")) {
       diff = diff.filter((f) => !(f.kind === "cluster" && f.cluster === "0x0019" && f.side === "in_clusters" && f.change === "removed"));
@@ -6417,7 +6447,7 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
       return { text: `${plain.length} change${plain.length === 1 ? "" : "s"}`, level: "info" };
     }
     if (a.status === "same") return { text: "No changes found", level: "info" };
-    if (a.status === "unknown-new") return { text: "Be the first to share", level: "info" };
+    if (a.status === "unknown-new") return { text: `${a.names && a.names.to || "New version"} not shared yet`, level: "info" };
     return { text: "Update available", level: "info" };
   }
   function findingsHtml(findings, esc) {
@@ -8781,7 +8811,7 @@ Cancel \u2014 keep using this browser only`
           if (info) pending.push({ d, info });
         }
         const fw = /* @__PURE__ */ new Map();
-        if (pending.some((p) => p.info.available)) {
+        if (pending.length) {
           let index = this._capExpIndex;
           if (!index) {
             try {
@@ -8797,14 +8827,21 @@ Cancel \u2014 keep using this browser only`
           if (!this._z2mModels) fetchZ2mModels().then((m) => this._z2mModels = m).catch(() => {
           });
           let refreshed = false;
+          const local = this._fwLocalPairs();
+          const pairsFor = (key, doc) => withPairs(versionPairs(doc), local.get(key));
           const assess = async (d, info) => {
             const m = index ? matchLocalDevices([d], index)[0] : null;
-            const key = m ? `${m.manufacturerSlug}/${m.modelSlug}` : null;
+            const key = m ? `${m.manufacturerSlug}/${m.modelSlug}` : `${slugify(d.manufacturer)}/${slugify(d.model)}`;
             const doc = m ? await this._fwFetchJson(deviceDocUrl(m.manufacturerSlug, m.modelSlug)) : null;
+            const pairs = pairsFor(key, doc);
+            if (!info.available) {
+              const inst = assessInstalled({ info, entries: m ? m.entries : [], pairs });
+              return { info, upToDate: true, key, installed: inst, tag: installedTag(inst) };
+            }
             const a = assessUpdate({
               info,
               entries: m ? m.entries : [],
-              pairs: versionPairs(doc),
+              pairs,
               knownIssues,
               key,
               nameFor: (c) => {
@@ -8820,10 +8857,6 @@ Cancel \u2014 keep using this browser only`
             return { ...a, key, z2m, tag };
           };
           for (const { d, info } of pending) {
-            if (!info.available) {
-              fw.set(normIeee(d.ieee), { info, upToDate: true });
-              continue;
-            }
             let a = await assess(d, info);
             if (a.needScanOfNew && a.scanPaired && !refreshed) {
               refreshed = true;
@@ -8850,6 +8883,23 @@ Cancel \u2014 keep using this browser only`
         this._fwAgain = false;
         this._fwRefresh();
       }
+    }
+    /** Per model ("sonoff/zbminir2"): [file version, build name] from this
+     *  network's finished scans, where Home Assistant holds the version as a
+     *  number and the scan recorded the device's build name. */
+    _fwLocalPairs() {
+      const out = /* @__PURE__ */ new Map();
+      for (const d of this._devices) {
+        const name = this._fwScanBuildName(d);
+        if (!name) continue;
+        const reg = this._haDeviceRegistryEntry(d.ieee);
+        const n = reg ? fileVersionInt(reg.sw_version) : null;
+        if (n == null) continue;
+        const key = `${slugify(d.manufacturer)}/${slugify(d.model)}`;
+        if (!out.has(key)) out.set(key, []);
+        out.get(key).push([n, name]);
+      }
+      return out;
     }
     /** The build name ("1.0.6") a finished scan of this device recorded. */
     _fwScanBuildName(d) {
@@ -8939,7 +8989,15 @@ Cancel \u2014 keep using this browser only`
       const a = this._fw && this._fw.get(normIeee(d.ieee));
       if (!a) return { html: "", sort: null };
       if (a.info.inProgress) return { html: `<span class="muted">Updating\u2026</span>`, sort: 3 };
-      if (!a.info.available) return { html: `<span class="muted">Up to date</span>`, sort: 4, title: `Installed: ${a.info.installed || "?"}` };
+      if (!a.info.available) {
+        const t = a.tag || { text: "Up to date", level: "plain" };
+        if (t.level === "plain") return { html: `<span class="muted">Up to date</span>`, sort: 5, title: `Installed: ${a.info.installed || "?"}` };
+        return {
+          html: `<a href="#" class="src-link fw-tag fw-info" data-ieee="${escapeHtml(d.ieee)}">${escapeHtml(t.text)}</a>`,
+          sort: 4,
+          title: `Installed: ${a.info.installed || "?"}. Nobody has shared a scan of the version this device runs, or the database can't tell which one it is. Sharing a scan helps everyone with this model.`
+        };
+      }
       const tag = a.tag || { text: "Update available", level: "info" };
       const rank = { warn: 0, good: 1, info: 2 }[tag.level];
       const title = [`Home Assistant offers ${this._fwVersionText(a.info.latest, a.names && a.names.to)} (installed: ${this._fwVersionText(a.info.installed, a.names && a.names.from)}).`, ...(a.findings || []).filter((f) => !f.technical).map((f) => `\u2022 ${f.text}`), ...a.z2m && a.z2m.added.length ? [`Zigbee2MQTT says it adds: ${a.z2m.added.map((f) => f.label).join(", ")}`] : []].join("\n");
@@ -8979,6 +9037,19 @@ Cancel \u2014 keep using this browser only`
     }
     _drawerFirmwareHtml(d) {
       const a = this._fw && this._fw.get(normIeee(d.ieee));
+      if (a && a.info && !a.info.available && a.installed && a.installed.status !== "in-db") {
+        const v = this._fwVersionText(a.info.installed, a.installed.name);
+        const why = {
+          "not-shared": `Nobody has shared a scan of ${escapeHtml(v)} yet.`,
+          "no-model": "Nobody has shared a scan of this model yet.",
+          unmatched: `The database has scans of this model, but can't tell which of them is ${escapeHtml(v)}: none link Home Assistant's version number to the firmware's name.`
+        }[a.installed.status];
+        return `<div class="drawer-section drawer-fw">
+        <div class="drawer-section-title">Your firmware: share it</div>
+        <p>Up to date. ${why} A scan of yours shows everyone with this model what ${escapeHtml(v)} can do, and what updating to it changes.</p>
+        <button class="btn btn-small" id="drawer-fw-share">Check and share capabilities\u2026</button>
+      </div>`;
+      }
       if (!a || !a.info || !a.info.available) return "";
       const info = a.info;
       const haUrl = deviceHaUrl(d);
@@ -8998,7 +9069,7 @@ Cancel \u2014 keep using this browser only`
         <p><strong>Be the first:</strong> nobody has shared a scan of this version yet. After you update, check and share its capabilities, so the next person knows what it changes.</p>
         <button class="btn btn-small" id="drawer-fw-share">Check and share capabilities\u2026</button>`;
       } else if (a.status === "unmatched") {
-        body = `<p class="hint">The community database has this model, but the versions can't be matched exactly, so it doesn't guess what changes. A scan after you update fixes that.</p>
+        body = `<p class="hint">The community database has scans of this model, but none link Home Assistant's version numbers to the firmware's names, so it can't tell which scan is which version, and doesn't guess. A scan from you, before or after you update, links them for everyone.</p>
         <button class="btn btn-small" id="drawer-fw-share">Check and share capabilities\u2026</button>`;
       } else {
         body = `<p class="hint">This model isn't in the community database yet. Sharing a scan before and after you update shows everyone what the update changes.</p>

@@ -116,7 +116,7 @@ import {
 import { COMMAND_CHECK_LIMIT_MS, formatElapsed, shouldApplyResult } from "./command-check.js";
 import { bindOutcome, unbindOutcome, OUTCOME_LEVEL, pendingKey, reconcilePending } from "./action-verify.js";
 import { STYLE } from "./styles.js";
-import { updateInfo, versionPairs, deviceDocUrl, assessUpdate, updateTag, findingsHtml, z2mChanges, z2mHtml } from "./firmware-updates.js";
+import { updateInfo, versionPairs, deviceDocUrl, assessUpdate, updateTag, findingsHtml, z2mChanges, z2mHtml, withPairs, assessInstalled, installedTag, fileVersionInt } from "./firmware-updates.js";
 import { explainUnbindFailure, toolkitErrorText } from "./unbind-errors.js";
 import { groupRows, groupUnbindPlan, groupBindingOp, removeAndRestoreOp, groupIdHex, groupDeleteReasons, deviceOnlyGroups } from "./groups.js";
 import { LQI_RECOMMENDED, buildMesh, routePath, pathVerdict, rateLqi, groupCheck, weakestLinks, meshSuggestions, conflictSourceText, isRouterLike, visibleRouterLinks, routeToCoordinator, routersOnPath, oldestHopRead } from "./mesh.js";
@@ -2223,7 +2223,7 @@ export class ZhaBindingMapCard extends HTMLElement {
         if (info) pending.push({ d, info });
       }
       const fw = new Map();
-      if (pending.some((p) => p.info.available)) {
+      if (pending.length) {
         let index = this._capExpIndex;
         if (!index) {
           try {
@@ -2240,14 +2240,24 @@ export class ZhaBindingMapCard extends HTMLElement {
         // A scan of the new version can be in a device's own file before the
         // cached index has it (it's kept for 6 hours): fetch the index again.
         let refreshed = false;
+        // Pairs this network's own scans recorded: a device scanned on 1.1.0
+        // while Home Assistant held 0x00001100 says which is which, for
+        // every device of that model here, before the scan is even shared.
+        const local = this._fwLocalPairs();
+        const pairsFor = (key, doc) => withPairs(versionPairs(doc), local.get(key));
         const assess = async (d, info) => {
           const m = index ? matchLocalDevices([d], index)[0] : null;
-          const key = m ? `${m.manufacturerSlug}/${m.modelSlug}` : null;
+          const key = m ? `${m.manufacturerSlug}/${m.modelSlug}` : `${slugify(d.manufacturer)}/${slugify(d.model)}`;
           const doc = m ? await this._fwFetchJson(deviceDocUrl(m.manufacturerSlug, m.modelSlug)) : null;
+          const pairs = pairsFor(key, doc);
+          if (!info.available) {
+            const inst = assessInstalled({ info, entries: m ? m.entries : [], pairs });
+            return { info, upToDate: true, key, installed: inst, tag: installedTag(inst) };
+          }
           const a = assessUpdate({
             info,
             entries: m ? m.entries : [],
-            pairs: versionPairs(doc),
+            pairs,
             knownIssues,
             key,
             nameFor: (c) => {
@@ -2265,10 +2275,6 @@ export class ZhaBindingMapCard extends HTMLElement {
           return { ...a, key, z2m, tag };
         };
         for (const { d, info } of pending) {
-          if (!info.available) {
-            fw.set(normIeee(d.ieee), { info, upToDate: true });
-            continue;
-          }
           let a = await assess(d, info);
           if (a.needScanOfNew && a.scanPaired && !refreshed) {
             refreshed = true;
@@ -2296,6 +2302,24 @@ export class ZhaBindingMapCard extends HTMLElement {
       this._fwAgain = false;
       this._fwRefresh();
     }
+  }
+
+  /** Per model ("sonoff/zbminir2"): [file version, build name] from this
+   *  network's finished scans, where Home Assistant holds the version as a
+   *  number and the scan recorded the device's build name. */
+  _fwLocalPairs() {
+    const out = new Map();
+    for (const d of this._devices) {
+      const name = this._fwScanBuildName(d);
+      if (!name) continue;
+      const reg = this._haDeviceRegistryEntry(d.ieee);
+      const n = reg ? fileVersionInt(reg.sw_version) : null;
+      if (n == null) continue;
+      const key = `${slugify(d.manufacturer)}/${slugify(d.model)}`;
+      if (!out.has(key)) out.set(key, []);
+      out.get(key).push([n, name]);
+    }
+    return out;
   }
 
   /** The build name ("1.0.6") a finished scan of this device recorded. */
@@ -2401,7 +2425,15 @@ export class ZhaBindingMapCard extends HTMLElement {
     const a = this._fw && this._fw.get(normIeee(d.ieee));
     if (!a) return { html: "", sort: null };
     if (a.info.inProgress) return { html: `<span class="muted">Updating…</span>`, sort: 3 };
-    if (!a.info.available) return { html: `<span class="muted">Up to date</span>`, sort: 4, title: `Installed: ${a.info.installed || "?"}` };
+    if (!a.info.available) {
+      const t = a.tag || { text: "Up to date", level: "plain" };
+      if (t.level === "plain") return { html: `<span class="muted">Up to date</span>`, sort: 5, title: `Installed: ${a.info.installed || "?"}` };
+      return {
+        html: `<a href="#" class="src-link fw-tag fw-info" data-ieee="${escapeHtml(d.ieee)}">${escapeHtml(t.text)}</a>`,
+        sort: 4,
+        title: `Installed: ${a.info.installed || "?"}. Nobody has shared a scan of the version this device runs, or the database can't tell which one it is. Sharing a scan helps everyone with this model.`,
+      };
+    }
     const tag = a.tag || { text: "Update available", level: "info" };
     const rank = { warn: 0, good: 1, info: 2 }[tag.level];
     const title = [`Home Assistant offers ${this._fwVersionText(a.info.latest, a.names && a.names.to)} (installed: ${this._fwVersionText(a.info.installed, a.names && a.names.from)}).`, ...(a.findings || []).filter((f) => !f.technical).map((f) => `• ${f.text}`), ...(a.z2m && a.z2m.added.length ? [`Zigbee2MQTT says it adds: ${a.z2m.added.map((f) => f.label).join(", ")}`] : [])].join("\n");
@@ -2451,6 +2483,19 @@ export class ZhaBindingMapCard extends HTMLElement {
 
   _drawerFirmwareHtml(d) {
     const a = this._fw && this._fw.get(normIeee(d.ieee));
+    if (a && a.info && !a.info.available && a.installed && a.installed.status !== "in-db") {
+      const v = this._fwVersionText(a.info.installed, a.installed.name);
+      const why = {
+        "not-shared": `Nobody has shared a scan of ${escapeHtml(v)} yet.`,
+        "no-model": "Nobody has shared a scan of this model yet.",
+        unmatched: `The database has scans of this model, but can't tell which of them is ${escapeHtml(v)}: none link Home Assistant's version number to the firmware's name.`,
+      }[a.installed.status];
+      return `<div class="drawer-section drawer-fw">
+        <div class="drawer-section-title">Your firmware: share it</div>
+        <p>Up to date. ${why} A scan of yours shows everyone with this model what ${escapeHtml(v)} can do, and what updating to it changes.</p>
+        <button class="btn btn-small" id="drawer-fw-share">Check and share capabilities…</button>
+      </div>`;
+    }
     if (!a || !a.info || !a.info.available) return "";
     const info = a.info;
     const haUrl = deviceHaUrl(d);
@@ -2472,7 +2517,7 @@ export class ZhaBindingMapCard extends HTMLElement {
         <p><strong>Be the first:</strong> nobody has shared a scan of this version yet. After you update, check and share its capabilities, so the next person knows what it changes.</p>
         <button class="btn btn-small" id="drawer-fw-share">Check and share capabilities…</button>`;
     } else if (a.status === "unmatched") {
-      body = `<p class="hint">The community database has this model, but the versions can't be matched exactly, so it doesn't guess what changes. A scan after you update fixes that.</p>
+      body = `<p class="hint">The community database has scans of this model, but none link Home Assistant's version numbers to the firmware's names, so it can't tell which scan is which version, and doesn't guess. A scan from you, before or after you update, links them for everyone.</p>
         <button class="btn btn-small" id="drawer-fw-share">Check and share capabilities…</button>`;
     } else {
       body = `<p class="hint">This model isn't in the community database yet. Sharing a scan before and after you update shows everyone what the update changes.</p>

@@ -132,7 +132,7 @@ describe("assessUpdate", () => {
   it("asks for a scan when nobody has shared the offered version", () => {
     const a = assessUpdate({ info: { ...info, latestInt: 0x1200 }, entries, pairs, knownIssues: issues, key: KEY });
     expect(a.status).toBe("unknown-new");
-    expect(updateTag(a).text).toBe("Be the first to share");
+    expect(updateTag(a).text).toBe("New version not shared yet");
   });
   it("won't guess when a version can't be read as a number", () => {
     const a = assessUpdate({ info: { ...info, latestInt: null }, entries, pairs, key: KEY });
@@ -195,5 +195,27 @@ describe("Zigbee2MQTT says", () => {
     expect(z.newer).toBe(true);
     expect(z2mHtml(z, (s) => s)).toContain("Not confirmed by an owner yet");
     expect(z2mHtml(z, (s) => s)).toContain("they need Home Assistant");
+  });
+});
+
+import { withPairs, allNamesPaired, assessInstalled, installedTag } from "../src/firmware-updates.js";
+describe("up to date, and versions that can't be matched", () => {
+  const pairs = versionPairs(doc);
+  it("says when the installed version isn't in the database, or can't be matched", () => {
+    expect(assessInstalled({ info: { installedInt: 0x1100 }, entries, pairs }).status).toBe("in-db");
+    const missing = assessInstalled({ info: { installedInt: 0x1200 }, entries, pairs });
+    expect(missing.status).toBe("not-shared");
+    expect(installedTag(missing).text).toBe("Up to date · this version not shared yet");
+    expect(assessInstalled({ info: { installedInt: 0x1200 }, entries, pairs: new Map() }).status).toBe("unmatched");
+    expect(installedTag(assessInstalled({ info: { installedInt: 1 }, entries: [], pairs })).text).toBe("Up to date · model not shared yet");
+  });
+  it("won't say nobody shared the offered version when names can't be matched", () => {
+    const a = assessUpdate({ info: { available: true, installedInt: 0x1006, latestInt: 0x1200 }, entries, pairs: new Map(), key: KEY });
+    expect(a.status).toBe("unmatched");
+    expect(allNamesPaired(entries, pairs)).toBe(true);
+  });
+  it("adds pairs this network's own scans recorded", () => {
+    const p = withPairs(new Map(), [[0x1100, "1.1.0"]]);
+    expect(assessInstalled({ info: { installedInt: 0x1100 }, entries, pairs: p }).name).toBe("1.1.0");
   });
 });

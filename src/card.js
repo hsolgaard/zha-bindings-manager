@@ -116,7 +116,7 @@ import {
 import { COMMAND_CHECK_LIMIT_MS, formatElapsed, shouldApplyResult } from "./command-check.js";
 import { bindOutcome, unbindOutcome, OUTCOME_LEVEL, pendingKey, reconcilePending } from "./action-verify.js";
 import { STYLE } from "./styles.js";
-import { updateInfo, versionPairs, deviceDocUrl, assessUpdate, updateTag, findingsHtml } from "./firmware-updates.js";
+import { updateInfo, versionPairs, deviceDocUrl, assessUpdate, updateTag, findingsHtml, z2mChanges, z2mHtml } from "./firmware-updates.js";
 import { explainUnbindFailure, toolkitErrorText } from "./unbind-errors.js";
 import { groupRows, groupUnbindPlan, groupBindingOp, removeAndRestoreOp, groupIdHex, groupDeleteReasons, deviceOnlyGroups } from "./groups.js";
 import { LQI_RECOMMENDED, buildMesh, routePath, pathVerdict, rateLqi, groupCheck, weakestLinks, meshSuggestions, conflictSourceText, isRouterLike, visibleRouterLinks, routeToCoordinator, routersOnPath, oldestHopRead } from "./mesh.js";
@@ -2235,6 +2235,7 @@ export class ZhaBindingMapCard extends HTMLElement {
         }
         const repo = `https://raw.githubusercontent.com/${CAPABILITY_DB_REPO}/main/data`;
         const knownIssues = await this._fwFetchJson(`${repo}/known-issues.json`);
+        const z2mFeatures = await this._fwFetchJson(`${repo}/z2m-features.json`);
         if (!this._z2mModels) fetchZ2mModels().then((m) => (this._z2mModels = m)).catch(() => {});
         // A scan of the new version can be in a device's own file before the
         // cached index has it (it's kept for 6 hours): fetch the index again.
@@ -2254,7 +2255,14 @@ export class ZhaBindingMapCard extends HTMLElement {
               return /^Cluster 0x/.test(n) ? null : n;
             },
           });
-          return { ...a, key, tag: updateTag(a) };
+          // What Zigbee2MQTT says the update adds, from the build name of the
+          // installed version (paired by a scan, or from this device's own scan).
+          const fromName = (a.names && a.names.from) || this._fwScanBuildName(d);
+          const z2m = key ? z2mChanges(z2mFeatures, key, fromName, (a.names && a.names.to) || null) : null;
+          let tag = updateTag(a);
+          if (z2m && z2m.added.length && a.status !== "findings" && a.status !== "same")
+            tag = { text: `${z2m.added.length} new feature${z2m.added.length === 1 ? "" : "s"} (Zigbee2MQTT)`, level: "good" };
+          return { ...a, key, z2m, tag };
         };
         for (const { d, info } of pending) {
           if (!info.available) {
@@ -2288,6 +2296,19 @@ export class ZhaBindingMapCard extends HTMLElement {
       this._fwAgain = false;
       this._fwRefresh();
     }
+  }
+
+  /** The build name ("1.0.6") a finished scan of this device recorded. */
+  _fwScanBuildName(d) {
+    const prefix = `${normIeee(d.ieee)}:`;
+    for (const [k, entry] of this._commandScans.entries()) {
+      if (!k.startsWith(prefix) || entry.status !== "done" || !entry.scan) continue;
+      const ep = Number(k.slice(prefix.length));
+      const epScan = (entry.scan.endpoints || []).find((e) => Number(e.id) === ep);
+      const id = epScan && this._extractIdentity(epScan);
+      if (id && id.sw_build_id) return id.sw_build_id;
+    }
+    return null;
   }
 
   /** Devices with an update Home Assistant offers, most important first. */
@@ -2383,7 +2404,7 @@ export class ZhaBindingMapCard extends HTMLElement {
     if (!a.info.available) return { html: `<span class="muted">Up to date</span>`, sort: 4, title: `Installed: ${a.info.installed || "?"}` };
     const tag = a.tag || { text: "Update available", level: "info" };
     const rank = { warn: 0, good: 1, info: 2 }[tag.level];
-    const title = [`Home Assistant offers ${this._fwVersionText(a.info.latest, a.names && a.names.to)} (installed: ${this._fwVersionText(a.info.installed, a.names && a.names.from)}).`, ...(a.findings || []).filter((f) => !f.technical).map((f) => `• ${f.text}`)].join("\n");
+    const title = [`Home Assistant offers ${this._fwVersionText(a.info.latest, a.names && a.names.to)} (installed: ${this._fwVersionText(a.info.installed, a.names && a.names.from)}).`, ...(a.findings || []).filter((f) => !f.technical).map((f) => `• ${f.text}`), ...(a.z2m && a.z2m.added.length ? [`Zigbee2MQTT says it adds: ${a.z2m.added.map((f) => f.label).join(", ")}`] : [])].join("\n");
     return {
       html: `<a href="#" class="src-link fw-tag fw-${escapeHtml(tag.level)}" data-ieee="${escapeHtml(d.ieee)}">${escapeHtml(tag.text)}</a>`,
       sort: rank,
@@ -2412,6 +2433,7 @@ export class ZhaBindingMapCard extends HTMLElement {
           : "Nobody has shared a scan of the new version yet. After you update, check all endpoints and share the result."
       }</p>
       ${known ? findingsHtml(a.findings, escapeHtml) : ""}
+      ${z2mHtml(a.z2m, escapeHtml, { newerText: "firmware newer than anyone has shared: the version offered may or may not include it" })}
     </div>`;
   }
 
@@ -2464,6 +2486,7 @@ export class ZhaBindingMapCard extends HTMLElement {
         ${info.releaseUrl ? `<a href="${escapeHtml(info.releaseUrl)}" target="_blank" rel="noopener">Release notes</a>` : ""}</p>
       ${info.releaseSummary ? `<p class="hint">${escapeHtml(info.releaseSummary)}</p>` : ""}
       ${body}
+      ${z2mHtml(a.z2m, escapeHtml, { newerText: "firmware newer than anyone has shared: the version offered may or may not include it" })}
       <div class="dialog-actions">
         ${haUrl ? `<a class="btn btn-small btn-primary" href="${escapeHtml(haUrl)}" target="_blank" rel="noopener" title="Install it from the device's page in Home Assistant">Install in Home Assistant</a>` : ""}
         ${z2m ? `<a class="btn btn-small" href="${escapeHtml(z2m)}" target="_blank" rel="noopener" title="Zigbee2MQTT's page for this device often lists options and actions that newer firmware adds">Zigbee2MQTT's page</a>` : ""}

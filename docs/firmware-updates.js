@@ -433,3 +433,74 @@ export function findingsHtml(findings, esc) {
       : ""
   }`;
 }
+
+// ---- What Zigbee2MQTT says (data/z2m-features.json) ----------------------
+// Zigbee2MQTT's device definitions say what they offer a device on each
+// firmware (actions, settings, readings). That's a claim, not scan
+// evidence: always shown as "Zigbee2MQTT says", apart from the scans.
+
+const dotted = (s) => typeof s === "string" && /^\d+(\.\d+)+$/.test(s);
+function cmpDotted(a, b) {
+  const x = a.split(".").map(Number);
+  const y = b.split(".").map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const d = (x[i] || 0) - (y[i] || 0);
+    if (d) return d < 0 ? -1 : 1;
+  }
+  return 0;
+}
+
+/** What Zigbee2MQTT says changes from one firmware to another for a model.
+ *  toName may be null (an offered version nobody has named yet): then it's
+ *  everything after fromName, including firmware newer than any scan.
+ *  Returns { added, removed, newer, sourceVersion } or null. */
+export function z2mChanges(doc, key, fromName, toName = null) {
+  const m = doc && doc.models && doc.models[key];
+  if (!m || !dotted(fromName) || (toName != null && !dotted(toName))) return null;
+  const steps = (m.changes || []).filter((c) => cmpDotted(c.from, fromName) >= 0 && (toName == null || cmpDotted(c.to, toName) <= 0));
+  let newer = false;
+  if (m.newer && (toName == null || cmpDotted(toName, m.newer.from) > 0) && cmpDotted(fromName, m.newer.from) <= 0) {
+    steps.push(m.newer);
+    newer = true;
+  }
+  if (!steps.length) return null;
+  const key2 = (f) => `${f.kind}:${f.id}`;
+  const added = new Map();
+  const removed = new Map();
+  for (const s of steps) {
+    for (const f of s.added || []) {
+      if (removed.has(key2(f))) removed.delete(key2(f));
+      else added.set(key2(f), f);
+    }
+    for (const f of s.removed || []) {
+      if (added.has(key2(f))) added.delete(key2(f));
+      else removed.set(key2(f), f);
+    }
+  }
+  if (!added.size && !removed.size) return null;
+  return { added: [...added.values()], removed: [...removed.values()], newer, sourceVersion: doc.source_version || null };
+}
+
+/** The Zigbee2MQTT block: actions, then settings, then readings. */
+export function z2mHtml(z, esc, { confirmed = false, newerText = "firmware newer than anyone has shared" } = {}) {
+  if (!z) return "";
+  const group = (list, kind) => list.filter((f) => f.kind === kind);
+  const names = (list) => list.map((f) => `<span title="${esc(f.description || "")}">${esc(f.label)}</span>`).join(", ");
+  const lines = [];
+  const acts = group(z.added, "action");
+  const sets = group(z.added, "setting");
+  const reads = group(z.added, "reading");
+  if (acts.length) lines.push(`<li class="fw-good">✓ New actions: ${names(acts)}</li>`);
+  if (sets.length) lines.push(`<li class="fw-good">✓ New settings: ${names(sets)}</li>`);
+  if (reads.length) lines.push(`<li class="fw-good">✓ New readings: ${names(reads)}</li>`);
+  if (z.removed.length) lines.push(`<li class="fw-bad">⚠ No longer offered: ${names(z.removed)}</li>`);
+  return `<div class="fw-z2m">
+    <p><strong>Zigbee2MQTT says</strong>${z.newer ? ` (for ${esc(newerText)})` : ""}:</p>
+    <ul class="fw-findings">${lines.join("")}</ul>
+    <p class="hint">${confirmed ? "Owners have shared reports on this version." : "Not confirmed by an owner yet."} ${
+      acts.length
+        ? "Actions are events Zigbee2MQTT passes to Home Assistant for automations: they need Home Assistant. Only presses a device sends as standard commands can also be bound to another device."
+        : ""
+    } From Zigbee2MQTT's device definitions${z.sourceVersion ? ` (zigbee-herdsman-converters ${esc(z.sourceVersion)})` : ""}.</p>
+  </div>`;
+}

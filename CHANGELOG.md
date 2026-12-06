@@ -18,7 +18,10 @@ All notable changes to ZHA Bindings Manager are documented here.
   scans of both versions in the community database, matched by the exact version number (never guessed from a
   name): new or lost endpoints and clusters, commands and settings (only where the older version was checked for
   them too), and known problems fixed or seen on the new version. When nobody has shared the new version yet, it asks
-  you to be the first.
+  you to be the first. Changes known only by a number are folded under Technical details.
+- **What Zigbee2MQTT says an update adds** (new actions such as double and long press, settings and readings), from
+  Zigbee2MQTT's own device definitions, shown apart from the scans and marked as not yet confirmed by an owner.
+- **The endpoints view** shows the offered update above the endpoint cards, and what it changes on each endpoint.
 
 ### Fixed
 

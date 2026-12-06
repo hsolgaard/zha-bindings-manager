@@ -101,7 +101,7 @@
     return has.zha && has.zigbee2mqtt;
   }
   var CARD_VERSION = "1.16.0b1";
-  var BUILD_TAG = true ? "firmware-updates@b0bd1fd" : "";
+  var BUILD_TAG = true ? "firmware-updates@0ed8dfe" : "";
   var GUIDE_URL = ZIGBEE_SYSTEM === "zigbee2mqtt" ? "https://lab.solgaard.uk/zigbee-network-manager/" : "https://lab.solgaard.uk/zha-bindings-manager/";
   var CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
   var DEFAULT_BINDABLE_OUT_CLUSTERS = [5, 6, 8, 258, 768];
@@ -5582,6 +5582,7 @@ a.fw-tag { text-decoration:none; }
 .fw-findings li.fw-bad { color:#b26a00; }
 .fw-tech { margin:4px 0 8px; }
 .ep-fw { margin:10px 0; }
+.fw-z2m { margin-top:8px; }
 .ep-fw-hint { font-size:0.85em; margin:6px 0; line-height:1.5; }
 .fw-tech summary { cursor:pointer; color: var(--secondary-text-color); font-size:0.9em; }
 .stale-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
@@ -6410,6 +6411,60 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
     const tech = (findings || []).filter((f) => f.technical);
     return `${plain.length ? `<ul class="fw-findings">${plain.map(li).join("")}</ul>` : `<p class="hint">Only technical changes: settings and features known only by their number so far.</p>`}${tech.length ? `<details class="fw-tech"${plain.length ? "" : " open"}><summary>Technical details (${tech.length})</summary><ul class="fw-findings">${tech.map(li).join("")}</ul>
           <p class="hint">Settings and features the maker added for its own use. Home Assistant or Zigbee2MQTT may offer some of them as options once they support this version.</p></details>` : ""}`;
+  }
+  var dotted = (s) => typeof s === "string" && /^\d+(\.\d+)+$/.test(s);
+  function cmpDotted(a, b) {
+    const x = a.split(".").map(Number);
+    const y = b.split(".").map(Number);
+    for (let i = 0; i < Math.max(x.length, y.length); i++) {
+      const d = (x[i] || 0) - (y[i] || 0);
+      if (d) return d < 0 ? -1 : 1;
+    }
+    return 0;
+  }
+  function z2mChanges(doc, key, fromName, toName = null) {
+    const m = doc && doc.models && doc.models[key];
+    if (!m || !dotted(fromName) || toName != null && !dotted(toName)) return null;
+    const steps = (m.changes || []).filter((c) => cmpDotted(c.from, fromName) >= 0 && (toName == null || cmpDotted(c.to, toName) <= 0));
+    let newer = false;
+    if (m.newer && (toName == null || cmpDotted(toName, m.newer.from) > 0) && cmpDotted(fromName, m.newer.from) <= 0) {
+      steps.push(m.newer);
+      newer = true;
+    }
+    if (!steps.length) return null;
+    const key2 = (f) => `${f.kind}:${f.id}`;
+    const added = /* @__PURE__ */ new Map();
+    const removed = /* @__PURE__ */ new Map();
+    for (const s of steps) {
+      for (const f of s.added || []) {
+        if (removed.has(key2(f))) removed.delete(key2(f));
+        else added.set(key2(f), f);
+      }
+      for (const f of s.removed || []) {
+        if (added.has(key2(f))) added.delete(key2(f));
+        else removed.set(key2(f), f);
+      }
+    }
+    if (!added.size && !removed.size) return null;
+    return { added: [...added.values()], removed: [...removed.values()], newer, sourceVersion: doc.source_version || null };
+  }
+  function z2mHtml(z, esc, { confirmed = false, newerText = "firmware newer than anyone has shared" } = {}) {
+    if (!z) return "";
+    const group = (list2, kind) => list2.filter((f) => f.kind === kind);
+    const names = (list2) => list2.map((f) => `<span title="${esc(f.description || "")}">${esc(f.label)}</span>`).join(", ");
+    const lines = [];
+    const acts = group(z.added, "action");
+    const sets = group(z.added, "setting");
+    const reads = group(z.added, "reading");
+    if (acts.length) lines.push(`<li class="fw-good">\u2713 New actions: ${names(acts)}</li>`);
+    if (sets.length) lines.push(`<li class="fw-good">\u2713 New settings: ${names(sets)}</li>`);
+    if (reads.length) lines.push(`<li class="fw-good">\u2713 New readings: ${names(reads)}</li>`);
+    if (z.removed.length) lines.push(`<li class="fw-bad">\u26A0 No longer offered: ${names(z.removed)}</li>`);
+    return `<div class="fw-z2m">
+    <p><strong>Zigbee2MQTT says</strong>${z.newer ? ` (for ${esc(newerText)})` : ""}:</p>
+    <ul class="fw-findings">${lines.join("")}</ul>
+    <p class="hint">${confirmed ? "Owners have shared reports on this version." : "Not confirmed by an owner yet."} ${acts.length ? "Actions are events Zigbee2MQTT passes to Home Assistant for automations: they need Home Assistant. Only presses a device sends as standard commands can also be bound to another device." : ""} From Zigbee2MQTT's device definitions${z.sourceVersion ? ` (zigbee-herdsman-converters ${esc(z.sourceVersion)})` : ""}.</p>
+  </div>`;
   }
 
   // src/unbind-errors.js
@@ -8722,6 +8777,7 @@ Cancel \u2014 keep using this browser only`
           }
           const repo = `https://raw.githubusercontent.com/${CAPABILITY_DB_REPO}/main/data`;
           const knownIssues = await this._fwFetchJson(`${repo}/known-issues.json`);
+          const z2mFeatures = await this._fwFetchJson(`${repo}/z2m-features.json`);
           if (!this._z2mModels) fetchZ2mModels().then((m) => this._z2mModels = m).catch(() => {
           });
           let refreshed = false;
@@ -8740,7 +8796,12 @@ Cancel \u2014 keep using this browser only`
                 return /^Cluster 0x/.test(n) ? null : n;
               }
             });
-            return { ...a, key, tag: updateTag(a) };
+            const fromName = a.names && a.names.from || this._fwScanBuildName(d);
+            const z2m = key ? z2mChanges(z2mFeatures, key, fromName, a.names && a.names.to || null) : null;
+            let tag = updateTag(a);
+            if (z2m && z2m.added.length && a.status !== "findings" && a.status !== "same")
+              tag = { text: `${z2m.added.length} new feature${z2m.added.length === 1 ? "" : "s"} (Zigbee2MQTT)`, level: "good" };
+            return { ...a, key, z2m, tag };
           };
           for (const { d, info } of pending) {
             if (!info.available) {
@@ -8773,6 +8834,18 @@ Cancel \u2014 keep using this browser only`
         this._fwAgain = false;
         this._fwRefresh();
       }
+    }
+    /** The build name ("1.0.6") a finished scan of this device recorded. */
+    _fwScanBuildName(d) {
+      const prefix = `${normIeee(d.ieee)}:`;
+      for (const [k, entry] of this._commandScans.entries()) {
+        if (!k.startsWith(prefix) || entry.status !== "done" || !entry.scan) continue;
+        const ep = Number(k.slice(prefix.length));
+        const epScan = (entry.scan.endpoints || []).find((e) => Number(e.id) === ep);
+        const id = epScan && this._extractIdentity(epScan);
+        if (id && id.sw_build_id) return id.sw_build_id;
+      }
+      return null;
     }
     /** Devices with an update Home Assistant offers, most important first. */
     _fwOffered() {
@@ -8853,7 +8926,7 @@ Cancel \u2014 keep using this browser only`
       if (!a.info.available) return { html: `<span class="muted">Up to date</span>`, sort: 4, title: `Installed: ${a.info.installed || "?"}` };
       const tag = a.tag || { text: "Update available", level: "info" };
       const rank = { warn: 0, good: 1, info: 2 }[tag.level];
-      const title = [`Home Assistant offers ${this._fwVersionText(a.info.latest, a.names && a.names.to)} (installed: ${this._fwVersionText(a.info.installed, a.names && a.names.from)}).`, ...(a.findings || []).filter((f) => !f.technical).map((f) => `\u2022 ${f.text}`)].join("\n");
+      const title = [`Home Assistant offers ${this._fwVersionText(a.info.latest, a.names && a.names.to)} (installed: ${this._fwVersionText(a.info.installed, a.names && a.names.from)}).`, ...(a.findings || []).filter((f) => !f.technical).map((f) => `\u2022 ${f.text}`), ...a.z2m && a.z2m.added.length ? [`Zigbee2MQTT says it adds: ${a.z2m.added.map((f) => f.label).join(", ")}`] : []].join("\n");
       return {
         html: `<a href="#" class="src-link fw-tag fw-${escapeHtml(tag.level)}" data-ieee="${escapeHtml(d.ieee)}">${escapeHtml(tag.text)}</a>`,
         sort: rank,
@@ -8876,6 +8949,7 @@ Cancel \u2014 keep using this browser only`
       <div class="drawer-section-title">Firmware update available: ${escapeHtml(to)}</div>
       <p class="hint">You have ${escapeHtml(from)}. ${known ? "What the community found it changes (the endpoint cards below show what applies to each one):" : "Nobody has shared a scan of the new version yet. After you update, check all endpoints and share the result."}</p>
       ${known ? findingsHtml(a.findings, escapeHtml) : ""}
+      ${z2mHtml(a.z2m, escapeHtml, { newerText: "firmware newer than anyone has shared: the version offered may or may not include it" })}
     </div>`;
     }
     /** On one endpoint card: what the offered update changes on it. */
@@ -8922,6 +8996,7 @@ Cancel \u2014 keep using this browser only`
         ${info.releaseUrl ? `<a href="${escapeHtml(info.releaseUrl)}" target="_blank" rel="noopener">Release notes</a>` : ""}</p>
       ${info.releaseSummary ? `<p class="hint">${escapeHtml(info.releaseSummary)}</p>` : ""}
       ${body}
+      ${z2mHtml(a.z2m, escapeHtml, { newerText: "firmware newer than anyone has shared: the version offered may or may not include it" })}
       <div class="dialog-actions">
         ${haUrl ? `<a class="btn btn-small btn-primary" href="${escapeHtml(haUrl)}" target="_blank" rel="noopener" title="Install it from the device's page in Home Assistant">Install in Home Assistant</a>` : ""}
         ${z2m ? `<a class="btn btn-small" href="${escapeHtml(z2m)}" target="_blank" rel="noopener" title="Zigbee2MQTT's page for this device often lists options and actions that newer firmware adds">Zigbee2MQTT's page</a>` : ""}

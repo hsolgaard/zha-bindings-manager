@@ -170,3 +170,30 @@ describe("technical details", () => {
     expect(html).toContain("<details class=\"fw-tech\"><summary>Technical details (2)</summary>");
   });
 });
+
+import { z2mChanges, z2mHtml } from "../src/firmware-updates.js";
+describe("Zigbee2MQTT says", () => {
+  const f = (kind, id, label) => ({ kind, id, label, endpoints: [] });
+  const doc = {
+    source_version: "26.140.0",
+    models: {
+      [KEY]: {
+        versions: ["1.0.4", "1.0.6", "1.1.0"],
+        changes: [{ from: "1.0.6", to: "1.1.0", added: [f("action", "double_click", "double press"), f("setting", "single_press_only", "Single press only")], removed: [] }],
+        newer: null,
+      },
+      "x/y": { versions: ["1.0.6"], changes: [], newer: { from: "1.0.6", added: [f("action", "long_press", "long press")], removed: [] } },
+    },
+  };
+  it("covers the steps between two versions", () => {
+    expect(z2mChanges(doc, KEY, "1.0.4", "1.1.0").added).toHaveLength(2);
+    expect(z2mChanges(doc, KEY, "1.1.0", "1.1.0")).toBeNull();
+    expect(z2mChanges(doc, KEY, "0x00001006", "1.1.0")).toBeNull();
+  });
+  it("uses what's offered beyond the scans when the new version has no name", () => {
+    const z = z2mChanges(doc, "x/y", "1.0.6", null);
+    expect(z.newer).toBe(true);
+    expect(z2mHtml(z, (s) => s)).toContain("Not confirmed by an owner yet");
+    expect(z2mHtml(z, (s) => s)).toContain("they need Home Assistant");
+  });
+});

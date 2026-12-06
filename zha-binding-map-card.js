@@ -117,7 +117,7 @@
     return has.zha && has.zigbee2mqtt;
   }
   var CARD_VERSION = "1.16.0b1";
-  var BUILD_TAG = true ? "firmware-updates@6f08424" : "";
+  var BUILD_TAG = true ? "firmware-updates@101d274" : "";
   var GUIDE_URL = ZIGBEE_SYSTEM === "zigbee2mqtt" ? "https://lab.solgaard.uk/zigbee-network-manager/" : "https://lab.solgaard.uk/zha-bindings-manager/";
   var CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
   var DEFAULT_BINDABLE_OUT_CLUSTERS = [5, 6, 8, 258, 768];
@@ -6380,14 +6380,14 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
     const toEntries = entriesForVersion(entries, info.latestInt, pairs);
     const fromEntries = entriesForVersion(entries, info.installedInt, pairs);
     const issues = issueFindings(knownIssues, key, info.installedInt, info.latestInt, pairs);
-    if (!toEntries.length) return { ...base, findings: issues, status: issues.length ? "findings" : "unknown-new" };
+    if (!toEntries.length) return { ...base, findings: issues, status: issues.length ? "findings" : "unknown-new", needScanOfNew: true, scanPaired: !!(pairs && pairs.get(info.latestInt)) };
     let diff = fromEntries.length ? compareFirmware(fromEntries, toEntries, { nameFor }) : [];
     if (issues.some((f) => f.change === "fixed" && f.issueId === "scan:ota_server")) {
       diff = diff.filter((f) => !(f.kind === "cluster" && f.cluster === "0x0019" && f.side === "in_clusters" && f.change === "removed"));
     }
     const findings = [...issues.filter((f) => f.bad), ...issues.filter((f) => !f.bad), ...diff];
     if (!fromEntries.length) return { ...base, findings, status: findings.length ? "findings" : "unmatched", fromUnknown: true };
-    return { ...base, findings, status: findings.length ? "findings" : "same" };
+    return { ...base, findings, status: findings.length ? "findings" : "same", scannedBoth: true };
   }
   function updateTag(a) {
     if (!a) return null;
@@ -8717,11 +8717,8 @@ Cancel \u2014 keep using this browser only`
           const knownIssues = await this._fwFetchJson(`${repo}/known-issues.json`);
           if (!this._z2mModels) fetchZ2mModels().then((m) => this._z2mModels = m).catch(() => {
           });
-          for (const { d, info } of pending) {
-            if (!info.available) {
-              fw.set(normIeee(d.ieee), { info, upToDate: true });
-              continue;
-            }
+          let refreshed = false;
+          const assess = async (d, info) => {
             const m = index ? matchLocalDevices([d], index)[0] : null;
             const key = m ? `${m.manufacturerSlug}/${m.modelSlug}` : null;
             const doc = m ? await this._fwFetchJson(deviceDocUrl(m.manufacturerSlug, m.modelSlug)) : null;
@@ -8736,7 +8733,24 @@ Cancel \u2014 keep using this browser only`
                 return /^Cluster 0x/.test(n) ? null : n;
               }
             });
-            fw.set(normIeee(d.ieee), { ...a, key, tag: updateTag(a) });
+            return { ...a, key, tag: updateTag(a) };
+          };
+          for (const { d, info } of pending) {
+            if (!info.available) {
+              fw.set(normIeee(d.ieee), { info, upToDate: true });
+              continue;
+            }
+            let a = await assess(d, info);
+            if (a.needScanOfNew && a.scanPaired && !refreshed) {
+              refreshed = true;
+              try {
+                index = await fetchCapabilityIndex({ force: true });
+                this._capExpIndex = index;
+                a = await assess(d, info);
+              } catch (e) {
+              }
+            }
+            fw.set(normIeee(d.ieee), a);
           }
         } else {
           for (const { d, info } of pending) fw.set(normIeee(d.ieee), { info, upToDate: !info.available });
@@ -8785,7 +8799,7 @@ Cancel \u2014 keep using this browser only`
         el.innerHTML = "";
         return;
       }
-      const known = list2.filter((x) => x.a.status === "findings" || x.a.status === "same");
+      const known = list2.filter((x) => x.a.scannedBoth);
       const firsts = list2.filter((x) => x.a.status === "unknown-new").length;
       const shown = list2.slice(0, 4);
       const items = shown.map(
@@ -8853,7 +8867,11 @@ Cancel \u2014 keep using this browser only`
       const findings = a.findings || [];
       const icon = (f) => f.bad ? "\u26A0" : f.good ? "\u2713" : "\u2022";
       let body = "";
-      if (a.status === "findings" || a.status === "same") {
+      if (a.needScanOfNew && findings.length) {
+        body = `<ul class="fw-findings">${findings.map((f) => `<li class="${f.bad ? "fw-bad" : "fw-good"}">${icon(f)} ${escapeHtml(f.text)}</li>`).join("")}</ul>
+        <p>Nobody has shared a full scan of this version yet, so what else it changes isn't known. After you update, check and share its capabilities.</p>
+        <button class="btn btn-small" id="drawer-fw-share">Check and share capabilities\u2026</button>`;
+      } else if (a.status === "findings" || a.status === "same") {
         body = findings.length ? `<p>What changes, from scans the community shared of both versions:</p>
            <ul class="fw-findings">${findings.map((f) => `<li class="${f.bad ? "fw-bad" : f.good ? "fw-good" : ""}">${icon(f)} ${escapeHtml(f.text)}</li>`).join("")}</ul>` : `<p>The community has scanned both versions and found no difference in what it can do.</p>`;
         if (a.fromUnknown) body += `<p class="hint">Nobody has shared a scan of the version you have, so this is what the new version can do, not what's new.</p>`;

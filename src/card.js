@@ -2236,11 +2236,10 @@ export class ZhaBindingMapCard extends HTMLElement {
         const repo = `https://raw.githubusercontent.com/${CAPABILITY_DB_REPO}/main/data`;
         const knownIssues = await this._fwFetchJson(`${repo}/known-issues.json`);
         if (!this._z2mModels) fetchZ2mModels().then((m) => (this._z2mModels = m)).catch(() => {});
-        for (const { d, info } of pending) {
-          if (!info.available) {
-            fw.set(normIeee(d.ieee), { info, upToDate: true });
-            continue;
-          }
+        // A scan of the new version can be in a device's own file before the
+        // cached index has it (it's kept for 6 hours): fetch the index again.
+        let refreshed = false;
+        const assess = async (d, info) => {
           const m = index ? matchLocalDevices([d], index)[0] : null;
           const key = m ? `${m.manufacturerSlug}/${m.modelSlug}` : null;
           const doc = m ? await this._fwFetchJson(deviceDocUrl(m.manufacturerSlug, m.modelSlug)) : null;
@@ -2255,7 +2254,25 @@ export class ZhaBindingMapCard extends HTMLElement {
               return /^Cluster 0x/.test(n) ? null : n;
             },
           });
-          fw.set(normIeee(d.ieee), { ...a, key, tag: updateTag(a) });
+          return { ...a, key, tag: updateTag(a) };
+        };
+        for (const { d, info } of pending) {
+          if (!info.available) {
+            fw.set(normIeee(d.ieee), { info, upToDate: true });
+            continue;
+          }
+          let a = await assess(d, info);
+          if (a.needScanOfNew && a.scanPaired && !refreshed) {
+            refreshed = true;
+            try {
+              index = await fetchCapabilityIndex({ force: true });
+              this._capExpIndex = index;
+              a = await assess(d, info);
+            } catch (e) {
+              /* keep what we had */
+            }
+          }
+          fw.set(normIeee(d.ieee), a);
         }
       } else {
         for (const { d, info } of pending) fw.set(normIeee(d.ieee), { info, upToDate: !info.available });
@@ -2308,7 +2325,7 @@ export class ZhaBindingMapCard extends HTMLElement {
       el.innerHTML = "";
       return;
     }
-    const known = list.filter((x) => x.a.status === "findings" || x.a.status === "same");
+    const known = list.filter((x) => x.a.scannedBoth);
     const firsts = list.filter((x) => x.a.status === "unknown-new").length;
     const shown = list.slice(0, 4);
     const items = shown
@@ -2389,7 +2406,11 @@ export class ZhaBindingMapCard extends HTMLElement {
     const findings = a.findings || [];
     const icon = (f) => (f.bad ? "⚠" : f.good ? "✓" : "•");
     let body = "";
-    if (a.status === "findings" || a.status === "same") {
+    if (a.needScanOfNew && findings.length) {
+      body = `<ul class="fw-findings">${findings.map((f) => `<li class="${f.bad ? "fw-bad" : "fw-good"}">${icon(f)} ${escapeHtml(f.text)}</li>`).join("")}</ul>
+        <p>Nobody has shared a full scan of this version yet, so what else it changes isn't known. After you update, check and share its capabilities.</p>
+        <button class="btn btn-small" id="drawer-fw-share">Check and share capabilities…</button>`;
+    } else if (a.status === "findings" || a.status === "same") {
       body = findings.length
         ? `<p>What changes, from scans the community shared of both versions:</p>
            <ul class="fw-findings">${findings.map((f) => `<li class="${f.bad ? "fw-bad" : f.good ? "fw-good" : ""}">${icon(f)} ${escapeHtml(f.text)}</li>`).join("")}</ul>`

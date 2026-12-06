@@ -377,7 +377,7 @@ export function assessUpdate({ info, entries, pairs, knownIssues, key, nameFor }
   const toEntries = entriesForVersion(entries, info.latestInt, pairs);
   const fromEntries = entriesForVersion(entries, info.installedInt, pairs);
   const issues = issueFindings(knownIssues, key, info.installedInt, info.latestInt, pairs);
-  if (!toEntries.length) return { ...base, findings: issues, status: issues.length ? "findings" : "unknown-new" };
+  if (!toEntries.length) return { ...base, findings: issues, status: issues.length ? "findings" : "unknown-new", needScanOfNew: true, scanPaired: !!(pairs && pairs.get(info.latestInt)) };
   let diff = fromEntries.length ? compareFirmware(fromEntries, toEntries, { nameFor }) : [];
   // A fixed "update server" problem already says what losing 0x0019 means.
   if (issues.some((f) => f.change === "fixed" && f.issueId === "scan:ota_server")) {
@@ -385,7 +385,7 @@ export function assessUpdate({ info, entries, pairs, knownIssues, key, nameFor }
   }
   const findings = [...issues.filter((f) => f.bad), ...issues.filter((f) => !f.bad), ...diff];
   if (!fromEntries.length) return { ...base, findings, status: findings.length ? "findings" : "unmatched", fromUnknown: true };
-  return { ...base, findings, status: findings.length ? "findings" : "same" };
+  return { ...base, findings, status: findings.length ? "findings" : "same", scannedBoth: true };
 }
 
 /** A short tag for the Devices tab and the notice. */

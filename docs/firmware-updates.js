@@ -416,7 +416,9 @@ export function installedTag(s) {
   if (!s || s.status === "in-db") return { text: "Up to date", level: "plain" };
   if (s.status === "not-shared") return { text: `Up to date · ${s.name ? `${s.name} ` : "this version "}not shared yet`, level: "info" };
   if (s.status === "no-model") return { text: "Up to date · model not shared yet", level: "info" };
-  return { text: "Up to date · share a scan", level: "info" };
+  // "unmatched": the version may well be in the database under its name;
+  // the card just can't tell which. Not the owner's problem to solve.
+  return { text: "Up to date", level: "plain" };
 }
 
 export function assessUpdate({ info, entries, pairs, knownIssues, key, nameFor }) {

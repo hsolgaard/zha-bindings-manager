@@ -101,7 +101,7 @@
     return has.zha && has.zigbee2mqtt;
   }
   var CARD_VERSION = "1.16.0";
-  var BUILD_TAG = true ? "firmware-update-tags@0965ed2" : "";
+  var BUILD_TAG = true ? "firmware-update-tags@23d4ed0" : "";
   var GUIDE_URL = ZIGBEE_SYSTEM === "zigbee2mqtt" ? "https://lab.solgaard.uk/zigbee-network-manager/" : "https://lab.solgaard.uk/zha-bindings-manager/";
   var CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
   var DEFAULT_BINDABLE_OUT_CLUSTERS = [5, 6, 8, 258, 768];
@@ -6394,7 +6394,7 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
     if (!s || s.status === "in-db") return { text: "Up to date", level: "plain" };
     if (s.status === "not-shared") return { text: `Up to date \xB7 ${s.name ? `${s.name} ` : "this version "}not shared yet`, level: "info" };
     if (s.status === "no-model") return { text: "Up to date \xB7 model not shared yet", level: "info" };
-    return { text: "Up to date \xB7 share a scan", level: "info" };
+    return { text: "Up to date", level: "plain" };
   }
   function assessUpdate({ info, entries, pairs, knownIssues, key, nameFor }) {
     if (!info || !info.available) return null;
@@ -8856,6 +8856,16 @@ Cancel \u2014 keep using this browser only`
         } else {
           for (const { d, info } of pending) fw.set(normIeee(d.ieee), { info, upToDate: !info.available });
         }
+        for (const [ieee, a] of fw) {
+          if (!a || !a.upToDate || !a.info || a.info.installedInt == null) continue;
+          const twin = [...fw.entries()].find(
+            ([other, b]) => other !== ieee && b && b.key === a.key && b.info && b.info.available && b.info.installedInt === a.info.installedInt
+          );
+          if (!twin) continue;
+          const d2 = this._devices.find((x) => normIeee(x.ieee) === twin[0]);
+          a.updateExists = { latest: twin[1].info.latest, latestName: twin[1].names && twin[1].names.to, via: d2 ? this._deviceLabel(d2) : twin[0], viaIeee: twin[0] };
+          a.tag = { text: "Update exists", level: "info" };
+        }
         this._fw = fw;
       } finally {
         this._fwBusy = false;
@@ -9002,6 +9012,13 @@ Cancel \u2014 keep using this browser only`
       const a = this._fw && this._fw.get(normIeee(d.ieee));
       if (!a) return { html: "", sort: null };
       if (a.info.inProgress) return { html: `<span class="muted">Updating\u2026</span>`, sort: 3 };
+      if (!a.info.available && a.updateExists) {
+        return {
+          html: `<a href="#" class="src-link fw-tag fw-info" data-ieee="${escapeHtml(d.ieee)}">Update exists</a>`,
+          sort: 2.5,
+          title: `Home Assistant says it's up to date, but offers ${a.updateExists.latestName || a.updateExists.latest} to ${a.updateExists.via}, the same model on the same version. Home Assistant only learns of an update when the device asks for one, and this one hasn't yet.`
+        };
+      }
       if (!a.info.available) {
         const t = a.tag || { text: "Up to date", level: "plain" };
         if (t.level === "plain") return { html: `<span class="muted">Up to date</span>`, sort: 5, title: `Installed: ${a.info.installed || "?"}` };
@@ -9050,6 +9067,18 @@ Cancel \u2014 keep using this browser only`
     }
     _drawerFirmwareHtml(d) {
       const a = this._fw && this._fw.get(normIeee(d.ieee));
+      if (a && a.updateExists) {
+        const res = this._otaServers && this._otaServers.get(normIeee(d.ieee));
+        const server = res && res.status === "ok" && !res.is_coordinator && res.server ? this._nameIfKnown(res.server) || res.server : null;
+        const v = a.updateExists.latestName ? `${a.updateExists.latestName} (${a.updateExists.latest})` : a.updateExists.latest;
+        return `<div class="drawer-section drawer-fw">
+        <div class="drawer-section-title">Firmware update exists</div>
+        <p>Home Assistant says this device is up to date, but it offers <strong>${escapeHtml(v)}</strong> to
+          <a href="#" class="src-link drawer-dev-link" data-ieee="${escapeHtml(a.updateExists.viaIeee)}">${escapeHtml(a.updateExists.via)}</a>,
+          the same model on the same version.</p>
+        <p class="hint">Home Assistant only learns of an update when the device asks for one, roughly once a day. This one hasn't asked yet${server ? `, or its requests go to ${escapeHtml(server)} instead of the coordinator (see Firmware updates below), so they time out` : ""}. Once it asks, the update appears in Home Assistant.</p>
+      </div>`;
+      }
       if (a && a.info && !a.info.available && a.installed && a.installed.status !== "in-db") {
         const v = this._fwVersionText(a.info.installed, a.installed.name);
         const why = {

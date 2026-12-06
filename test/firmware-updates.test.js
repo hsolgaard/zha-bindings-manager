@@ -219,3 +219,9 @@ describe("up to date, and versions that can't be matched", () => {
     expect(assessInstalled({ info: { installedInt: 0x1100 }, entries, pairs: p }).name).toBe("1.1.0");
   });
 });
+
+describe("up to date when versions can't be matched", () => {
+  it("doesn't ask the owner to share a version the database may already have", () => {
+    expect(installedTag({ status: "unmatched" })).toEqual({ text: "Up to date", level: "plain" });
+  });
+});

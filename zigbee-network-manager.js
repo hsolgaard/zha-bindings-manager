@@ -101,7 +101,7 @@
     return has.zha && has.zigbee2mqtt;
   }
   var CARD_VERSION = "1.16.0b1";
-  var BUILD_TAG = true ? "firmware-update-tags@8f10f65" : "";
+  var BUILD_TAG = true ? "firmware-update-tags@0965ed2" : "";
   var GUIDE_URL = ZIGBEE_SYSTEM === "zigbee2mqtt" ? "https://lab.solgaard.uk/zigbee-network-manager/" : "https://lab.solgaard.uk/zha-bindings-manager/";
   var CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
   var DEFAULT_BINDABLE_OUT_CLUSTERS = [5, 6, 8, 258, 768];
@@ -8873,6 +8873,18 @@ Cancel \u2014 keep using this browser only`
      *  number and the scan recorded the device's build name. */
     _fwLocalPairs() {
       const out = /* @__PURE__ */ new Map();
+      let saved = {};
+      try {
+        saved = JSON.parse(localStorage.getItem("zbm-fw-pairs") || "{}") || {};
+      } catch (e) {
+        saved = {};
+      }
+      for (const [key, byNum] of Object.entries(saved)) {
+        for (const [n, name] of Object.entries(byNum || {})) {
+          if (!out.has(key)) out.set(key, []);
+          out.get(key).push([Number(n), name]);
+        }
+      }
       for (const d of this._devices) {
         const name = this._fwScanBuildName(d);
         if (!name) continue;
@@ -8884,6 +8896,23 @@ Cancel \u2014 keep using this browser only`
         out.get(key).push([n, name]);
       }
       return out;
+    }
+    _fwRememberPair(d) {
+      const name = this._fwScanBuildName(d);
+      const reg = this._haDeviceRegistryEntry(d.ieee);
+      const n = reg ? fileVersionInt(reg.sw_version) : null;
+      if (!name || n == null || !d.manufacturer || !d.model) return;
+      const key = `${slugify(d.manufacturer)}/${slugify(d.model)}`;
+      try {
+        const saved = JSON.parse(localStorage.getItem("zbm-fw-pairs") || "{}") || {};
+        if (!saved[key]) saved[key] = {};
+        if (saved[key][n] === name) return;
+        saved[key][n] = name;
+        localStorage.setItem("zbm-fw-pairs", JSON.stringify(saved));
+      } catch (e) {
+      }
+      this._fwSig = null;
+      this._fwMaybeRefresh();
     }
     /** The build name ("1.0.6") a finished scan of this device recorded. */
     _fwScanBuildName(d) {
@@ -9005,7 +9034,7 @@ Cancel \u2014 keep using this browser only`
       const known = a.findings && a.findings.length;
       return `<div class="ep-fw drawer-fw">
       <div class="drawer-section-title">Firmware update available: ${escapeHtml(to)}</div>
-      <p class="hint">You have ${escapeHtml(from)}. ${known ? "What the community found it changes (the endpoint cards below show what applies to each one):" : "Nobody has shared a scan of the new version yet. After you update, check all endpoints and share the result."}</p>
+      <p class="hint">You have ${escapeHtml(from)}. ${known ? "What the community found it changes (the endpoint cards below show what applies to each one):" : a.status === "unknown-new" ? "Nobody has shared a scan of the new version yet. After you update, check all endpoints and share the result." : a.status === "unmatched" ? "The database has scans of this model, but can't yet tell which is which version, so it doesn't guess. A check of all endpoints here links your version for this browser; sharing it links it for everyone." : "This model isn't in the community database yet. Check all endpoints and share the result, before and after you update."}</p>
       ${known ? findingsHtml(a.findings, escapeHtml) : ""}
       ${z2mHtml(a.z2m, escapeHtml, { newerText: "firmware newer than anyone has shared: the version offered may or may not include it" })}
     </div>`;
@@ -14710,6 +14739,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
         const scan = await this._api.scanDeviceCommands(d.ieee, { endpoint: ep, tries: this._retryCount });
         if (!shouldApplyResult(this._commandScans.get(key), token, true)) return;
         this._commandScans.set(key, { status: "done", scan, token });
+        this._fwRememberPair(d);
       } catch (err) {
         if (!shouldApplyResult(this._commandScans.get(key), token, false)) return;
         this._commandScans.set(key, { status: "error", error: err.message || String(err), token });

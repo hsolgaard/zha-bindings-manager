@@ -2,7 +2,9 @@
 
 All notable changes to ZHA Bindings Manager are documented here.
 
-## [1.16.0b1]
+## [1.16.0]
+
+Zigbee Network Manager gets the same, as 1.16.0b1 (beta).
 
 ### Added
 

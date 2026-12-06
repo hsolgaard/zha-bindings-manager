@@ -200,6 +200,8 @@ a.fw-tag { text-decoration:none; }
 .fw-findings li.fw-good { background:none; color: inherit; }
 .fw-findings li.fw-bad { color:#b26a00; }
 .fw-tech { margin:4px 0 8px; }
+.ep-fw { margin:10px 0; }
+.ep-fw-hint { font-size:0.85em; margin:6px 0; line-height:1.5; }
 .fw-tech summary { cursor:pointer; color: var(--secondary-text-color); font-size:0.9em; }
 .stale-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 .stale-row > span { flex: 1 1 260px; }

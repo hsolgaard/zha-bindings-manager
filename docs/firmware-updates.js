@@ -312,7 +312,7 @@ export function compareFirmware(fromEntries, toEntries, { nameFor = null } = {})
   for (const f of out) {
     const k = f.kind === "endpoint" ? `${f.kind}|${f.change}|${f.endpoint}` : `${f.kind}|${f.change}|${f.text}`;
     if (merged.has(k)) merged.get(k).endpoints.push(f.endpoint);
-    else merged.set(k, { ...f, endpoints: [f.endpoint] });
+    else merged.set(k, { ...f, base: f.text, endpoints: [f.endpoint] });
   }
   const list = [...merged.values()].map((f) => {
     if (f.kind === "endpoint" || allEps.size < 2) return f;

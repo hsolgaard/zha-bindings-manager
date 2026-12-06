@@ -101,7 +101,7 @@
     return has.zha && has.zigbee2mqtt;
   }
   var CARD_VERSION = "1.16.0b1";
-  var BUILD_TAG = true ? "firmware-updates@8c0615f" : "";
+  var BUILD_TAG = true ? "firmware-updates@b0bd1fd" : "";
   var GUIDE_URL = ZIGBEE_SYSTEM === "zigbee2mqtt" ? "https://lab.solgaard.uk/zigbee-network-manager/" : "https://lab.solgaard.uk/zha-bindings-manager/";
   var CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
   var DEFAULT_BINDABLE_OUT_CLUSTERS = [5, 6, 8, 258, 768];
@@ -5581,6 +5581,8 @@ a.fw-tag { text-decoration:none; }
 .fw-findings li.fw-good { background:none; color: inherit; }
 .fw-findings li.fw-bad { color:#b26a00; }
 .fw-tech { margin:4px 0 8px; }
+.ep-fw { margin:10px 0; }
+.ep-fw-hint { font-size:0.85em; margin:6px 0; line-height:1.5; }
 .fw-tech summary { cursor:pointer; color: var(--secondary-text-color); font-size:0.9em; }
 .stale-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 .stale-row > span { flex: 1 1 260px; }
@@ -6327,7 +6329,7 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
     for (const f of out) {
       const k = f.kind === "endpoint" ? `${f.kind}|${f.change}|${f.endpoint}` : `${f.kind}|${f.change}|${f.text}`;
       if (merged.has(k)) merged.get(k).endpoints.push(f.endpoint);
-      else merged.set(k, { ...f, endpoints: [f.endpoint] });
+      else merged.set(k, { ...f, base: f.text, endpoints: [f.endpoint] });
     }
     const list2 = [...merged.values()].map((f) => {
       if (f.kind === "endpoint" || allEps.size < 2) return f;
@@ -8862,6 +8864,28 @@ Cancel \u2014 keep using this browser only`
       const code = this._z2mModels ? z2mProductCode(this._z2mModels, d.manufacturer, d.model, { ambiguous: AMBIGUOUS_TUYA_MODELS.includes(d.model) }) : null;
       if (code) return `https://www.zigbee2mqtt.io/devices/${encodeURIComponent(code.replace(/\//g, "_"))}.html`;
       return d.model ? `https://www.zigbee2mqtt.io/supported-devices/#s=${encodeURIComponent(d.model)}` : null;
+    }
+    /** The endpoints view: the same update, short, above the endpoint cards. */
+    _explodedFirmwareHtml(d) {
+      const a = this._fw && this._fw.get(normIeee(d.ieee));
+      if (!a || !a.info || !a.info.available) return "";
+      const to = this._fwVersionText(a.info.latest, a.names && a.names.to);
+      const from = this._fwVersionText(a.info.installed, a.names && a.names.from);
+      const known = a.findings && a.findings.length;
+      return `<div class="ep-fw drawer-fw">
+      <div class="drawer-section-title">Firmware update available: ${escapeHtml(to)}</div>
+      <p class="hint">You have ${escapeHtml(from)}. ${known ? "What the community found it changes (the endpoint cards below show what applies to each one):" : "Nobody has shared a scan of the new version yet. After you update, check all endpoints and share the result."}</p>
+      ${known ? findingsHtml(a.findings, escapeHtml) : ""}
+    </div>`;
+    }
+    /** On one endpoint card: what the offered update changes on it. */
+    _endpointFirmwareHint(d, ep) {
+      const a = this._fw && this._fw.get(normIeee(d.ieee));
+      if (!a || !a.info || !a.info.available || !a.findings) return "";
+      const here = a.findings.filter((f) => !f.technical && (f.endpoints || [f.endpoint]).includes(Number(ep)));
+      if (!here.length) return "";
+      const to = a.names && a.names.to || a.info.latest;
+      return `<div class="ep-fw-hint"><span class="fw-tag fw-good">${escapeHtml(String(to))}</span> ${here.map((f) => escapeHtml(f.base || f.text)).join("; ")}</div>`;
     }
     _drawerFirmwareHtml(d) {
       const a = this._fw && this._fw.get(normIeee(d.ieee));
@@ -14406,6 +14430,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
         <table class="detail-table">${summary}</table>
       </div>
       ${roleNote}
+      ${this._explodedFirmwareHtml(d)}
       <div class="ep-grid">${cards}</div>
       ${this._deviceShareSectionHtml(d)}
       <div class="dialog-actions">
@@ -15126,6 +15151,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
         </div>
         <div class="ep-badges">${badges.join("")}</div>
         ${reportLine}
+        ${this._endpointFirmwareHint(d, ep)}
         <div class="ep-cmd-section">
           <label class="ep-picker-label">Supported commands</label>
           ${this._commandsSectionHtml(d, ep)}

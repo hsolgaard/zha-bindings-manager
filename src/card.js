@@ -2397,6 +2397,36 @@ export class ZhaBindingMapCard extends HTMLElement {
     return d.model ? `https://www.zigbee2mqtt.io/supported-devices/#s=${encodeURIComponent(d.model)}` : null;
   }
 
+  /** The endpoints view: the same update, short, above the endpoint cards. */
+  _explodedFirmwareHtml(d) {
+    const a = this._fw && this._fw.get(normIeee(d.ieee));
+    if (!a || !a.info || !a.info.available) return "";
+    const to = this._fwVersionText(a.info.latest, a.names && a.names.to);
+    const from = this._fwVersionText(a.info.installed, a.names && a.names.from);
+    const known = a.findings && a.findings.length;
+    return `<div class="ep-fw drawer-fw">
+      <div class="drawer-section-title">Firmware update available: ${escapeHtml(to)}</div>
+      <p class="hint">You have ${escapeHtml(from)}. ${
+        known
+          ? "What the community found it changes (the endpoint cards below show what applies to each one):"
+          : "Nobody has shared a scan of the new version yet. After you update, check all endpoints and share the result."
+      }</p>
+      ${known ? findingsHtml(a.findings, escapeHtml) : ""}
+    </div>`;
+  }
+
+  /** On one endpoint card: what the offered update changes on it. */
+  _endpointFirmwareHint(d, ep) {
+    const a = this._fw && this._fw.get(normIeee(d.ieee));
+    if (!a || !a.info || !a.info.available || !a.findings) return "";
+    const here = a.findings.filter((f) => !f.technical && (f.endpoints || [f.endpoint]).includes(Number(ep)));
+    if (!here.length) return "";
+    const to = (a.names && a.names.to) || a.info.latest;
+    return `<div class="ep-fw-hint"><span class="fw-tag fw-good">${escapeHtml(String(to))}</span> ${here
+      .map((f) => escapeHtml(f.base || f.text))
+      .join("; ")}</div>`;
+  }
+
   _drawerFirmwareHtml(d) {
     const a = this._fw && this._fw.get(normIeee(d.ieee));
     if (!a || !a.info || !a.info.available) return "";
@@ -8907,6 +8937,7 @@ export class ZhaBindingMapCard extends HTMLElement {
         <table class="detail-table">${summary}</table>
       </div>
       ${roleNote}
+      ${this._explodedFirmwareHtml(d)}
       <div class="ep-grid">${cards}</div>
       ${this._deviceShareSectionHtml(d)}
       <div class="dialog-actions">
@@ -9810,6 +9841,7 @@ export class ZhaBindingMapCard extends HTMLElement {
         </div>
         <div class="ep-badges">${badges.join("")}</div>
         ${reportLine}
+        ${this._endpointFirmwareHint(d, ep)}
         <div class="ep-cmd-section">
           <label class="ep-picker-label">Supported commands</label>
           ${this._commandsSectionHtml(d, ep)}

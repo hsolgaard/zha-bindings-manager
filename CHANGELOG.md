@@ -2,6 +2,46 @@
 
 All notable changes to ZHA Bindings Manager are documented here.
 
+## [1.17.0]
+
+Zigbee Network Manager gets the same, as 1.17.0b1 (beta).
+
+### Added
+
+- **Share your bindings with the community database.** Whether a switch really controls a light directly is the
+  evidence people need most before buying, and it needs volume: many homes reporting the same pair of devices.
+  - A notice at the top: "You have 23 bindings you haven't shared yet", with Share… and Not now.
+  - **Share…** lists every binding between devices (and to groups) that you haven't shared, grouped by the
+    controlling device's model, each marked **Accepted by the device** (it's in the device's own binding table,
+    however it was made) and with **Does it work?** (Works, Some of the time, Doesn't work, Not sure). When
+    lost-binding watching is on, it shows how many presses the light followed. You review the whole report before
+    it's shared as one GitHub issue: both devices' models and firmware, the clusters and the answers, no names or
+    addresses.
+  - **Refused binds count too:** a bind through the card that the device answered and didn't store is kept and
+    offered for sharing as "Refused by the device".
+  - Each binding has a **Share** button (or **Shared ✓**) in the Bindings tab, the side panel has a **Binding
+    results** section, and the Zigbee Capability Explorer shows how many of each device's bindings are shared.
+  - **Set up what this controls…** shares its result the same way, with the button test's answer filled in.
+  - The card remembers what you've shared (with your other settings), so a binding is only offered again if
+    either device's firmware changes. Sharing one again, say after answering "Not sure", replaces the earlier
+    report rather than counting twice.
+- **Firmware updates:** an **Install…** button opens Home Assistant's own update dialog, from the Update column, the
+  side panel and the endpoints view.
+- **"Not offered yet"** in the Update column: an update exists for the device (Home Assistant offers it to the same
+  model on the same version), but the device hasn't asked for it yet, so Home Assistant can't install it.
+
+### Changed
+
+- **Update column:** says which version isn't shared yet ("1.1.0 not shared yet"); up-to-date devices whose version
+  isn't in the database get a nudge to share it; it no longer says "nobody has shared" when it just can't match the
+  database's versions. Your own endpoint checks link Home Assistant's version numbers to firmware names for every
+  device of that model, and the card remembers them.
+
+### Fixed
+
+- **The Devices tab's chosen columns** were saved but not loaded when the page opened (since 1.13.0), so they reset
+  on every refresh.
+
 ## [1.16.0]
 
 Zigbee Network Manager gets the same, as 1.16.0b1 (beta).

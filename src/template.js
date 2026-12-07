@@ -66,6 +66,7 @@ export const SHELL_HTML = `
   </div>
   <div id="status" class="status" style="display:none"></div>
   <div id="firmware-banner" class="stale-banner fw-banner" style="display:none"></div>
+  <div id="bshare-banner" class="stale-banner bshare-banner" style="display:none"></div>
 
   <div id="view-scanner" class="view${IS_SCANNER ? " active" : ""}"></div>
   <div id="view-graph" class="view${IS_SCANNER ? "" : " active"}">

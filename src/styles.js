@@ -188,6 +188,15 @@ a.btn { display:inline-block; text-decoration:none; }
 .pending-list { margin:0; padding-left:20px; }
 .status-warning { background: rgba(255,152,0,0.16); color: var(--primary-text-color); }
 .status .status-action { margin-left:8px; flex:0 0 auto; }
+.bshare-banner { background: rgba(76,206,172,0.12); }
+.bs-tag { font-size:0.8em; padding:1px 6px; border-radius:10px; white-space:nowrap; }
+.bs-shared { background: rgba(76,206,172,0.18); color:#2e9e83; }
+.bs-accepted { background: rgba(33,150,243,0.14); color: var(--primary-color, #03a9f4); }
+.bs-refused { background: rgba(255,179,0,0.2); color:#b26a00; }
+.bshare-table td { vertical-align: top; }
+.bshare-group { margin: 10px 0; }
+.capexp-bshare-line { margin: 6px 0; font-size: 0.9em; }
+.row-actions { white-space: nowrap; }
 .fw-banner { background: rgba(33,150,243,0.12); }
 .fw-tag { font-size:0.85em; padding:1px 6px; border-radius:10px; white-space:nowrap; }
 .fw-good { background: rgba(76,206,172,0.18); color:#2e9e83; }

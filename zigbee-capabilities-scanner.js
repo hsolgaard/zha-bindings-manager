@@ -5,7 +5,7 @@
  * Works with ZHA (needs zha-toolkit) or Zigbee2MQTT (through Home Assistant's MQTT integration).
  * Dashboard YAML: `type: custom:zigbee-capabilities-scanner-card`
  *
- * Version: 1.16.0
+ * Version: 1.17.0
  *
  * Copyright (C) 2026 Hans Solgaard
  * SPDX-License-Identifier: AGPL-3.0-only
@@ -100,8 +100,8 @@
     const has = systemsPresent(hass);
     return has.zha && has.zigbee2mqtt;
   }
-  var CARD_VERSION = "1.16.0";
-  var BUILD_TAG = true ? "firmware-update-tags@a259cb5" : "";
+  var CARD_VERSION = "1.17.0";
+  var BUILD_TAG = true ? "binding-evidence@efdef8f" : "";
   var GUIDE_URL = ZIGBEE_SYSTEM === "zigbee2mqtt" ? "https://lab.solgaard.uk/zigbee-network-manager/" : "https://lab.solgaard.uk/zha-bindings-manager/";
   var CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
   var DEFAULT_BINDABLE_OUT_CLUSTERS = [5, 6, 8, 258, 768];
@@ -1562,9 +1562,9 @@
 
   // src/backends/z2m.js
   function z2mToIeee(addr) {
-    const hex3 = String(addr || "").toLowerCase().replace(/^0x/, "").replace(/[^0-9a-f]/g, "");
-    if (hex3.length !== 16) return String(addr || "").toLowerCase();
-    return hex3.match(/../g).join(":");
+    const hex5 = String(addr || "").toLowerCase().replace(/^0x/, "").replace(/[^0-9a-f]/g, "");
+    if (hex5.length !== 16) return String(addr || "").toLowerCase();
+    return hex5.match(/../g).join(":");
   }
   function ieeeToZ2m(ieee) {
     return `0x${String(ieee || "").toLowerCase().replace(/^0x/, "").replace(/[^0-9a-f]/g, "")}`;
@@ -2534,7 +2534,7 @@
       if (!entries.length) return;
       const first = entries[0];
       const rating = confidenceStars(entries);
-      const fw = firmwareVersions(entries);
+      const fw2 = firmwareVersions(entries);
       const totalScans = scansOf(entries);
       const lastSeenTimes = entries.map((e) => e.last_seen).filter(Boolean).sort();
       results.push({
@@ -2545,7 +2545,7 @@
         entries,
         rating,
         goodFor: useCaseTags(entries),
-        firmwareCount: fw.length,
+        firmwareCount: fw2.length,
         totalScans,
         lastSeen: lastSeenTimes.length ? lastSeenTimes[lastSeenTimes.length - 1] : null,
         // External references (Blakadder / manufacturer product page — see
@@ -3018,9 +3018,9 @@
     if (s.length > max) s = s.slice(0, max - 1).trimEnd() + "\u2026";
     return s;
   }
-  function firmwareKey(fw) {
-    if (!fw) return "unknown";
-    return String(fw.sw_build_id || fw.registry_sw_version || "unknown");
+  function firmwareKey(fw2) {
+    if (!fw2) return "unknown";
+    return String(fw2.sw_build_id || fw2.registry_sw_version || "unknown");
   }
   function buildRecord(q, device, firmware, draft, cardVersion, nowIso = (/* @__PURE__ */ new Date()).toISOString()) {
     const max = q && q.free_text_max || 280;
@@ -3040,16 +3040,16 @@
       const t = cleanText((draft.other || {}).use, max);
       if (t) other.use = t;
     }
-    const fw = {};
-    if (firmware && firmware.sw_build_id) fw.sw_build_id = String(firmware.sw_build_id);
-    if (firmware && firmware.registry_sw_version) fw.registry_sw_version = String(firmware.registry_sw_version);
+    const fw2 = {};
+    if (firmware && firmware.sw_build_id) fw2.sw_build_id = String(firmware.sw_build_id);
+    if (firmware && firmware.registry_sw_version) fw2.registry_sw_version = String(firmware.registry_sw_version);
     const record = {
       kind: "device_answers",
       schema: 1,
       questions_version: q && q.version || 1,
       manufacturer: device.manufacturer || "",
       model: device.model || "",
-      firmware: fw,
+      firmware: fw2,
       device_type: draft.deviceType,
       use: draft.use,
       answers
@@ -3172,8 +3172,8 @@
     const mo = slugify(dev && dev.model);
     for (const e of index || []) {
       if (e.manufacturer_slug !== m || e.model_slug !== mo) continue;
-      for (const [hex3, c] of Object.entries(e.clusters || {})) {
-        const key = hex3.toLowerCase();
+      for (const [hex5, c] of Object.entries(e.clusters || {})) {
+        const key = hex5.toLowerCase();
         const cur = out.get(key) || { present: /* @__PURE__ */ new Set(), checked: false };
         if ((c.commands_received_scan_count || 0) > 0) cur.checked = true;
         for (const r of c.commands_received || []) if (r.present === true) cur.present.add(r.name);
@@ -3188,9 +3188,9 @@
     const gaps = [];
     let unknown = !oldC.size || !newC.size;
     for (const id of clusterIds || []) {
-      const hex3 = `0x${Number(id).toString(16).padStart(4, "0")}`;
-      const o = oldC.get(hex3);
-      const n = newC.get(hex3);
+      const hex5 = `0x${Number(id).toString(16).padStart(4, "0")}`;
+      const o = oldC.get(hex5);
+      const n = newC.get(hex5);
       if (!o || !o.checked || !n || !n.checked) {
         unknown = true;
         continue;
@@ -4251,6 +4251,7 @@
   </div>
   <div id="status" class="status" style="display:none"></div>
   <div id="firmware-banner" class="stale-banner fw-banner" style="display:none"></div>
+  <div id="bshare-banner" class="stale-banner bshare-banner" style="display:none"></div>
 
   <div id="view-scanner" class="view${IS_SCANNER ? " active" : ""}"></div>
   <div id="view-graph" class="view${IS_SCANNER ? "" : " active"}">
@@ -4471,8 +4472,8 @@
     const out = { count: bindings.length, to: { device: 0, group: 0, coordinator: 0 }, clusters: {}, target_models: [] };
     const models = /* @__PURE__ */ new Set();
     for (const b of bindings) {
-      const hex3 = `0x${Number(b.clusterId).toString(16).padStart(4, "0")}`;
-      out.clusters[hex3] = (out.clusters[hex3] || 0) + 1;
+      const hex5 = `0x${Number(b.clusterId).toString(16).padStart(4, "0")}`;
+      out.clusters[hex5] = (out.clusters[hex5] || 0) + 1;
       if (b.isGroup) {
         out.to.group++;
         continue;
@@ -4949,11 +4950,11 @@
     return id >= 64512 && id <= 65535;
   }
   function manufacturerSpecificRule(clusterId) {
-    const hex3 = `0x${Number(clusterId).toString(16).padStart(4, "0")}`;
+    const hex5 = `0x${Number(clusterId).toString(16).padStart(4, "0")}`;
     return {
       level: "info",
       code: "manufacturer_specific",
-      message: `Manufacturer-specific cluster (${hex3}), not checked.`,
+      message: `Manufacturer-specific cluster (${hex5}), not checked.`,
       why: "Clusters from 0xFC00 up aren't part of the Zigbee standard: each manufacturer uses them for its own features, and devices usually set these bindings up themselves. The card can't tell what they do, so it doesn't check them.",
       recommendation: "Leave it in place unless you know the device doesn't need it."
     };
@@ -4989,9 +4990,9 @@
       return null;
     }
     if (!raw) return null;
-    const hex3 = raw.toLowerCase().replace(/[^0-9a-f]/g, "");
-    if (hex3.length !== 16) return null;
-    return hex3.match(/../g).join(":");
+    const hex5 = raw.toLowerCase().replace(/[^0-9a-f]/g, "");
+    if (hex5.length !== 16) return null;
+    return hex5.match(/../g).join(":");
   }
   function withoutDeviceParam(search) {
     const params = new URLSearchParams(search || "");
@@ -5258,8 +5259,8 @@
       if (!key.split(",").some((c) => want.has(c.trim().toLowerCase()))) continue;
       out = out || { counts: {}, by_firmware: {} };
       for (const [r, n] of Object.entries(group.counts || {})) out.counts[r] = (out.counts[r] || 0) + n;
-      for (const [fw, counts] of Object.entries(group.by_firmware || {})) {
-        const t = out.by_firmware[fw] = out.by_firmware[fw] || {};
+      for (const [fw2, counts] of Object.entries(group.by_firmware || {})) {
+        const t = out.by_firmware[fw2] = out.by_firmware[fw2] || {};
         for (const [r, n] of Object.entries(counts)) t[r] = (t[r] || 0) + n;
       }
     }
@@ -5271,8 +5272,8 @@
     stored_ignored: "stored but ignored",
     rejected: "rejected"
   };
-  function firmwareKey2(fw) {
-    return fw && (fw.sw_build_id || fw.registry_sw_version) || "unknown";
+  function firmwareKey2(fw2) {
+    return fw2 && (fw2.sw_build_id || fw2.registry_sw_version) || "unknown";
   }
   function knownBehaviour(doc, slugKey, behaviour, firmware, clusterIds = null) {
     let entry = doc && doc[slugKey] && doc[slugKey][behaviour];
@@ -5569,6 +5570,15 @@ a.btn { display:inline-block; text-decoration:none; }
 .pending-list { margin:0; padding-left:20px; }
 .status-warning { background: rgba(255,152,0,0.16); color: var(--primary-text-color); }
 .status .status-action { margin-left:8px; flex:0 0 auto; }
+.bshare-banner { background: rgba(76,206,172,0.12); }
+.bs-tag { font-size:0.8em; padding:1px 6px; border-radius:10px; white-space:nowrap; }
+.bs-shared { background: rgba(76,206,172,0.18); color:#2e9e83; }
+.bs-accepted { background: rgba(33,150,243,0.14); color: var(--primary-color, #03a9f4); }
+.bs-refused { background: rgba(255,179,0,0.2); color:#b26a00; }
+.bshare-table td { vertical-align: top; }
+.bshare-group { margin: 10px 0; }
+.capexp-bshare-line { margin: 6px 0; font-size: 0.9em; }
+.row-actions { white-space: nowrap; }
 .fw-banner { background: rgba(33,150,243,0.12); }
 .fw-tag { font-size:0.85em; padding:1px 6px; border-radius:10px; white-space:nowrap; }
 .fw-good { background: rgba(76,206,172,0.18); color:#2e9e83; }
@@ -6091,6 +6101,85 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
   .capexp-mode-btn { width: 100%; }
 }
 `;
+
+  // src/binding-share.js
+  var WORKS = ["yes", "some", "no", "not_sure"];
+  var WORKS_TEXT = { yes: "Works", some: "Some of the time", no: "Doesn't work", not_sure: "Not sure" };
+  var hex3 = (id) => `0x${Number(id).toString(16).padStart(4, "0")}`;
+  function randomId2() {
+    const a = new Uint8Array(8);
+    (globalThis.crypto || {}).getRandomValues ? globalThis.crypto.getRandomValues(a) : a.forEach((_, i) => a[i] = Math.floor(Math.random() * 256));
+    return [...a].map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  function bindingUnits(bindings, { classify, coordinatorIeee = null, isRemoved = () => false }) {
+    const units = /* @__PURE__ */ new Map();
+    const coord = coordinatorIeee ? normIeee(coordinatorIeee) : null;
+    for (const b of bindings || []) {
+      if (classify(b) !== "control") continue;
+      if (!b.isGroup && coord && normIeee(b.targetIeee) === coord) continue;
+      if (isRemoved(b.sourceIeee) || !b.isGroup && isRemoved(b.targetIeee)) continue;
+      const target = b.isGroup ? `g${Number(b.groupId)}` : `${normIeee(b.targetIeee)}:${Number(b.targetEndpoint)}`;
+      const key = `${normIeee(b.sourceIeee)}|${Number(b.sourceEndpoint)}|${target}`;
+      if (!units.has(key)) {
+        units.set(key, {
+          key,
+          mode: b.isGroup ? "group" : "direct",
+          sourceIeee: normIeee(b.sourceIeee),
+          sourceEndpoint: Number(b.sourceEndpoint),
+          targetIeee: b.isGroup ? null : normIeee(b.targetIeee),
+          targetEndpoint: b.isGroup ? null : Number(b.targetEndpoint),
+          groupId: b.isGroup ? Number(b.groupId) : null,
+          clusters: []
+        });
+      }
+      const u = units.get(key);
+      if (!u.clusters.includes(Number(b.clusterId))) u.clusters.push(Number(b.clusterId));
+    }
+    for (const u of units.values()) u.clusters.sort((x, y) => x - y);
+    return [...units.values()];
+  }
+  function memoryKey(unit, sourceFw, targetFw) {
+    return `${unit.key}|${unit.clusters.join(",")}|${sourceFw || "?"}|${targetFw || "?"}`;
+  }
+  var fw = (f) => ({ sw_build_id: f && f.sw_build_id || null, registry_sw_version: f && f.registry_sw_version || null });
+  var end = (d, f) => ({ manufacturer: d && d.manufacturer || null, model: d && d.model || null, firmware: fw(f) });
+  function bindingEntry(item) {
+    const u = item.unit;
+    const out = {
+      report_id: item.reportId,
+      mode: u.mode,
+      source: { ...end(item.source, item.sourceFw), endpoint: u.sourceEndpoint },
+      clusters: u.clusters.map(hex3),
+      accepted: item.accepted === "refused" ? "refused" : "accepted",
+      works: item.accepted === "refused" ? null : WORKS.includes(item.works) ? item.works : "not_sure",
+      how: item.how === "made" ? "made" : "existing"
+    };
+    if (u.mode === "direct") out.target = { ...end(item.target, item.targetFw), endpoint: u.targetEndpoint };
+    else {
+      const byModel = /* @__PURE__ */ new Map();
+      for (const m of item.members || []) {
+        const e = end(m.device, m.fw);
+        const k = JSON.stringify(e);
+        byModel.set(k, { ...e, count: ((byModel.get(k) || {}).count || 0) + 1 });
+      }
+      out.target = { group_members: [...byModel.values()].slice(0, 30), member_count: (item.members || []).length };
+    }
+    const s = item.seen;
+    if (s && Number.isInteger(s.presses) && s.presses > 0) {
+      out.seen = { presses: s.presses, followed: Math.max(0, s.followed || 0), missed: Math.max(0, s.missed || 0) };
+    }
+    return out;
+  }
+  function buildBindingReport(items, { context = {}, cardVersion = "", now = /* @__PURE__ */ new Date() } = {}) {
+    return {
+      kind: "binding_report",
+      schema: 1,
+      ...context,
+      card_version: cardVersion,
+      bindings: items.map(bindingEntry),
+      provenance: { submitted_at: now.toISOString() }
+    };
+  }
 
   // src/firmware-updates.js
   function fileVersionInt(v) {
@@ -6811,9 +6900,9 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
     const byRouter = /* @__PURE__ */ new Map();
     for (const l of mesh.links.values()) {
       if (typeof l.lqi !== "number" || !isRouterLike(mesh, l.a) || !isRouterLike(mesh, l.b)) continue;
-      for (const end of [l.a, l.b]) {
-        if (!byRouter.has(end)) byRouter.set(end, []);
-        byRouter.get(end).push(l);
+      for (const end2 of [l.a, l.b]) {
+        if (!byRouter.has(end2)) byRouter.set(end2, []);
+        byRouter.get(end2).push(l);
       }
     }
     for (const list2 of byRouter.values()) {
@@ -6843,14 +6932,14 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
   function meshSuggestions(mesh, { thr = LQI_RECOMMENDED, areaOf = () => "", nameOf = (i) => i, routers = [] } = {}) {
     const out = [];
     for (const c of mesh.conflicts || []) {
-      const hex3 = `0x${c.nwk.toString(16).padStart(4, "0")}`;
+      const hex5 = `0x${c.nwk.toString(16).padStart(4, "0")}`;
       const others = c.coordinator ? c.ieees.filter((i) => mesh.typeOf.get(i) !== "Coordinator") : c.ieees;
       out.push({
         kind: c.coordinator ? "coordinator_address" : "address_conflict",
         level: "error",
         ieees: c.ieees,
         seenBy: c.seenBy,
-        text: (c.coordinator ? `${others.map(nameOf).join(", ")} ${others.length === 1 ? "is" : "are"} using the coordinator's network address (${hex3}). A device doing this can flood or confuse the whole network: lights responding late or not at all, timeouts. Unplug it (or remove its battery), check whether the network recovers, then reset and pair it again.` : `${c.ieees.map(nameOf).join(" and ")} are using the same network address (${hex3}). Messages for one may go to the other. Scan again to confirm; if it stays, reset and pair one of them again.`) + conflictSourceText(c, others, nameOf)
+        text: (c.coordinator ? `${others.map(nameOf).join(", ")} ${others.length === 1 ? "is" : "are"} using the coordinator's network address (${hex5}). A device doing this can flood or confuse the whole network: lights responding late or not at all, timeouts. Unplug it (or remove its battery), check whether the network recovers, then reset and pair it again.` : `${c.ieees.map(nameOf).join(" and ")} are using the same network address (${hex5}). Messages for one may go to the other. Scan again to confirm; if it stays, reset and pair one of them again.`) + conflictSourceText(c, others, nameOf)
       });
     }
     const routerSet = new Set(routers.map(normIeee));
@@ -7141,6 +7230,8 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
       this._deviceReloadTimer = null;
       this._clusterCache = /* @__PURE__ */ new Map();
       this._bindings = /* @__PURE__ */ new Map();
+      this._bs = { shared: {}, refused: [], snooze: null };
+      this._bsDraft = null;
       this._positions = {};
       this._epAnnotations = {};
       this._filters = {
@@ -7623,6 +7714,7 @@ Cancel \u2014 keep using this browser only`
       await this._loadPositions();
       await this._loadRetryCount();
       await this._loadDeviceColumns();
+      await this._loadBindingShares();
       await this._loadScanBatchSize();
       await this._loadFpMarkerScale();
       await this._loadFloorplan();
@@ -7946,6 +8038,7 @@ Cancel \u2014 keep using this browser only`
       await this._loadPositions();
       await this._loadRetryCount();
       await this._loadDeviceColumns();
+      await this._loadBindingShares();
       await this._loadScanBatchSize();
       await this._loadFpMarkerScale();
       await this._loadPendingChecks();
@@ -8679,6 +8772,324 @@ Cancel \u2014 keep using this browser only`
       this._closeDialog();
     }
     // -------------------------------------------------------------------
+    // Sharing bindings with the community database (1.17.0)
+    // See src/binding-share.js. Every binding counts, whatever the database
+    // already has: volume is what makes "does binding work on this device"
+    // trustworthy.
+    // -------------------------------------------------------------------
+    async _loadBindingShares() {
+      try {
+        const v = await this._storage.getItem(this._config.id, "binding-shares");
+        this._bs = {
+          shared: v && typeof v.shared === "object" && v.shared || {},
+          refused: v && Array.isArray(v.refused) && v.refused || [],
+          snooze: v && v.snooze || null
+        };
+      } catch (e) {
+        this._bs = { shared: {}, refused: [], snooze: null };
+      }
+    }
+    _saveBindingShares() {
+      this._storage.setItem(this._config.id, "binding-shares", this._bs).catch(() => {
+      });
+    }
+    /** Firmware of any device: the build name a finished scan recorded, and
+     *  the version Home Assistant holds. */
+    _fwOfIeee(ieee) {
+      const reg = this._haDeviceRegistryEntry(ieee);
+      const d = this._devices.find((x) => normIeee(x.ieee) === normIeee(ieee));
+      return { sw_build_id: d ? this._fwScanBuildName(d) : null, registry_sw_version: reg && reg.sw_version || null };
+    }
+    _bsFwKey(f) {
+      return f && (f.sw_build_id || f.registry_sw_version) || "?";
+    }
+    /** Every control binding to another device or group, as a shareable item. */
+    _bsItems() {
+      const devOf = (ieee) => this._devices.find((x) => normIeee(x.ieee) === normIeee(ieee)) || null;
+      const units = bindingUnits(this._rawBindings(), {
+        classify: (b) => this._classifyBinding(b),
+        coordinatorIeee: this._coordinatorIeee(),
+        isRemoved: (ieee) => this._isRemovedDevice(ieee)
+      });
+      const pairs = this._evidence && this._evidence.pairs || {};
+      const items = [];
+      for (const unit of units) {
+        const source = devOf(unit.sourceIeee);
+        if (!source) continue;
+        const sourceFw = this._fwOfIeee(unit.sourceIeee);
+        const target = unit.mode === "direct" ? devOf(unit.targetIeee) : null;
+        if (unit.mode === "direct" && !target) continue;
+        const targetFw = target ? this._fwOfIeee(target.ieee) : null;
+        const members = unit.mode === "group" ? this._bsGroupDevices(unit.groupId) : [];
+        const mkey = memoryKey(unit, this._bsFwKey(sourceFw), target ? this._bsFwKey(targetFw) : `${members.length}`);
+        let seen = null;
+        if (unit.mode === "direct") {
+          const p = Object.entries(pairs).find(([k]) => {
+            const [r, l, ep] = k.split("|");
+            return normIeee(r) === unit.sourceIeee && normIeee(l) === unit.targetIeee && (ep == null || Number(ep) === unit.targetEndpoint);
+          });
+          if (p) seen = { presses: p[1].presses || 0, followed: p[1].followed || 0, missed: p[1].missed || 0 };
+        }
+        items.push({ unit, source, sourceFw, target, targetFw, members, mkey, seen, accepted: "accepted", shared: this._bs.shared[mkey] || null });
+      }
+      for (const r of this._bs.refused) {
+        items.push({ ...r, accepted: "refused", shared: null, refusedAt: r.at });
+      }
+      return items;
+    }
+    _bsUnshared(items = this._bsItems()) {
+      return items.filter((i) => !i.shared);
+    }
+    /** A group's member devices (not the coordinator), with firmware. */
+    _bsGroupDevices(groupId) {
+      return this._groupMembers(groupId).filter((m) => !m.isCoordinator).map((m) => this._devices.find((x) => normIeee(x.ieee) === normIeee(m.ieee))).filter(Boolean).map((d) => ({ device: d, fw: this._fwOfIeee(d.ieee) }));
+    }
+    /** A bind the device answered and didn't store: evidence it refuses it. */
+    _bsRecordRefused(p) {
+      const devOf = (ieee) => this._devices.find((x) => normIeee(x.ieee) === normIeee(ieee)) || null;
+      const source = devOf(p.sourceIeee);
+      if (!source || !p.target) return;
+      const t = p.target;
+      const unit = {
+        key: `${normIeee(p.sourceIeee)}|${Number(p.sourceEndpoint)}|${t.isGroup ? `g${Number(t.groupId)}` : `${normIeee(t.ieee)}:${Number(t.endpoint)}`}`,
+        mode: t.isGroup ? "group" : "direct",
+        sourceIeee: normIeee(p.sourceIeee),
+        sourceEndpoint: Number(p.sourceEndpoint),
+        targetIeee: t.isGroup ? null : normIeee(t.ieee),
+        targetEndpoint: t.isGroup ? null : Number(t.endpoint),
+        groupId: t.isGroup ? Number(t.groupId) : null,
+        clusters: [Number(p.clusterId)]
+      };
+      const target = t.isGroup ? null : devOf(t.ieee);
+      const strip = (d) => d ? { ieee: d.ieee, manufacturer: d.manufacturer, model: d.model } : null;
+      const members = t.isGroup ? this._bsGroupDevices(t.groupId).map((m) => ({ device: strip(m.device), fw: m.fw })) : [];
+      const sourceFw = this._fwOfIeee(source.ieee);
+      const targetFw = target ? this._fwOfIeee(target.ieee) : null;
+      const mkey = `refused|${memoryKey(unit, this._bsFwKey(sourceFw), target ? this._bsFwKey(targetFw) : `${members.length}`)}`;
+      if (this._bs.refused.some((r) => r.mkey === mkey)) return;
+      this._bs.refused.push({ unit, source: strip(source), sourceFw, target: strip(target), targetFw, members, mkey, at: Date.now() });
+      this._bs.refused = this._bs.refused.slice(-100);
+      this._saveBindingShares();
+    }
+    _renderBindingShareBanner() {
+      const el = this._q("#bshare-banner");
+      if (!el) return;
+      if (IS_SCANNER || !this._loaded) {
+        el.style.display = "none";
+        return;
+      }
+      const unshared = this._bsUnshared();
+      const n = unshared.length;
+      const sn = this._bs.snooze;
+      if (!n || sn && sn.until > Date.now() && n <= sn.count) {
+        el.style.display = "none";
+        el.innerHTML = "";
+        return;
+      }
+      const refused = unshared.filter((i) => i.accepted === "refused").length;
+      el.innerHTML = `<div class="stale-row">
+        <span>\u{1F517} <strong>You have ${n} binding${n === 1 ? "" : "s"} you haven't shared yet${refused ? ` (${refused} a device refused)` : ""}.</strong>
+          The more homes report a binding, the clearer it is whether it works on those devices. Models and firmware only: no names or addresses.</span>
+        <button class="btn btn-small btn-primary" id="btn-bshare-open">Share\u2026</button>
+        <button class="btn btn-small" id="btn-bshare-later" title="Hide this until there are more to share, or for 30 days">Not now</button>
+      </div>`;
+      el.style.display = "";
+      this._q("#btn-bshare-open").addEventListener("click", () => this._openBindingShare({}));
+      this._q("#btn-bshare-later").addEventListener("click", () => {
+        this._bs.snooze = { until: Date.now() + 30 * 864e5, count: n };
+        this._saveBindingShares();
+        el.style.display = "none";
+      });
+    }
+    /** The binding's tag in the Bindings tab: shared, or Share. */
+    _bsRowTagHtml(b) {
+      if (b.isGroup ? false : normIeee(b.targetIeee) === normIeee(this._coordinatorIeee() || "")) return "";
+      if (this._classifyBinding(b) !== "control") return "";
+      const target = b.isGroup ? `g${Number(b.groupId)}` : `${normIeee(b.targetIeee)}:${Number(b.targetEndpoint)}`;
+      const key = `${normIeee(b.sourceIeee)}|${Number(b.sourceEndpoint)}|${target}`;
+      if (!this._bsRowCache) this._bsRowCache = new Map(this._bsItems().filter((i) => i.accepted === "accepted").map((i) => [i.unit.key, i]));
+      const item = this._bsRowCache.get(key);
+      if (!item) return "";
+      return item.shared ? `<span class="bs-tag bs-shared" title="Shared with the community database${item.shared.works ? `: ${escapeHtml(WORKS_TEXT[item.shared.works] || "")}` : ""}">Shared \u2713</span> ` : `<button class="btn btn-small" data-bshare-key="${escapeHtml(key)}" title="Share whether this binding works with the community database">Share</button> `;
+    }
+    /** The side panel: this device's bindings, shared or not. */
+    _bsDrawerHtml(d) {
+      const ieee = normIeee(d.ieee);
+      const mine = this._bsItems().filter(
+        (i) => i.unit.sourceIeee === ieee || i.unit.targetIeee === ieee || (i.members || []).some((m) => m.device && normIeee(m.device.ieee) === ieee)
+      );
+      if (!mine.length) return "";
+      const unshared = mine.filter((i) => !i.shared).length;
+      return `<div class="drawer-section">
+      <div class="drawer-section-title">Binding results</div>
+      <p>${unshared ? `${unshared} of ${mine.length} binding${mine.length === 1 ? "" : "s"} involving it ${unshared === 1 ? "hasn't" : "haven't"} been shared.` : `All ${mine.length} binding${mine.length === 1 ? "" : "s"} involving it ${mine.length === 1 ? "has" : "have"} been shared. Thanks!`} Sharing tells the next person with these models whether binding them works.</p>
+      <button class="btn btn-small" data-bshare-ieee="${escapeHtml(d.ieee)}">${unshared ? "Share these bindings\u2026" : "Update what you shared\u2026"}</button>
+    </div>`;
+    }
+    /** In the Zigbee Capability Explorer: one line per device of yours. */
+    _bsExplorerLineHtml(device) {
+      if (!device || !device.ieee) return "";
+      const ieee = normIeee(device.ieee);
+      const mine = this._bsItems().filter((i) => i.unit.sourceIeee === ieee || i.unit.targetIeee === ieee);
+      if (!mine.length) return "";
+      const unshared = mine.filter((i) => !i.shared).length;
+      return `<div class="capexp-bshare-line">\u{1F517} ${mine.length} binding${mine.length === 1 ? "" : "s"} on your network${unshared ? `, ${unshared} not shared yet` : ", all shared"}. <button class="btn btn-small" data-bshare-ieee="${escapeHtml(device.ieee)}">${unshared ? "Share binding results\u2026" : "Update\u2026"}</button></div>`;
+    }
+    _bsBindButtons(scope) {
+      this._qa(`${scope} [data-bshare-key]`).forEach(
+        (b) => b.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          this._openBindingShare({ keys: /* @__PURE__ */ new Set([b.dataset.bshareKey]), includeShared: true });
+        })
+      );
+      this._qa(`${scope} [data-bshare-ieee]`).forEach(
+        (b) => b.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          this._openBindingShare({ ieee: normIeee(b.dataset.bshareIeee), includeShared: true });
+        })
+      );
+    }
+    /** The review: every binding not shared yet (or the ones asked for),
+     *  grouped by the controlling device's model, each with "does it work?". */
+    _openBindingShare({ keys = null, ieee = null, works = null, how = "existing", includeShared = false } = {}) {
+      this._closeDrawer();
+      const all = this._bsItems();
+      let items = all.filter((i) => {
+        if (keys) return keys.has(i.unit.key);
+        if (ieee)
+          return i.unit.sourceIeee === ieee || i.unit.targetIeee === ieee || (i.members || []).some((m) => m.device && normIeee(m.device.ieee) === ieee);
+        return !i.shared;
+      });
+      if (!includeShared && !keys) items = items.filter((i) => !i.shared);
+      const answers = /* @__PURE__ */ new Map();
+      const include = /* @__PURE__ */ new Map();
+      items.forEach((i) => {
+        answers.set(i.mkey, works || i.shared && i.shared.works || "not_sure");
+        include.set(i.mkey, !i.shared || !!keys);
+      });
+      this._bsDraft = { items, answers, include, how, step: "pick" };
+      this._q("#dialog-title").textContent = "Share binding results";
+      const panel = this._q(".dialog-panel");
+      if (panel) panel.classList.add("wide");
+      this._q("#dialog").classList.add("open");
+      this._renderBindingShare();
+    }
+    _bsTargetLabel(i) {
+      if (i.unit.mode === "group") return `${this._groupName(i.unit.groupId)} (group of ${(i.members || []).length})`;
+      return i.target ? `${this._deviceLabel(i.target)} (ep ${i.unit.targetEndpoint})` : "?";
+    }
+    _renderBindingShare() {
+      const body = this._q("#dialog-body");
+      const dr = this._bsDraft;
+      if (!body || !dr) return;
+      if (!dr.items.length) {
+        body.innerHTML = `<div class="flow"><p>There are no bindings to share: only bindings between devices (or to groups) count, not the ones that report to the coordinator.</p>
+        <div class="dialog-actions"><button class="btn" id="bshare-close">Close</button></div></div>`;
+        this._q("#bshare-close").addEventListener("click", () => this._closeDialog());
+        return;
+      }
+      if (dr.step === "review") return this._renderBindingShareReview();
+      const modelOf = (d) => [d && d.manufacturer, d && d.model].filter(Boolean).join(" ") || "Unknown model";
+      const groups = /* @__PURE__ */ new Map();
+      for (const i of dr.items) {
+        const k = `${modelOf(i.source)} \xB7 ${this._bsFwKey(i.sourceFw)}`;
+        if (!groups.has(k)) groups.set(k, []);
+        groups.get(k).push(i);
+      }
+      const options = (i) => WORKS.map((w) => `<option value="${w}"${dr.answers.get(i.mkey) === w ? " selected" : ""}>${escapeHtml(WORKS_TEXT[w])}</option>`).join("");
+      const rows = [...groups.entries()].map(
+        ([title, list2]) => `<div class="bshare-group"><div class="drawer-section-title">${escapeHtml(title)}</div>
+        <table class="detail-table bshare-table">${list2.map((i) => {
+          const seen = i.seen && i.seen.presses ? `<div class="hint">Lost-binding watching: it followed ${i.seen.followed} of ${i.seen.presses} press${i.seen.presses === 1 ? "" : "es"}.</div>` : "";
+          const evidence = i.accepted === "refused" ? `<span class="bs-tag bs-refused" title="A bind through this card: the device answered and didn't store it">Refused by the device</span>` : `<span class="bs-tag bs-accepted" title="It's in the device's own binding table">Accepted by the device</span>`;
+          return `<tr>
+              <td><input type="checkbox" data-bs-inc="${escapeHtml(i.mkey)}"${dr.include.get(i.mkey) ? " checked" : ""}></td>
+              <td><strong>${escapeHtml(this._deviceLabel(i.source))}</strong> <span class="muted">(ep ${i.unit.sourceEndpoint})</span> \u2192 ${escapeHtml(this._bsTargetLabel(i))}
+                <div class="muted">${escapeHtml(i.unit.clusters.map((c) => clusterName(c)).join(", "))}${i.target ? ` \xB7 ${escapeHtml(modelOf(i.target))}` : ""}${i.shared ? ` \xB7 shared before (${escapeHtml(WORKS_TEXT[i.shared.works] || "")})` : ""}</div>${seen}</td>
+              <td>${evidence}</td>
+              <td>${i.accepted === "refused" ? "" : `<label class="muted">Does it work?</label> <select data-bs-works="${escapeHtml(i.mkey)}">${options(i)}</select>`}</td>
+            </tr>`;
+        }).join("")}</table></div>`
+      ).join("");
+      const n = [...dr.include.values()].filter(Boolean).length;
+      body.innerHTML = `<div class="flow">
+      <p>Each binding below is shared as the two devices' models and firmware, the clusters, whether the device accepted the binding,
+        and your answer to <em>does it work?</em> <strong>No names, rooms or addresses.</strong> If you're not sure, leave it: whether the device
+        accepted the binding is useful on its own, and you can come back and answer later.</p>
+      ${rows}
+      <div class="dialog-actions">
+        <button class="btn btn-primary" id="bshare-next"${n ? "" : " disabled"}>Review ${n} binding${n === 1 ? "" : "s"}\u2026</button>
+        <button class="btn" id="bshare-cancel">Cancel</button>
+      </div>
+    </div>`;
+      this._qa("#dialog-body [data-bs-inc]").forEach(
+        (c) => c.addEventListener("change", () => {
+          dr.include.set(c.dataset.bsInc, c.checked);
+          this._renderBindingShare();
+        })
+      );
+      this._qa("#dialog-body [data-bs-works]").forEach((sel) => sel.addEventListener("change", () => dr.answers.set(sel.dataset.bsWorks, sel.value)));
+      this._q("#bshare-cancel").addEventListener("click", () => this._closeDialog());
+      this._q("#bshare-next").addEventListener("click", () => {
+        dr.step = "review";
+        this._renderBindingShare();
+      });
+    }
+    _renderBindingShareReview() {
+      const dr = this._bsDraft;
+      const body = this._q("#dialog-body");
+      const chosen = dr.items.filter((i) => dr.include.get(i.mkey));
+      const reportItems = chosen.map((i) => ({
+        ...i,
+        reportId: i.shared && i.shared.id || dr.ids && dr.ids.get(i.mkey) || randomId2(),
+        works: dr.answers.get(i.mkey),
+        how: dr.how
+      }));
+      dr.ids = new Map(reportItems.map((i) => [i.mkey, i.reportId]));
+      const record = buildBindingReport(reportItems, { context: this._submissionContext(), cardVersion: CARD_VERSION });
+      const models = new Set(chosen.map((i) => `${i.source.manufacturer}/${i.source.model}`)).size;
+      const title = `[Binding Report] ${chosen.length} binding${chosen.length === 1 ? "" : "s"} on ${models} model${models === 1 ? "" : "s"}`;
+      const pretty = "```json\n" + JSON.stringify(record, null, 2) + "\n```";
+      const compact = `Shared from ${PRODUCT.name}.
+
+\`\`\`json
+` + JSON.stringify(record) + "\n```";
+      const base = `https://github.com/${CAPABILITY_DB_REPO}/issues/new?title=${encodeURIComponent(title)}&labels=${encodeURIComponent("binding-report")}`;
+      const full = `${base}&body=${encodeURIComponent(compact)}`;
+      const tooLong = full.length > 6e3;
+      const url = tooLong ? `${base}&body=${encodeURIComponent(`Shared from ${PRODUCT.name}. Paste the copied JSON below this line:
+
+`)}` : full;
+      body.innerHTML = `<div class="flow">
+      <p>This is exactly what would be shared with the community <a href="https://github.com/${CAPABILITY_DB_REPO}" target="_blank" rel="noopener">zigbee-capabilities</a> database.
+        Nothing is sent until you press <em>Submit new issue</em> on GitHub. It's public once the database merges it.</p>
+      <textarea class="ep-cmd-share-json" readonly rows="12">${escapeHtml(pretty)}</textarea>
+      <div class="dialog-actions">
+        <a class="btn btn-primary" id="bshare-open" href="${escapeHtml(url)}" target="_blank" rel="noopener">${tooLong ? "Copy and open GitHub issue" : "Open GitHub issue"}</a>
+        <button class="btn" id="bshare-back">Back</button>
+      </div>
+      ${tooLong ? `<p class="hint">It's too long to fill in the issue for you: the button copies it, so paste it into the new issue.</p>` : ""}
+    </div>`;
+      this._q("#bshare-open").addEventListener("click", async () => {
+        if (tooLong) await this._copyShareText(pretty);
+        const now = Date.now();
+        for (const i of reportItems) {
+          if (i.accepted === "refused") this._bs.refused = this._bs.refused.filter((r) => r.mkey !== i.mkey);
+          else this._bs.shared[i.mkey] = { id: i.reportId, works: i.works, at: now };
+        }
+        this._bs.snooze = null;
+        this._saveBindingShares();
+        this._renderBindingShareBanner();
+        if (this._view === "table") this._renderTable();
+      });
+      this._q("#bshare-back").addEventListener("click", () => {
+        dr.step = "pick";
+        this._renderBindingShare();
+      });
+    }
+    // -------------------------------------------------------------------
     // Address changes and missed presses (1.10.0, integration)
     // -------------------------------------------------------------------
     async _evidenceLoad() {
@@ -8795,7 +9206,7 @@ Cancel \u2014 keep using this browser only`
           const info = reg ? updateInfo(this._hass, reg.id) : null;
           if (info) pending.push({ d, info });
         }
-        const fw = /* @__PURE__ */ new Map();
+        const fw2 = /* @__PURE__ */ new Map();
         if (pending.length) {
           let index = this._capExpIndex;
           if (!index) {
@@ -8852,14 +9263,14 @@ Cancel \u2014 keep using this browser only`
               } catch (e) {
               }
             }
-            fw.set(normIeee(d.ieee), a);
+            fw2.set(normIeee(d.ieee), a);
           }
         } else {
-          for (const { d, info } of pending) fw.set(normIeee(d.ieee), { info, upToDate: !info.available });
+          for (const { d, info } of pending) fw2.set(normIeee(d.ieee), { info, upToDate: !info.available });
         }
-        for (const [ieee, a] of fw) {
+        for (const [ieee, a] of fw2) {
           if (!a || !a.upToDate || !a.info || a.info.installedInt == null) continue;
-          const twin = [...fw.entries()].find(
+          const twin = [...fw2.entries()].find(
             ([other, b]) => other !== ieee && b && b.key === a.key && b.info && b.info.available && b.info.installedInt === a.info.installedInt
           );
           if (!twin) continue;
@@ -8867,7 +9278,7 @@ Cancel \u2014 keep using this browser only`
           a.updateExists = { latest: twin[1].info.latest, latestName: twin[1].names && twin[1].names.to, via: d2 ? this._deviceLabel(d2) : twin[0], viaIeee: twin[0] };
           a.tag = { text: "Not offered yet", level: "info" };
         }
-        this._fw = fw;
+        this._fw = fw2;
       } finally {
         this._fwBusy = false;
       }
@@ -9646,8 +10057,8 @@ Cancel \u2014 keep using this browser only`
       }
       const q = this._answersQ;
       if (!q) return "";
-      const fw = this._deviceFirmware(d);
-      const community = answersForFirmware(this._answersDoc, d, fw);
+      const fw2 = this._deviceFirmware(d);
+      const community = answersForFirmware(this._answersDoc, d, fw2);
       const inDb = this._capExpIndex ? matchLocalDevices([d], this._capExpIndex).length > 0 : false;
       const shared = this._scanShared(d.ieee);
       const mine = this._answersStoreRead("zbm-device-answers")[normIeee(d.ieee)] || null;
@@ -9656,7 +10067,7 @@ Cancel \u2014 keep using this browser only`
       const communityHtml = this._answersCommunityHtml(q, community);
       let body;
       if (draft) {
-        body = this._answersFormHtml(q, d, fw, draft, mine, unlocked);
+        body = this._answersFormHtml(q, d, fw2, draft, mine, unlocked);
       } else if (!unlocked) {
         const type = detectDeviceType(this._clusterCache.get(d.ieee), d.power_source);
         const preview = questionsFor(q, type, null).slice(0, 3).map((x) => `<li><strong>${escapeHtml(x.text)}</strong> <span class="muted">${escapeHtml(x.answers.map((a) => a.label).join(" \xB7 "))}</span></li>`).join("");
@@ -9669,7 +10080,7 @@ Cancel \u2014 keep using this browser only`
           <button class="btn btn-small btn-primary" id="drawer-answers-start">Answer a few questions (about 1 minute)</button>
         </div>`;
       } else {
-        const again = mine ? `<p class="hint">You answered on ${escapeHtml(new Date(mine.at).toLocaleDateString())}${mine.firmware && mine.firmware !== (fw.sw_build_id || fw.registry_sw_version) ? `, on firmware ${escapeHtml(mine.firmware)}` : ""}.</p>` : "";
+        const again = mine ? `<p class="hint">You answered on ${escapeHtml(new Date(mine.at).toLocaleDateString())}${mine.firmware && mine.firmware !== (fw2.sw_build_id || fw2.registry_sw_version) ? `, on firmware ${escapeHtml(mine.firmware)}` : ""}.</p>` : "";
         body = `${again}<button class="btn btn-small ${mine ? "" : "btn-primary"}" id="drawer-answers-start">${mine ? "Change your answers" : "Answer a few questions (about 1 minute)"}</button>`;
       }
       return `<div class="drawer-section drawer-answers">
@@ -9696,8 +10107,8 @@ Cancel \u2014 keep using this browser only`
       const linked = community.here.scan_linked ? "" : ` <span class="muted">(no scan of this firmware in the database yet)</span>`;
       return `<p class="hint">On firmware ${escapeHtml(community.hereKey)}${linked}:</p>${html}${otherFw}`;
     }
-    _answersFormHtml(q, d, fw, draft, mine, unlocked = true) {
-      const fwText = fw.sw_build_id || fw.registry_sw_version;
+    _answersFormHtml(q, d, fw2, draft, mine, unlocked = true) {
+      const fwText = fw2.sw_build_id || fw2.registry_sw_version;
       const sel = (name, options, value, extra = "") => `<select data-answer="${escapeHtml(name)}" ${extra}><option value="">\u2013</option>${options.map((o) => `<option value="${escapeHtml(o.id)}" ${o.id === value ? "selected" : ""}>${escapeHtml(o.label)}</option>`).join("")}</select>`;
       const otherBox = (key, value, placeholder) => `<input type="text" class="answers-other" data-other="${escapeHtml(key)}" maxlength="${q.free_text_max || 280}" value="${escapeHtml(
         value || ""
@@ -9718,7 +10129,7 @@ Cancel \u2014 keep using this browser only`
       const qHtml = main.map(qRow).join("") + (more.length ? `<details class="answers-more" ${moreAnswered || this._answersMoreOpen ? "open" : ""}><summary>More questions (${more.length})</summary>${more.map(qRow).join("")}</details>` : "");
       const ratingOpts = Object.entries(q.rating.labels).map(([n, l]) => ({ id: n, label: `${"\u2605".repeat(Number(n))} ${l}` }));
       const ctx = (q.context || []).map((c) => `<label class="answers-q"><span>${escapeHtml(c.text)}</span>${sel(`ctx:${c.id}`, c.answers, (draft.context || {})[c.id] || "")}</label>`).join("");
-      const problem = draftProblem(q, fw, draft) || (unlocked ? "" : "Share this device's capability scan first: the model isn't in the community database yet.");
+      const problem = draftProblem(q, fw2, draft) || (unlocked ? "" : "Share this device's capability scan first: the model isn't in the community database yet.");
       const shareFirst = unlocked ? "" : `<div class="flow-callout flow-result-warning">This model isn't in the community database yet. Share its capability scan too, so your
           answers are tied to a scan anyone can check. Your answers are kept while you do.
           <button class="btn btn-small" id="drawer-answers-share">Check and share capabilities\u2026</button></div>`;
@@ -9817,17 +10228,17 @@ Cancel \u2014 keep using this browser only`
         submit.addEventListener("click", (e) => {
           e.preventDefault();
           const q = this._answersQ;
-          const fw = this._deviceFirmware(d);
+          const fw2 = this._deviceFirmware(d);
           const inDb = this._capExpIndex ? matchLocalDevices([d], this._capExpIndex).length > 0 : false;
           const shared = this._scanShared(ieee);
-          const problem = draftProblem(q, fw, draft) || (inDb || shared ? "" : "Share this device's capability scan first (Check and share capabilities\u2026).");
+          const problem = draftProblem(q, fw2, draft) || (inDb || shared ? "" : "Share this device's capability scan first (Check and share capabilities\u2026).");
           if (problem) {
             this._setStatus("warning", problem);
             return;
           }
           const mine = this._answersStoreRead("zbm-device-answers")[ieee];
-          const fwText = fw.sw_build_id || fw.registry_sw_version;
-          const record = { ...buildRecord(q, d, fw, { ...draft, firmwareChanged: !!(mine && mine.firmware && mine.firmware !== fwText) }, CARD_VERSION), ...this._submissionContext() };
+          const fwText = fw2.sw_build_id || fw2.registry_sw_version;
+          const record = { ...buildRecord(q, d, fw2, { ...draft, firmwareChanged: !!(mine && mine.firmware && mine.firmware !== fwText) }, CARD_VERSION), ...this._submissionContext() };
           window.open(issueUrl(record), "_blank", "noopener");
           const all = this._answersStoreRead("zbm-device-answers");
           const { ieee: _i, ...keep } = draft;
@@ -10117,6 +10528,7 @@ Cancel \u2014 keep using this browser only`
       const present = this._bindingPresent(p.sourceIeee, p.sourceEndpoint, p.clusterId, p.target);
       const outcome = kind === "bind" ? bindOutcome({ present, sourceRead }) : unbindOutcome({ before, present, sourceRead });
       const entry = { kind, ...p, sentAt: Date.now() };
+      if (kind === "bind" && outcome === "failed") this._bsRecordRefused(p);
       const key = pendingKey(entry);
       if (outcome === "unconfirmed") this._pendingChecks.set(key, entry);
       else this._pendingChecks.delete(key);
@@ -11147,6 +11559,7 @@ Cancel \u2014 keep using this browser only`
       const el = this._q("#status");
       if (!el) return;
       this._renderToolbarState();
+      this._renderBindingShareBanner();
       if (!this._status) {
         el.style.display = "none";
         return;
@@ -12380,10 +12793,13 @@ Cancel \u2014 keep using this browser only`
       }
       const report = this._flowReport();
       const shareUrl = this._flowShareUrl(report);
-      const share = shared ? `<p class="muted">You've shared a result for this remote and firmware before. Thanks! <a href="${escapeHtml(shareUrl)}" target="_blank" rel="noopener" id="flow-share">Share this one too</a></p>` : `<div class="flow-share"><strong>Help other users: share this result.</strong>
-          Nobody can tell in advance how a remote handles ${f.mode === "group" ? "group" : "direct"} bindings. Your result tells the next person with this remote what to expect.
-          It opens a prefilled GitHub issue on the community database with the model, firmware, clusters and result only (no names or addresses).
-          <div class="dialog-actions"><a class="btn btn-primary" id="flow-share" href="${escapeHtml(shareUrl)}" target="_blank" rel="noopener">Share result</a></div>
+      void shared;
+      void shareUrl;
+      const share = `<div class="flow-share"><strong>Help other users: share this result.</strong>
+          Nobody can tell in advance how a remote handles ${f.mode === "group" ? "group" : "direct"} bindings. Your result tells the next person with this remote what to expect:
+          whether the device accepted the binding, and whether it worked when you pressed it.
+          You review it before it's shared as a GitHub issue on the community database: models, firmware and clusters only (no names or addresses).
+          <div class="dialog-actions"><button class="btn btn-primary" id="flow-share">Share result\u2026</button></div>
           ${f.notInDb ? `<p class="hint">This remote isn't in the community database yet. Sharing a capability scan helps too: click the remote anywhere in the card, then <strong>Check and share capabilities\u2026</strong>.</p>` : ""}
         </div>`;
       return `<div class="flow-result flow-result-${level}"><strong>Result: ${escapeHtml(RESULT_TEXT2[f.result] || f.result)}.</strong> ${escapeHtml(advice)}</div>
@@ -12646,10 +13062,15 @@ Cancel \u2014 keep using this browser only`
         else this._flowSwitchToDirect();
       });
       on("#flow-share", "click", () => {
-        try {
-          localStorage.setItem(this._flowShareKey(), "1");
-        } catch (e) {
-        }
+        const src = this._flowSource();
+        const keys = new Set(
+          (f.items || []).map(
+            (it) => `${normIeee(src.ieee)}|${Number(f.endpoint)}|${it.target.isGroup ? `g${Number(it.target.groupId)}` : `${normIeee(it.target.ieee)}:${Number(it.target.endpoint)}`}`
+          )
+        );
+        const works = f.test === "all" ? "yes" : f.test === "some" ? "some" : f.test === "none" ? "no" : null;
+        this._flow = null;
+        this._openBindingShare({ keys, works, how: "made" });
       });
     }
     _flowLog(state, text) {
@@ -12922,7 +13343,7 @@ Cancel \u2014 keep using this browser only`
         },
         { passive: true }
       );
-      const end = () => {
+      const end2 = () => {
         if (!start) return;
         const close = start.horizontal && start.dx > Math.min(100, el.offsetWidth * 0.25);
         el.style.transition = "";
@@ -12930,8 +13351,8 @@ Cancel \u2014 keep using this browser only`
         start = null;
         if (close) this._closeDrawer();
       };
-      el.addEventListener("touchend", end);
-      el.addEventListener("touchcancel", end);
+      el.addEventListener("touchend", end2);
+      el.addEventListener("touchcancel", end2);
     }
     _closeDrawer() {
       this._drawerIeee = null;
@@ -13191,6 +13612,7 @@ Cancel \u2014 keep using this browser only`
         ${this._drawerRelListHtml(rel.controlledBy, "Nothing is bound to it.")}
         ${rel.memberOf.length ? `<p class="hint">Member of ${rel.memberOf.map((g) => escapeHtml(g.name)).join(", ")}.</p>` : ""}
       </div>
+      ${this._bsDrawerHtml(d)}
       ${this._drawerLostHtml(d, rel)}
       ${this._drawerSettingsHtml(d)}
       ${this._drawerOtaHtml(d)}
@@ -13297,6 +13719,7 @@ Cancel \u2014 keep using this browser only`
         }
       });
       this._fwBindInstall("#drawer-body");
+      this._bsBindButtons("#drawer-body");
       on("#drawer-fw-share", () => {
         this._drawerShareOpen = true;
         this._renderDrawer();
@@ -14030,13 +14453,13 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
       const mesh = this._meshModel();
       const c = mesh && (mesh.conflicts || []).find((x) => x.ieees.includes(id));
       if (!c) return html;
-      const hex3 = `0x${c.nwk.toString(16).padStart(4, "0")}`;
+      const hex5 = `0x${c.nwk.toString(16).padStart(4, "0")}`;
       const others = c.ieees.filter((i) => i !== id).map((i) => this._ieeeLabel(i, { plain: true }));
-      const text = c.coordinator && d.device_type !== "Coordinator" ? `This device is using the coordinator's network address (${hex3}). That can flood or confuse the whole network. Unplug it, check whether the network recovers, then reset and pair it again.` : c.coordinator ? `Another device (${others.join(", ")}) is using this coordinator's network address (${hex3}).${conflictSourceText(
+      const text = c.coordinator && d.device_type !== "Coordinator" ? `This device is using the coordinator's network address (${hex5}). That can flood or confuse the whole network. Unplug it, check whether the network recovers, then reset and pair it again.` : c.coordinator ? `Another device (${others.join(", ")}) is using this coordinator's network address (${hex5}).${conflictSourceText(
         c,
         c.ieees.filter((i) => i !== id),
         (i) => this._ieeeLabel(i, { plain: true })
-      )}` : `Shares its network address (${hex3}) with ${others.join(", ")}.`;
+      )}` : `Shares its network address (${hex5}) with ${others.join(", ")}.`;
       return html.replace('<div class="drawer-section-title">Network</div>', `<div class="drawer-section-title">Network</div><p class="mesh-tip-error">${escapeHtml(text)}</p>`);
     }
     /** 1.11.0: "Route to the coordinator…" at the end of the side panel's
@@ -14046,8 +14469,8 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
       if (d.device_type === "Coordinator" || normIeee(d.ieee) === normIeee(this._coordinatorIeee() || "")) return html;
       const open = this._drawerCoordOpen === normIeee(d.ieee);
       const extra = `<button class="btn btn-small" id="drawer-coordroute" title="Experimental: the hops this device's messages take to Home Assistant, and the weakest one">${open ? "Hide route to the coordinator" : "Route to the coordinator\u2026"}</button>${open ? this._coordRouteHtml(d.ieee, "drawer") : ""}`;
-      const end = html.lastIndexOf("</div>");
-      return end < 0 ? html + extra : html.slice(0, end) + extra + html.slice(end);
+      const end2 = html.lastIndexOf("</div>");
+      return end2 < 0 ? html + extra : html.slice(0, end2) + extra + html.slice(end2);
     }
     _drawerMeshInnerHtml(d) {
       if (!this._experimental) return "";
@@ -14412,7 +14835,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
         this._meshDragged = true;
         this._meshApplyView();
       });
-      const end = (e) => {
+      const end2 = (e) => {
         pointers.delete(e.pointerId);
         if (pointers.size < 2) pinch = null;
         if (!pointers.size) {
@@ -14420,8 +14843,8 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
           setTimeout(() => this._meshDragged = false, 0);
         }
       };
-      svg.addEventListener("pointerup", end);
-      svg.addEventListener("pointercancel", end);
+      svg.addEventListener("pointerup", end2);
+      svg.addEventListener("pointercancel", end2);
     }
     /** Router links between floors, weakest first (1.5.0 local b4). */
     _meshBetweenFloorsHtml(mesh, nameOf) {
@@ -15701,6 +16124,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
         wrap.innerHTML = `<tr><td colspan="${colCount}" class="muted">${escapeHtml(state.message)}</td></tr>`;
         return;
       }
+      this._bsRowCache = null;
       wrap.innerHTML = this._lostTableRowsHtml(lostRows, filtered, deviceIeee) + rows.map((r) => {
         const b = r.binding;
         const h = r.health;
@@ -15722,9 +16146,10 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
           <td><button class="health-badge health-${h.level}" data-health="${escapeHtml(b.id)}" title="${escapeHtml(
           h.message
         )}">${HEALTH_ICON[h.level]} ${escapeHtml(HEALTH_LABEL[h.level])}</button></td>
-          <td>${h.code === "source_missing" ? `<button class="btn btn-small" data-forget="${escapeHtml(b.sourceIeee)}" title="Remove the leftover saved data for this removed device. Nothing is sent to Zigbee.">Forget</button>` : `<button class="btn btn-small btn-danger" data-unbind="${escapeHtml(b.id)}">Unbind</button>`}</td>
+          <td class="row-actions">${this._bsRowTagHtml(b)}${h.code === "source_missing" ? `<button class="btn btn-small" data-forget="${escapeHtml(b.sourceIeee)}" title="Remove the leftover saved data for this removed device. Nothing is sent to Zigbee.">Forget</button>` : `<button class="btn btn-small btn-danger" data-unbind="${escapeHtml(b.id)}">Unbind</button>`}</td>
         </tr>`;
       }).join("");
+      this._bsBindButtons("#table-body");
       this._qa("[data-unbind]").forEach((btn) => {
         btn.addEventListener("click", () => {
           const binding = this._allBindings().find((b) => b.id === btn.dataset.unbind);
@@ -17501,8 +17926,8 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
           if (identity && identity.sw_build_id) return identity.sw_build_id;
         }
       }
-      const fw = this._fw && this._fw.get(normIeee(device.ieee));
-      if (fw && fw.names && fw.names.from) return fw.names.from;
+      const fw2 = this._fw && this._fw.get(normIeee(device.ieee));
+      if (fw2 && fw2.names && fw2.names.from) return fw2.names.from;
       const reg = this._haDeviceRegistryEntry(device.ieee);
       return reg && reg.sw_version || null;
     }
@@ -17751,8 +18176,8 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
       const matchedHtml = matches.length ? matches.map((m) => {
         const key = `${m.manufacturerSlug}|${m.modelSlug}`;
         const expanded = this._capExpExpanded.has(key);
-        const fw = firmwareVersions(m.entries);
-        const fwLabel = fw.length ? fw.map((f) => f === null ? "unknown" : f).join(", ") : "unknown";
+        const fw2 = firmwareVersions(m.entries);
+        const fwLabel = fw2.length ? fw2.map((f) => f === null ? "unknown" : f).join(", ") : "unknown";
         const totalScans = scansOf(m.entries);
         const capGroups = groupCapabilitiesByOutcome(m.entries);
         const reports = m.entries.some((entry) => reportsState(entry));
@@ -17786,13 +18211,14 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
         m.device.user_given_name || m.device.name ? `<span class="muted">${escapeHtml(m.device.user_given_name || m.device.name)}</span>` : ""}
                       <a class="capexp-website-link" href="${escapeHtml(this._capExpWebsiteUrl(m.device.manufacturer, m.device.model))}" target="_blank" rel="noopener noreferrer">View on website \u2197</a>
                     </div>
-                    ${this._capExpTrustPanelHtml(rating, fw.length, fwLabel, totalScans, lastSeen)}
+                    ${this._capExpTrustPanelHtml(rating, fw2.length, fwLabel, totalScans, lastSeen)}
                   </div>
                 </div>
                 ${this._capExpDeviceOverviewHtml(m.entries)}
                 ${this._capExpExternalReferencesHtml(references, m.device.manufacturer)}
                 ${discoveryNote ? `<div class="capexp-discovery-note">${escapeHtml(discoveryNote.cardNote)}</div>` : ""}
                 ${this._capExpGoodForHtml(goodFor, "yours")}
+                ${this._bsExplorerLineHtml(m.device)}
                 <div class="capexp-report-line muted">${reports ? "Reports its state back automatically \u2014 no need to poll it to see changes." : "Doesn't automatically report state changes \u2014 Home Assistant may need to poll it."}</div>
                 ${gap ? `<div class="capexp-fwgap-alert">Your device is on ${escapeHtml(
           localFirmware
@@ -17839,6 +18265,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
           if (device) this._openDeviceExplodedView(device);
         });
       });
+      this._bsBindButtons("#view-capexplorer");
     }
     // Deliberately visually quieter than the Good for / Capabilities summary
     // above it — this is the raw per-firmware evidence backing that summary,
@@ -18128,7 +18555,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
       ].sort() : [];
       const entriesForModel = c.manufacturer && c.model ? this._capExpIndex.filter((e) => e.manufacturer === c.manufacturer && e.model === c.model) : [];
       const fwOptions = firmwareVersions(entriesForModel).map((f) => f === null ? "unknown" : f);
-      const pickEntry = (fw) => entriesForModel.filter((e) => (e.firmware || "unknown") === fw).sort((a, b) => Object.keys(b.clusters || {}).length - Object.keys(a.clusters || {}).length)[0];
+      const pickEntry = (fw2) => entriesForModel.filter((e) => (e.firmware || "unknown") === fw2).sort((a, b) => Object.keys(b.clusters || {}).length - Object.keys(a.clusters || {}).length)[0];
       const entryA = c.firmwareA ? pickEntry(c.firmwareA) : null;
       const entryB = c.firmwareB ? pickEntry(c.firmwareB) : null;
       let diffHtml = `<p class="muted">Pick a manufacturer, model, and two firmware versions to compare.</p>`;

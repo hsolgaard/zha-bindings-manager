@@ -116,6 +116,7 @@ import {
 import { COMMAND_CHECK_LIMIT_MS, formatElapsed, shouldApplyResult } from "./command-check.js";
 import { bindOutcome, unbindOutcome, OUTCOME_LEVEL, pendingKey, reconcilePending } from "./action-verify.js";
 import { STYLE } from "./styles.js";
+import { bindingUnits, memoryKey, buildBindingReport, randomId, WORKS, WORKS_TEXT } from "./binding-share.js";
 import { updateInfo, versionPairs, deviceDocUrl, assessUpdate, updateTag, findingsHtml, z2mChanges, z2mHtml, withPairs, assessInstalled, installedTag, fileVersionInt } from "./firmware-updates.js";
 import { explainUnbindFailure, toolkitErrorText } from "./unbind-errors.js";
 import { groupRows, groupUnbindPlan, groupBindingOp, removeAndRestoreOp, groupIdHex, groupDeleteReasons, deviceOnlyGroups } from "./groups.js";
@@ -231,6 +232,10 @@ export class ZhaBindingMapCard extends HTMLElement {
     this._deviceReloadTimer = null;
     this._clusterCache = new Map(); // ieee -> Cluster[]
     this._bindings = new Map(); // ieee(lower) -> [normalized binding, ...]
+    // Sharing bindings (1.17.0): what's been shared, binds refused, and the
+    // notice's "Not now".
+    this._bs = { shared: {}, refused: [], snooze: null };
+    this._bsDraft = null;
     this._positions = {}; // nodeKey -> {x,y}
     this._epAnnotations = {}; // ieee -> endpoint -> ENDPOINT_CONTROL_TYPES value
     this._filters = {
@@ -836,6 +841,7 @@ export class ZhaBindingMapCard extends HTMLElement {
     await this._loadPositions();
     await this._loadRetryCount();
     await this._loadDeviceColumns();
+    await this._loadBindingShares();
     await this._loadScanBatchSize();
     await this._loadFpMarkerScale();
     await this._loadFloorplan();
@@ -1210,6 +1216,7 @@ export class ZhaBindingMapCard extends HTMLElement {
     await this._loadPositions();
     await this._loadRetryCount();
     await this._loadDeviceColumns();
+    await this._loadBindingShares();
     await this._loadScanBatchSize();
     await this._loadFpMarkerScale();
     await this._loadPendingChecks();
@@ -2087,6 +2094,363 @@ export class ZhaBindingMapCard extends HTMLElement {
   _closeSettings() {
     this._settingsDlg = null;
     this._closeDialog();
+  }
+
+  // -------------------------------------------------------------------
+  // Sharing bindings with the community database (1.17.0)
+  // See src/binding-share.js. Every binding counts, whatever the database
+  // already has: volume is what makes "does binding work on this device"
+  // trustworthy.
+  // -------------------------------------------------------------------
+
+  async _loadBindingShares() {
+    try {
+      const v = await this._storage.getItem(this._config.id, "binding-shares");
+      this._bs = {
+        shared: (v && typeof v.shared === "object" && v.shared) || {},
+        refused: (v && Array.isArray(v.refused) && v.refused) || [],
+        snooze: (v && v.snooze) || null,
+      };
+    } catch (e) {
+      this._bs = { shared: {}, refused: [], snooze: null };
+    }
+  }
+
+  _saveBindingShares() {
+    this._storage.setItem(this._config.id, "binding-shares", this._bs).catch(() => {});
+  }
+
+  /** Firmware of any device: the build name a finished scan recorded, and
+   *  the version Home Assistant holds. */
+  _fwOfIeee(ieee) {
+    const reg = this._haDeviceRegistryEntry(ieee);
+    const d = this._devices.find((x) => normIeee(x.ieee) === normIeee(ieee));
+    return { sw_build_id: d ? this._fwScanBuildName(d) : null, registry_sw_version: (reg && reg.sw_version) || null };
+  }
+
+  _bsFwKey(f) {
+    return (f && (f.sw_build_id || f.registry_sw_version)) || "?";
+  }
+
+  /** Every control binding to another device or group, as a shareable item. */
+  _bsItems() {
+    const devOf = (ieee) => this._devices.find((x) => normIeee(x.ieee) === normIeee(ieee)) || null;
+    const units = bindingUnits(this._rawBindings(), {
+      classify: (b) => this._classifyBinding(b),
+      coordinatorIeee: this._coordinatorIeee(),
+      isRemoved: (ieee) => this._isRemovedDevice(ieee),
+    });
+    const pairs = (this._evidence && this._evidence.pairs) || {};
+    const items = [];
+    for (const unit of units) {
+      const source = devOf(unit.sourceIeee);
+      if (!source) continue;
+      const sourceFw = this._fwOfIeee(unit.sourceIeee);
+      const target = unit.mode === "direct" ? devOf(unit.targetIeee) : null;
+      if (unit.mode === "direct" && !target) continue;
+      const targetFw = target ? this._fwOfIeee(target.ieee) : null;
+      const members = unit.mode === "group" ? this._bsGroupDevices(unit.groupId) : [];
+      const mkey = memoryKey(unit, this._bsFwKey(sourceFw), target ? this._bsFwKey(targetFw) : `${members.length}`);
+      let seen = null;
+      if (unit.mode === "direct") {
+        const p = Object.entries(pairs).find(([k]) => {
+          const [r, l, ep] = k.split("|");
+          return normIeee(r) === unit.sourceIeee && normIeee(l) === unit.targetIeee && (ep == null || Number(ep) === unit.targetEndpoint);
+        });
+        if (p) seen = { presses: p[1].presses || 0, followed: p[1].followed || 0, missed: p[1].missed || 0 };
+      }
+      items.push({ unit, source, sourceFw, target, targetFw, members, mkey, seen, accepted: "accepted", shared: this._bs.shared[mkey] || null });
+    }
+    // Binds the device refused (through the card), until shared.
+    for (const r of this._bs.refused) {
+      items.push({ ...r, accepted: "refused", shared: null, refusedAt: r.at });
+    }
+    return items;
+  }
+
+  _bsUnshared(items = this._bsItems()) {
+    return items.filter((i) => !i.shared);
+  }
+
+  /** A group's member devices (not the coordinator), with firmware. */
+  _bsGroupDevices(groupId) {
+    return this._groupMembers(groupId)
+      .filter((m) => !m.isCoordinator)
+      .map((m) => this._devices.find((x) => normIeee(x.ieee) === normIeee(m.ieee)))
+      .filter(Boolean)
+      .map((d) => ({ device: d, fw: this._fwOfIeee(d.ieee) }));
+  }
+
+  /** A bind the device answered and didn't store: evidence it refuses it. */
+  _bsRecordRefused(p) {
+    const devOf = (ieee) => this._devices.find((x) => normIeee(x.ieee) === normIeee(ieee)) || null;
+    const source = devOf(p.sourceIeee);
+    if (!source || !p.target) return;
+    const t = p.target;
+    const unit = {
+      key: `${normIeee(p.sourceIeee)}|${Number(p.sourceEndpoint)}|${t.isGroup ? `g${Number(t.groupId)}` : `${normIeee(t.ieee)}:${Number(t.endpoint)}`}`,
+      mode: t.isGroup ? "group" : "direct",
+      sourceIeee: normIeee(p.sourceIeee),
+      sourceEndpoint: Number(p.sourceEndpoint),
+      targetIeee: t.isGroup ? null : normIeee(t.ieee),
+      targetEndpoint: t.isGroup ? null : Number(t.endpoint),
+      groupId: t.isGroup ? Number(t.groupId) : null,
+      clusters: [Number(p.clusterId)],
+    };
+    const target = t.isGroup ? null : devOf(t.ieee);
+    const strip = (d) => (d ? { ieee: d.ieee, manufacturer: d.manufacturer, model: d.model } : null);
+    const members = t.isGroup ? this._bsGroupDevices(t.groupId).map((m) => ({ device: strip(m.device), fw: m.fw })) : [];
+    const sourceFw = this._fwOfIeee(source.ieee);
+    const targetFw = target ? this._fwOfIeee(target.ieee) : null;
+    const mkey = `refused|${memoryKey(unit, this._bsFwKey(sourceFw), target ? this._bsFwKey(targetFw) : `${members.length}`)}`;
+    if (this._bs.refused.some((r) => r.mkey === mkey)) return;
+    this._bs.refused.push({ unit, source: strip(source), sourceFw, target: strip(target), targetFw, members, mkey, at: Date.now() });
+    this._bs.refused = this._bs.refused.slice(-100);
+    this._saveBindingShares();
+  }
+
+  _renderBindingShareBanner() {
+    const el = this._q("#bshare-banner");
+    if (!el) return;
+    if (IS_SCANNER || !this._loaded) {
+      el.style.display = "none";
+      return;
+    }
+    const unshared = this._bsUnshared();
+    const n = unshared.length;
+    const sn = this._bs.snooze;
+    if (!n || (sn && sn.until > Date.now() && n <= sn.count)) {
+      el.style.display = "none";
+      el.innerHTML = "";
+      return;
+    }
+    const refused = unshared.filter((i) => i.accepted === "refused").length;
+    el.innerHTML = `<div class="stale-row">
+        <span>🔗 <strong>You have ${n} binding${n === 1 ? "" : "s"} you haven't shared yet${refused ? ` (${refused} a device refused)` : ""}.</strong>
+          The more homes report a binding, the clearer it is whether it works on those devices. Models and firmware only: no names or addresses.</span>
+        <button class="btn btn-small btn-primary" id="btn-bshare-open">Share…</button>
+        <button class="btn btn-small" id="btn-bshare-later" title="Hide this until there are more to share, or for 30 days">Not now</button>
+      </div>`;
+    el.style.display = "";
+    this._q("#btn-bshare-open").addEventListener("click", () => this._openBindingShare({}));
+    this._q("#btn-bshare-later").addEventListener("click", () => {
+      this._bs.snooze = { until: Date.now() + 30 * 86400000, count: n };
+      this._saveBindingShares();
+      el.style.display = "none";
+    });
+  }
+
+  /** The binding's tag in the Bindings tab: shared, or Share. */
+  _bsRowTagHtml(b) {
+    if (b.isGroup ? false : normIeee(b.targetIeee) === normIeee(this._coordinatorIeee() || "")) return "";
+    if (this._classifyBinding(b) !== "control") return "";
+    const target = b.isGroup ? `g${Number(b.groupId)}` : `${normIeee(b.targetIeee)}:${Number(b.targetEndpoint)}`;
+    const key = `${normIeee(b.sourceIeee)}|${Number(b.sourceEndpoint)}|${target}`;
+    if (!this._bsRowCache) this._bsRowCache = new Map(this._bsItems().filter((i) => i.accepted === "accepted").map((i) => [i.unit.key, i]));
+    const item = this._bsRowCache.get(key);
+    if (!item) return "";
+    return item.shared
+      ? `<span class="bs-tag bs-shared" title="Shared with the community database${item.shared.works ? `: ${escapeHtml(WORKS_TEXT[item.shared.works] || "")}` : ""}">Shared ✓</span> `
+      : `<button class="btn btn-small" data-bshare-key="${escapeHtml(key)}" title="Share whether this binding works with the community database">Share</button> `;
+  }
+
+  /** The side panel: this device's bindings, shared or not. */
+  _bsDrawerHtml(d) {
+    const ieee = normIeee(d.ieee);
+    const mine = this._bsItems().filter(
+      (i) => i.unit.sourceIeee === ieee || i.unit.targetIeee === ieee || (i.members || []).some((m) => m.device && normIeee(m.device.ieee) === ieee)
+    );
+    if (!mine.length) return "";
+    const unshared = mine.filter((i) => !i.shared).length;
+    return `<div class="drawer-section">
+      <div class="drawer-section-title">Binding results</div>
+      <p>${
+        unshared
+          ? `${unshared} of ${mine.length} binding${mine.length === 1 ? "" : "s"} involving it ${unshared === 1 ? "hasn't" : "haven't"} been shared.`
+          : `All ${mine.length} binding${mine.length === 1 ? "" : "s"} involving it ${mine.length === 1 ? "has" : "have"} been shared. Thanks!`
+      } Sharing tells the next person with these models whether binding them works.</p>
+      <button class="btn btn-small" data-bshare-ieee="${escapeHtml(d.ieee)}">${unshared ? "Share these bindings…" : "Update what you shared…"}</button>
+    </div>`;
+  }
+
+  /** In the Zigbee Capability Explorer: one line per device of yours. */
+  _bsExplorerLineHtml(device) {
+    if (!device || !device.ieee) return "";
+    const ieee = normIeee(device.ieee);
+    const mine = this._bsItems().filter((i) => i.unit.sourceIeee === ieee || i.unit.targetIeee === ieee);
+    if (!mine.length) return "";
+    const unshared = mine.filter((i) => !i.shared).length;
+    return `<div class="capexp-bshare-line">🔗 ${mine.length} binding${mine.length === 1 ? "" : "s"} on your network${
+      unshared ? `, ${unshared} not shared yet` : ", all shared"
+    }. <button class="btn btn-small" data-bshare-ieee="${escapeHtml(device.ieee)}">${unshared ? "Share binding results…" : "Update…"}</button></div>`;
+  }
+
+  _bsBindButtons(scope) {
+    this._qa(`${scope} [data-bshare-key]`).forEach((b) =>
+      b.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this._openBindingShare({ keys: new Set([b.dataset.bshareKey]), includeShared: true });
+      })
+    );
+    this._qa(`${scope} [data-bshare-ieee]`).forEach((b) =>
+      b.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this._openBindingShare({ ieee: normIeee(b.dataset.bshareIeee), includeShared: true });
+      })
+    );
+  }
+
+  /** The review: every binding not shared yet (or the ones asked for),
+   *  grouped by the controlling device's model, each with "does it work?". */
+  _openBindingShare({ keys = null, ieee = null, works = null, how = "existing", includeShared = false } = {}) {
+    this._closeDrawer();
+    const all = this._bsItems();
+    let items = all.filter((i) => {
+      if (keys) return keys.has(i.unit.key);
+      if (ieee)
+        return i.unit.sourceIeee === ieee || i.unit.targetIeee === ieee || (i.members || []).some((m) => m.device && normIeee(m.device.ieee) === ieee);
+      return !i.shared;
+    });
+    if (!includeShared && !keys) items = items.filter((i) => !i.shared);
+    const answers = new Map();
+    const include = new Map();
+    items.forEach((i) => {
+      answers.set(i.mkey, works || (i.shared && i.shared.works) || "not_sure");
+      include.set(i.mkey, !i.shared || !!keys);
+    });
+    this._bsDraft = { items, answers, include, how, step: "pick" };
+    this._q("#dialog-title").textContent = "Share binding results";
+    const panel = this._q(".dialog-panel");
+    if (panel) panel.classList.add("wide");
+    this._q("#dialog").classList.add("open");
+    this._renderBindingShare();
+  }
+
+  _bsTargetLabel(i) {
+    if (i.unit.mode === "group") return `${this._groupName(i.unit.groupId)} (group of ${(i.members || []).length})`;
+    return i.target ? `${this._deviceLabel(i.target)} (ep ${i.unit.targetEndpoint})` : "?";
+  }
+
+  _renderBindingShare() {
+    const body = this._q("#dialog-body");
+    const dr = this._bsDraft;
+    if (!body || !dr) return;
+    if (!dr.items.length) {
+      body.innerHTML = `<div class="flow"><p>There are no bindings to share: only bindings between devices (or to groups) count, not the ones that report to the coordinator.</p>
+        <div class="dialog-actions"><button class="btn" id="bshare-close">Close</button></div></div>`;
+      this._q("#bshare-close").addEventListener("click", () => this._closeDialog());
+      return;
+    }
+    if (dr.step === "review") return this._renderBindingShareReview();
+    const modelOf = (d) => [d && d.manufacturer, d && d.model].filter(Boolean).join(" ") || "Unknown model";
+    const groups = new Map();
+    for (const i of dr.items) {
+      const k = `${modelOf(i.source)} · ${this._bsFwKey(i.sourceFw)}`;
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(i);
+    }
+    const options = (i) =>
+      WORKS.map((w) => `<option value="${w}"${dr.answers.get(i.mkey) === w ? " selected" : ""}>${escapeHtml(WORKS_TEXT[w])}</option>`).join("");
+    const rows = [...groups.entries()]
+      .map(
+        ([title, list]) => `<div class="bshare-group"><div class="drawer-section-title">${escapeHtml(title)}</div>
+        <table class="detail-table bshare-table">${list
+          .map((i) => {
+            const seen = i.seen && i.seen.presses ? `<div class="hint">Lost-binding watching: it followed ${i.seen.followed} of ${i.seen.presses} press${i.seen.presses === 1 ? "" : "es"}.</div>` : "";
+            const evidence =
+              i.accepted === "refused"
+                ? `<span class="bs-tag bs-refused" title="A bind through this card: the device answered and didn't store it">Refused by the device</span>`
+                : `<span class="bs-tag bs-accepted" title="It's in the device's own binding table">Accepted by the device</span>`;
+            return `<tr>
+              <td><input type="checkbox" data-bs-inc="${escapeHtml(i.mkey)}"${dr.include.get(i.mkey) ? " checked" : ""}></td>
+              <td><strong>${escapeHtml(this._deviceLabel(i.source))}</strong> <span class="muted">(ep ${i.unit.sourceEndpoint})</span> → ${escapeHtml(this._bsTargetLabel(i))}
+                <div class="muted">${escapeHtml(i.unit.clusters.map((c) => clusterName(c)).join(", "))}${i.target ? ` · ${escapeHtml(modelOf(i.target))}` : ""}${
+                  i.shared ? ` · shared before (${escapeHtml(WORKS_TEXT[i.shared.works] || "")})` : ""
+                }</div>${seen}</td>
+              <td>${evidence}</td>
+              <td>${
+                i.accepted === "refused"
+                  ? ""
+                  : `<label class="muted">Does it work?</label> <select data-bs-works="${escapeHtml(i.mkey)}">${options(i)}</select>`
+              }</td>
+            </tr>`;
+          })
+          .join("")}</table></div>`
+      )
+      .join("");
+    const n = [...dr.include.values()].filter(Boolean).length;
+    body.innerHTML = `<div class="flow">
+      <p>Each binding below is shared as the two devices' models and firmware, the clusters, whether the device accepted the binding,
+        and your answer to <em>does it work?</em> <strong>No names, rooms or addresses.</strong> If you're not sure, leave it: whether the device
+        accepted the binding is useful on its own, and you can come back and answer later.</p>
+      ${rows}
+      <div class="dialog-actions">
+        <button class="btn btn-primary" id="bshare-next"${n ? "" : " disabled"}>Review ${n} binding${n === 1 ? "" : "s"}…</button>
+        <button class="btn" id="bshare-cancel">Cancel</button>
+      </div>
+    </div>`;
+    this._qa("#dialog-body [data-bs-inc]").forEach((c) =>
+      c.addEventListener("change", () => {
+        dr.include.set(c.dataset.bsInc, c.checked);
+        this._renderBindingShare();
+      })
+    );
+    this._qa("#dialog-body [data-bs-works]").forEach((sel) => sel.addEventListener("change", () => dr.answers.set(sel.dataset.bsWorks, sel.value)));
+    this._q("#bshare-cancel").addEventListener("click", () => this._closeDialog());
+    this._q("#bshare-next").addEventListener("click", () => {
+      dr.step = "review";
+      this._renderBindingShare();
+    });
+  }
+
+  _renderBindingShareReview() {
+    const dr = this._bsDraft;
+    const body = this._q("#dialog-body");
+    const chosen = dr.items.filter((i) => dr.include.get(i.mkey));
+    const reportItems = chosen.map((i) => ({
+      ...i,
+      reportId: (i.shared && i.shared.id) || (dr.ids && dr.ids.get(i.mkey)) || randomId(),
+      works: dr.answers.get(i.mkey),
+      how: dr.how,
+    }));
+    dr.ids = new Map(reportItems.map((i) => [i.mkey, i.reportId]));
+    const record = buildBindingReport(reportItems, { context: this._submissionContext(), cardVersion: CARD_VERSION });
+    const models = new Set(chosen.map((i) => `${i.source.manufacturer}/${i.source.model}`)).size;
+    const title = `[Binding Report] ${chosen.length} binding${chosen.length === 1 ? "" : "s"} on ${models} model${models === 1 ? "" : "s"}`;
+    const pretty = "```json\n" + JSON.stringify(record, null, 2) + "\n```";
+    const compact = `Shared from ${PRODUCT.name}.\n\n\`\`\`json\n` + JSON.stringify(record) + "\n```";
+    const base = `https://github.com/${CAPABILITY_DB_REPO}/issues/new?title=${encodeURIComponent(title)}&labels=${encodeURIComponent("binding-report")}`;
+    const full = `${base}&body=${encodeURIComponent(compact)}`;
+    const tooLong = full.length > 6000;
+    const url = tooLong ? `${base}&body=${encodeURIComponent(`Shared from ${PRODUCT.name}. Paste the copied JSON below this line:\n\n`)}` : full;
+    body.innerHTML = `<div class="flow">
+      <p>This is exactly what would be shared with the community <a href="https://github.com/${CAPABILITY_DB_REPO}" target="_blank" rel="noopener">zigbee-capabilities</a> database.
+        Nothing is sent until you press <em>Submit new issue</em> on GitHub. It's public once the database merges it.</p>
+      <textarea class="ep-cmd-share-json" readonly rows="12">${escapeHtml(pretty)}</textarea>
+      <div class="dialog-actions">
+        <a class="btn btn-primary" id="bshare-open" href="${escapeHtml(url)}" target="_blank" rel="noopener">${tooLong ? "Copy and open GitHub issue" : "Open GitHub issue"}</a>
+        <button class="btn" id="bshare-back">Back</button>
+      </div>
+      ${tooLong ? `<p class="hint">It's too long to fill in the issue for you: the button copies it, so paste it into the new issue.</p>` : ""}
+    </div>`;
+    this._q("#bshare-open").addEventListener("click", async () => {
+      if (tooLong) await this._copyShareText(pretty);
+      const now = Date.now();
+      for (const i of reportItems) {
+        if (i.accepted === "refused") this._bs.refused = this._bs.refused.filter((r) => r.mkey !== i.mkey);
+        else this._bs.shared[i.mkey] = { id: i.reportId, works: i.works, at: now };
+      }
+      this._bs.snooze = null;
+      this._saveBindingShares();
+      this._renderBindingShareBanner();
+      if (this._view === "table") this._renderTable();
+    });
+    this._q("#bshare-back").addEventListener("click", () => {
+      dr.step = "pick";
+      this._renderBindingShare();
+    });
   }
 
   // -------------------------------------------------------------------
@@ -3761,6 +4125,7 @@ export class ZhaBindingMapCard extends HTMLElement {
     const outcome =
       kind === "bind" ? bindOutcome({ present, sourceRead }) : unbindOutcome({ before, present, sourceRead });
     const entry = { kind, ...p, sentAt: Date.now() };
+    if (kind === "bind" && outcome === "failed") this._bsRecordRefused(p);
     const key = pendingKey(entry);
     if (outcome === "unconfirmed") this._pendingChecks.set(key, entry);
     else this._pendingChecks.delete(key);
@@ -4990,6 +5355,7 @@ export class ZhaBindingMapCard extends HTMLElement {
     const el = this._q("#status");
     if (!el) return;
     this._renderToolbarState();
+    this._renderBindingShareBanner();
     if (!this._status) {
       el.style.display = "none";
       return;
@@ -6435,12 +6801,13 @@ export class ZhaBindingMapCard extends HTMLElement {
     }
     const report = this._flowReport();
     const shareUrl = this._flowShareUrl(report);
-    const share = shared
-      ? `<p class="muted">You've shared a result for this remote and firmware before. Thanks! <a href="${escapeHtml(shareUrl)}" target="_blank" rel="noopener" id="flow-share">Share this one too</a></p>`
-      : `<div class="flow-share"><strong>Help other users: share this result.</strong>
-          Nobody can tell in advance how a remote handles ${f.mode === "group" ? "group" : "direct"} bindings. Your result tells the next person with this remote what to expect.
-          It opens a prefilled GitHub issue on the community database with the model, firmware, clusters and result only (no names or addresses).
-          <div class="dialog-actions"><a class="btn btn-primary" id="flow-share" href="${escapeHtml(shareUrl)}" target="_blank" rel="noopener">Share result</a></div>
+    void shared;
+    void shareUrl;
+    const share = `<div class="flow-share"><strong>Help other users: share this result.</strong>
+          Nobody can tell in advance how a remote handles ${f.mode === "group" ? "group" : "direct"} bindings. Your result tells the next person with this remote what to expect:
+          whether the device accepted the binding, and whether it worked when you pressed it.
+          You review it before it's shared as a GitHub issue on the community database: models, firmware and clusters only (no names or addresses).
+          <div class="dialog-actions"><button class="btn btn-primary" id="flow-share">Share result…</button></div>
           ${f.notInDb ? `<p class="hint">This remote isn't in the community database yet. Sharing a capability scan helps too: click the remote anywhere in the card, then <strong>Check and share capabilities…</strong>.</p>` : ""}
         </div>`;
     return `<div class="flow-result flow-result-${level}"><strong>Result: ${escapeHtml(RESULT_TEXT[f.result] || f.result)}.</strong> ${escapeHtml(advice)}</div>
@@ -6726,11 +7093,17 @@ export class ZhaBindingMapCard extends HTMLElement {
       else this._flowSwitchToDirect();
     });
     on("#flow-share", "click", () => {
-      try {
-        localStorage.setItem(this._flowShareKey(), "1");
-      } catch (e) {
-        /* optional */
-      }
+      // The bindings this run made (or the device refused), with the button
+      // test's answer, in the same review as every other binding.
+      const src = this._flowSource();
+      const keys = new Set(
+        (f.items || []).map(
+          (it) => `${normIeee(src.ieee)}|${Number(f.endpoint)}|${it.target.isGroup ? `g${Number(it.target.groupId)}` : `${normIeee(it.target.ieee)}:${Number(it.target.endpoint)}`}`
+        )
+      );
+      const works = f.test === "all" ? "yes" : f.test === "some" ? "some" : f.test === "none" ? "no" : null;
+      this._flow = null;
+      this._openBindingShare({ keys, works, how: "made" });
     });
   }
 
@@ -7356,6 +7729,7 @@ export class ZhaBindingMapCard extends HTMLElement {
         ${this._drawerRelListHtml(rel.controlledBy, "Nothing is bound to it.")}
         ${rel.memberOf.length ? `<p class="hint">Member of ${rel.memberOf.map((g) => escapeHtml(g.name)).join(", ")}.</p>` : ""}
       </div>
+      ${this._bsDrawerHtml(d)}
       ${this._drawerLostHtml(d, rel)}
       ${this._drawerSettingsHtml(d)}
       ${this._drawerOtaHtml(d)}
@@ -7465,6 +7839,7 @@ export class ZhaBindingMapCard extends HTMLElement {
       }
     });
     this._fwBindInstall("#drawer-body");
+    this._bsBindButtons("#drawer-body");
     on("#drawer-fw-share", () => {
       this._drawerShareOpen = true;
       this._renderDrawer();
@@ -10438,6 +10813,7 @@ export class ZhaBindingMapCard extends HTMLElement {
       return;
     }
 
+    this._bsRowCache = null;
     wrap.innerHTML = this._lostTableRowsHtml(lostRows, filtered, deviceIeee) + rows
       .map((r) => {
         const b = r.binding;
@@ -10464,7 +10840,7 @@ export class ZhaBindingMapCard extends HTMLElement {
           <td><button class="health-badge health-${h.level}" data-health="${escapeHtml(b.id)}" title="${escapeHtml(
           h.message
         )}">${HEALTH_ICON[h.level]} ${escapeHtml(HEALTH_LABEL[h.level])}</button></td>
-          <td>${
+          <td class="row-actions">${this._bsRowTagHtml(b)}${
             h.code === "source_missing"
               ? `<button class="btn btn-small" data-forget="${escapeHtml(b.sourceIeee)}" title="Remove the leftover saved data for this removed device. Nothing is sent to Zigbee.">Forget</button>`
               : `<button class="btn btn-small btn-danger" data-unbind="${escapeHtml(b.id)}">Unbind</button>`
@@ -10473,6 +10849,7 @@ export class ZhaBindingMapCard extends HTMLElement {
       })
       .join("");
 
+    this._bsBindButtons("#table-body");
     this._qa("[data-unbind]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const binding = this._allBindings().find((b) => b.id === btn.dataset.unbind);
@@ -12939,6 +13316,7 @@ export class ZhaBindingMapCard extends HTMLElement {
                     : ""
                 }
                 ${this._capExpGoodForHtml(goodFor, "yours")}
+                ${this._bsExplorerLineHtml(m.device)}
                 <div class="capexp-report-line muted">${
                   reports
                     ? "Reports its state back automatically — no need to poll it to see changes."
@@ -13013,6 +13391,7 @@ export class ZhaBindingMapCard extends HTMLElement {
         if (device) this._openDeviceExplodedView(device);
       });
     });
+    this._bsBindButtons("#view-capexplorer");
   }
 
   // Deliberately visually quieter than the Good for / Capabilities summary

@@ -117,7 +117,7 @@
     return has.zha && has.zigbee2mqtt;
   }
   var CARD_VERSION = "1.17.0";
-  var BUILD_TAG = true ? "binding-evidence@438bae2" : "";
+  var BUILD_TAG = true ? "" : "";
   var GUIDE_URL = ZIGBEE_SYSTEM === "zigbee2mqtt" ? "https://lab.solgaard.uk/zigbee-network-manager/" : "https://lab.solgaard.uk/zha-bindings-manager/";
   var CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
   var DEFAULT_BINDABLE_OUT_CLUSTERS = [5, 6, 8, 258, 768];

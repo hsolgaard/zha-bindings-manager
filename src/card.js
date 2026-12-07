@@ -2387,6 +2387,8 @@ export class ZhaBindingMapCard extends HTMLElement {
         accepted the binding is useful on its own, and you can come back and answer later.</p>
       ${rows}
       <div class="dialog-actions">
+        <button class="btn btn-small" id="bshare-all">Select all</button>
+        <button class="btn btn-small" id="bshare-none">Select none</button>
         <button class="btn btn-primary" id="bshare-next"${n ? "" : " disabled"}>Review ${n} binding${n === 1 ? "" : "s"}…</button>
         <button class="btn" id="bshare-cancel">Cancel</button>
       </div>
@@ -2399,6 +2401,12 @@ export class ZhaBindingMapCard extends HTMLElement {
     );
     this._qa("#dialog-body [data-bs-works]").forEach((sel) => sel.addEventListener("change", () => dr.answers.set(sel.dataset.bsWorks, sel.value)));
     this._q("#bshare-cancel").addEventListener("click", () => this._closeDialog());
+    const setAll = (on) => {
+      dr.items.forEach((i) => dr.include.set(i.mkey, on));
+      this._renderBindingShare();
+    };
+    this._q("#bshare-all").addEventListener("click", () => setAll(true));
+    this._q("#bshare-none").addEventListener("click", () => setAll(false));
     this._q("#bshare-next").addEventListener("click", () => {
       dr.step = "review";
       this._renderBindingShare();
@@ -2446,6 +2454,17 @@ export class ZhaBindingMapCard extends HTMLElement {
       this._saveBindingShares();
       this._renderBindingShareBanner();
       if (this._view === "table") this._renderTable();
+      // GitHub opened in a new tab: say what's left to do, and let them close
+      // this. After the link has done its job (not while it's being clicked).
+      setTimeout(() => {
+      body.innerHTML = `<div class="flow">
+        <div class="flow-result flow-result-success"><strong>Marked as shared: ${reportItems.length} binding${reportItems.length === 1 ? "" : "s"}.</strong>
+          Finish on GitHub: press <em>Submit new issue</em> in the tab that just opened${tooLong ? ", after pasting what was copied" : ""}. Thank you!</div>
+        <p class="hint">Changed your mind, or the tab didn't open? <a href="${escapeHtml(url)}" target="_blank" rel="noopener">Open the GitHub issue again</a>.</p>
+        <div class="dialog-actions"><button class="btn btn-primary" id="bshare-done">Done</button></div>
+      </div>`;
+      this._q("#bshare-done").addEventListener("click", () => this._closeDialog());
+      }, 300);
     });
     this._q("#bshare-back").addEventListener("click", () => {
       dr.step = "pick";

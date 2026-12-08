@@ -225,3 +225,27 @@ describe("up to date when versions can't be matched", () => {
     expect(installedTag({ status: "unmatched" })).toEqual({ text: "Up to date", level: "plain" });
   });
 });
+
+import { formatName, formatPairs, firmwareLabel } from "../src/firmware-updates.js";
+
+describe("a maker's learned numbering", () => {
+  const formats = { sonoff: { format: "nibble.nibble.byte", pairs: 8, models: 5 } };
+  it("names a version from its number, only for that maker", () => {
+    expect(formatName(formats, "SONOFF", 0x1100)).toBe("1.1.0");
+    expect(formatName(formats, "SONOFF", 0x1008)).toBe("1.0.8");
+    expect(formatName(formats, "IKEA of Sweden", 0x1100)).toBe(null);
+    expect(formatName(null, "SONOFF", 0x1100)).toBe(null);
+  });
+  it("only fills in versions no scan has paired", () => {
+    const pairs = new Map([[0x1100, new Set(["1.1.0b"])]]);
+    expect(formatPairs(formats, "SONOFF", [0x1100, 0x1006, null], pairs)).toEqual([[0x1006, "1.0.6"]]);
+  });
+  it("labels a version: a scan's name first, then the numbering, else as it is", () => {
+    expect(firmwareLabel("0x00001100", { pairs: new Map([[0x1100, new Set(["1.1.0"])]]), formats, manufacturer: "SONOFF" }).title).toMatch(/A scan recorded/);
+    const read = firmwareLabel("0x00001100", { formats, manufacturer: "SONOFF" });
+    expect(read.text).toBe("1.1.0 (0x00001100)");
+    expect(read.title).toMatch(/Read from the number: 8 scans/);
+    expect(firmwareLabel("0x23086631", { formats, manufacturer: "IKEA of Sweden" }).text).toBe("0x23086631");
+    expect(firmwareLabel("1.0.7", { formats, manufacturer: "SONOFF" }).text).toBe("1.0.7");
+  });
+});

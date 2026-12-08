@@ -10,6 +10,7 @@ import {
   AMBIGUOUS_TUYA_MODELS,
   ENDPOINT_CONTROL_TYPES,
   CLUSTER_COMMANDS,
+  OPTIONAL_ONLY_CLUSTERS,
   CARD_VERSION,
   ZIGBEE_SYSTEM,
   IS_SCANNER,
@@ -117,7 +118,7 @@ import { COMMAND_CHECK_LIMIT_MS, formatElapsed, shouldApplyResult } from "./comm
 import { bindOutcome, unbindOutcome, OUTCOME_LEVEL, pendingKey, reconcilePending } from "./action-verify.js";
 import { STYLE } from "./styles.js";
 import { bindingUnits, memoryKey, buildBindingReport, randomId, WORKS, WORKS_TEXT } from "./binding-share.js";
-import { updateInfo, versionPairs, deviceDocUrl, assessUpdate, updateTag, findingsHtml, z2mChanges, z2mHtml, withPairs, assessInstalled, installedTag, fileVersionInt } from "./firmware-updates.js";
+import { updateInfo, versionPairs, deviceDocUrl, assessUpdate, updateTag, findingsHtml, z2mChanges, z2mHtml, withPairs, assessInstalled, installedTag, fileVersionInt, formatPairs, firmwareLabel } from "./firmware-updates.js";
 import { explainUnbindFailure, toolkitErrorText } from "./unbind-errors.js";
 import { groupRows, groupUnbindPlan, groupBindingOp, removeAndRestoreOp, groupIdHex, groupDeleteReasons, deviceOnlyGroups } from "./groups.js";
 import { LQI_RECOMMENDED, buildMesh, routePath, pathVerdict, rateLqi, groupCheck, weakestLinks, meshSuggestions, conflictSourceText, isRouterLike, visibleRouterLinks, routeToCoordinator, routersOnPath, oldestHopRead } from "./mesh.js";
@@ -2558,6 +2559,7 @@ export class ZhaBindingMapCard extends HTMLElement {
    *  entity's versions change, or the device list does. */
   _fwMaybeRefresh() {
     if (IS_SCANNER || !this._hass || !this._loaded) return;
+    this._fwLoadFormats();
     const h = this._hass;
     if (h.entities !== this._fwEntitiesRef) {
       this._fwEntitiesRef = h.entities;
@@ -2576,6 +2578,40 @@ export class ZhaBindingMapCard extends HTMLElement {
     this._fwSig = sig;
     clearTimeout(this._fwTimer);
     this._fwTimer = setTimeout(() => this._fwRefresh(), 500);
+  }
+
+  /** Each maker's learned numbering (data/firmware-formats.json), so a
+   *  version Home Assistant holds as 0x00001100 shows as 1.1.0. */
+  async _fwLoadFormats() {
+    if (this._fwFormatsLoading) return this._fwFormatsLoading;
+    this._fwFormatsLoading = this._fwFetchJson(`https://raw.githubusercontent.com/${CAPABILITY_DB_REPO}/main/data/firmware-formats.json`).then((doc) => {
+      this._fwFormats = doc && typeof doc === "object" ? doc : {};
+      if (Object.keys(this._fwFormats).length) {
+        if (this._view === "devices") this._renderDevicesTab();
+        if (this._drawerIeee) this._renderDrawer();
+      }
+      return this._fwFormats;
+    });
+    return this._fwFormatsLoading;
+  }
+
+  /** A device's firmware for display: { text, title }, by name where a scan
+   *  paired it or its maker's numbering says. */
+  _fwLabel(d) {
+    const reg = d && d.ieee ? this._haDeviceRegistryEntry(d.ieee) : null;
+    const v = reg && reg.sw_version;
+    if (!v) return { text: "", title: "" };
+    const key = `${slugify(d.manufacturer)}/${slugify(d.model)}`;
+    if (!this._fwLocalPairsCache || this._fwLocalPairsAt !== this._devices.length) {
+      this._fwLocalPairsCache = this._fwLocalPairs();
+      this._fwLocalPairsAt = this._devices.length;
+    }
+    const pairs = withPairs(null, this._fwLocalPairsCache.get(key));
+    const a = this._fw && this._fw.get(normIeee(d.ieee));
+    const known = a && ((a.installed && a.installed.name) || (a.names && a.names.from));
+    const n = fileVersionInt(v);
+    if (known && n != null && !(pairs.get(n) || new Set()).size) pairs.set(n, new Set([known]));
+    return firmwareLabel(v, { pairs, formats: this._fwFormats, manufacturer: d.manufacturer });
   }
 
   async _fwFetchJson(url, memo) {
@@ -2628,12 +2664,18 @@ export class ZhaBindingMapCard extends HTMLElement {
         // while Home Assistant held 0x00001100 says which is which, for
         // every device of that model here, before the scan is even shared.
         const local = this._fwLocalPairs();
-        const pairsFor = (key, doc) => withPairs(versionPairs(doc), local.get(key));
+        const formats = await this._fwLoadFormats();
+        // Names read from a maker's numbering fill in only where no scan
+        // has paired a version (SONOFF: 0x00001100 is 1.1.0).
+        const pairsFor = (key, doc, d, info) => {
+          const p = withPairs(versionPairs(doc), local.get(key));
+          return withPairs(p, formatPairs(formats, d && d.manufacturer, info ? [info.installedInt, info.latestInt] : [], p));
+        };
         const assess = async (d, info) => {
           const m = index ? matchLocalDevices([d], index)[0] : null;
           const key = m ? `${m.manufacturerSlug}/${m.modelSlug}` : `${slugify(d.manufacturer)}/${slugify(d.model)}`;
           const doc = m ? await this._fwFetchJson(deviceDocUrl(m.manufacturerSlug, m.modelSlug)) : null;
-          const pairs = pairsFor(key, doc);
+          const pairs = pairsFor(key, doc, d, info);
           if (!info.available) {
             const inst = assessInstalled({ info, entries: m ? m.entries : [], pairs });
             return { info, upToDate: true, key, installed: inst, tag: installedTag(inst) };
@@ -4645,7 +4687,7 @@ export class ZhaBindingMapCard extends HTMLElement {
       lines.push(["Quirk", d.quirk_applied ? d.quirk_class || "Applied" : "None"]);
     }
     const reg = this._haDeviceRegistryEntry(d.ieee);
-    if (reg && reg.sw_version) lines.push(["Firmware", reg.sw_version]);
+    if (reg && reg.sw_version) lines.push(["Firmware", this._fwLabel(d).text]);
     if (reg && reg.hw_version) lines.push(["Hardware", reg.hw_version]);
     lines.push(["Power source", d.power_source || "Unknown"]);
     lines.push(["Area", this._areaName(d.area_id)]);
@@ -7685,7 +7727,7 @@ export class ZhaBindingMapCard extends HTMLElement {
     const facts = [
       ["Area", this._areaName(d.area_id)],
       ["Model", [d.manufacturer, d.model].filter(Boolean).join(" ") || "Unknown"],
-      reg && reg.sw_version ? ["Firmware", reg.sw_version] : null,
+      reg && reg.sw_version ? ["Firmware", this._fwLabel(d).text] : null,
       ["Power", d.power_source || "Unknown"],
       ["Bindings read", this._lastScanCellInfo(d).html.replace(/<button[\s\S]*?<\/button>/, "")],
       ["Community database", this._drawerCommunityStatus(d)],
@@ -9821,7 +9863,10 @@ export class ZhaBindingMapCard extends HTMLElement {
             bodyHtml = `<p class="hint">The scan didn't return data for this cluster — the device may not have responded for it specifically.</p>`;
           } else {
             const cls = this._classifyClusterCommands(clusterId, c.commands_received);
-            if (!cls.confirmed) {
+            if (!cls.confirmed && OPTIONAL_ONLY_CLUSTERS.has(clusterId)) {
+              summary = "Nothing to confirm";
+              bodyHtml = `<p class="hint">${escapeHtml(clusterName(clusterId))}'s only command is optional, and most devices don't accept it, so nothing is missing here.</p>`;
+            } else if (!cls.confirmed) {
               summary = "No commands confirmed";
               bodyHtml = `<p class="hint">No commands reported for this cluster during discovery.</p>`;
             } else {
@@ -9866,9 +9911,30 @@ export class ZhaBindingMapCard extends HTMLElement {
     // specific steer instead of six identical "no response" rows that
     // read like six separate failures.
     const commandsUnavailable = scanned && entry.scan && entry.scan.commands_checked === false;
+    // Only clusters whose commands are all optional (Basic) were checked: an
+    // empty answer is normal, not a sign the device ignores discovery. What
+    // the endpoint sends to other devices comes from its endpoint list, which
+    // this check doesn't ask about (Hans's SNZB-01M, endpoint 2).
+    const onlyOptional = relevantIds.length > 0 && relevantIds.every((id) => OPTIONAL_ONLY_CLUSTERS.has(id));
+    const sendsIds = clusters.filter((c) => c.type === "out" && c.endpoint_id === ep).map((c) => Number(c.id));
+    const makerIds = [...declaredIds].filter((id) => id >= 0xfc00);
+    const sendsText = sendsIds.length
+      ? ` What this endpoint can send to other devices comes from its endpoint list instead: ${escapeHtml(
+          sendsIds.map((id) => clusterName(id)).join(", ")
+        )}.`
+      : "";
+    const makerText = makerIds.length
+      ? ` ${escapeHtml(makerIds.map((id) => this._clusterNameFor(id, d.ieee)).join(", "))} ${
+          makerIds.length === 1 ? "is the maker's own cluster" : "are the maker's own clusters"
+        }, so ${makerIds.length === 1 ? "it isn't" : "they aren't"} checked.`
+      : "";
     const discoveryNote = commandsUnavailable
       ? `<p class="hint ep-cmd-discovery-note">Zigbee2MQTT can't ask a device which commands it supports yet (its raw requests
           don't wait for that answer), so commands weren't checked. The clusters and attributes below were read from the device.</p>`
+      : scanned && onlyOptional && confirmedClusterCount === 0
+        ? `<p class="hint ep-cmd-discovery-note">The check worked. ${escapeHtml(
+            relevantIds.map((id) => clusterName(id)).join(" and ")
+          )} ${relevantIds.length === 1 ? "has" : "have"} no commands a device has to accept, so there was nothing to confirm.${sendsText}${makerText}</p>`
       : scanned && relevantIds.length > 0 && confirmedClusterCount === 0
         ? `<p class="hint ep-cmd-discovery-note">This scan didn't confirm any commands across ${relevantIds.length} cluster${
             relevantIds.length === 1 ? "" : "s"
@@ -11907,7 +11973,9 @@ export class ZhaBindingMapCard extends HTMLElement {
       }
       case "firmware": {
         const reg = this._haDeviceRegistryEntry(d.ieee);
-        return plain(reg && reg.sw_version);
+        const l = this._fwLabel(d);
+        const cell = plain(l.text || (reg && reg.sw_version));
+        return l.title ? { ...cell, title: l.title } : cell;
       }
       case "quirk": {
         const q = Cols.quirkText(d);

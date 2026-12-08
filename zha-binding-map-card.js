@@ -21,7 +21,7 @@
  * zha_toolkit MUST be installed (via HACS) and working for bind/unbind/scan
  * to function. See README.md for details.
  *
- * Version: 1.17.0
+ * Version: 1.17.1
  *
  * Copyright (C) 2026 Hans Solgaard
  * SPDX-License-Identifier: AGPL-3.0-only
@@ -116,7 +116,7 @@
     const has = systemsPresent(hass);
     return has.zha && has.zigbee2mqtt;
   }
-  var CARD_VERSION = "1.17.0";
+  var CARD_VERSION = "1.17.1";
   var BUILD_TAG = true ? "" : "";
   var GUIDE_URL = ZIGBEE_SYSTEM === "zigbee2mqtt" ? "https://lab.solgaard.uk/zigbee-network-manager/" : "https://lab.solgaard.uk/zha-bindings-manager/";
   var CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
@@ -212,6 +212,7 @@
     const n = Number(id);
     return CLUSTER_FRIENDLY_PHRASE[n] || `${clusterName(n)} control`;
   }
+  var OPTIONAL_ONLY_CLUSTERS = /* @__PURE__ */ new Set([0]);
   var CLUSTER_COMMANDS = {
     // Basic, Identify, and Groups are near-universal — almost every Zigbee
     // device declares them regardless of type — which is exactly why their
@@ -6601,6 +6602,38 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
     <p class="hint">${confirmed ? "Owners have shared reports on this version." : "Not confirmed by an owner yet."} ${acts.length ? "Actions are events Zigbee2MQTT passes to Home Assistant for automations: they need Home Assistant. Only presses a device sends as standard commands can also be bound to another device." : ""} From Zigbee2MQTT's device definitions${z.sourceVersion ? ` (zigbee-herdsman-converters ${esc(z.sourceVersion)})` : ""}.</p>
   </div>`;
   }
+  var FORMATS = {
+    "nibble.nibble.byte": (n) => n <= 65535 ? `${n >> 12 & 15}.${n >> 8 & 15}.${n & 255}` : null,
+    "byte.byte.byte": (n) => n <= 16777215 ? `${n >> 16 & 255}.${n >> 8 & 255}.${n & 255}` : null,
+    "byte.byte.byte.byte": (n) => `${n >>> 24 & 255}.${n >> 16 & 255}.${n >> 8 & 255}.${n & 255}`,
+    decimal: (n) => String(n)
+  };
+  var makerSlug = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  function formatName(formats, manufacturer, n) {
+    const rule = formats && formats[makerSlug(manufacturer)];
+    const fn = rule && FORMATS[rule.format];
+    return fn && n != null ? fn(n) : null;
+  }
+  function formatPairs(formats, manufacturer, ints, pairs) {
+    return [...new Set(ints)].filter((n) => n != null && !(pairs && pairs.get(n) && pairs.get(n).size)).map((n) => [n, formatName(formats, manufacturer, n)]).filter(([, name]) => name);
+  }
+  function firmwareLabel(version, { pairs, formats, manufacturer } = {}) {
+    if (version == null || version === "") return { text: "", title: "" };
+    const v = String(version);
+    const n = fileVersionInt(v);
+    if (n == null) return { text: v, title: "" };
+    const paired = pairs && pairs.get(n) && [...pairs.get(n)][0];
+    if (paired) return { text: `${paired} (${v})`, title: `A scan recorded this version as ${paired}.` };
+    const read = formatName(formats, manufacturer, n);
+    if (read) {
+      const rule = formats[makerSlug(manufacturer)];
+      return {
+        text: `${read} (${v})`,
+        title: `Read from the number: ${rule.pairs} scans of ${manufacturer} devices that recorded both show its versions are numbered this way.`
+      };
+    }
+    return { text: v, title: "" };
+  }
 
   // src/unbind-errors.js
   function toolkitErrorText(err) {
@@ -9198,6 +9231,7 @@ Cancel \u2014 keep using this browser only`
      *  entity's versions change, or the device list does. */
     _fwMaybeRefresh() {
       if (IS_SCANNER || !this._hass || !this._loaded) return;
+      this._fwLoadFormats();
       const h = this._hass;
       if (h.entities !== this._fwEntitiesRef) {
         this._fwEntitiesRef = h.entities;
@@ -9211,6 +9245,38 @@ Cancel \u2014 keep using this browser only`
       this._fwSig = sig;
       clearTimeout(this._fwTimer);
       this._fwTimer = setTimeout(() => this._fwRefresh(), 500);
+    }
+    /** Each maker's learned numbering (data/firmware-formats.json), so a
+     *  version Home Assistant holds as 0x00001100 shows as 1.1.0. */
+    async _fwLoadFormats() {
+      if (this._fwFormatsLoading) return this._fwFormatsLoading;
+      this._fwFormatsLoading = this._fwFetchJson(`https://raw.githubusercontent.com/${CAPABILITY_DB_REPO}/main/data/firmware-formats.json`).then((doc) => {
+        this._fwFormats = doc && typeof doc === "object" ? doc : {};
+        if (Object.keys(this._fwFormats).length) {
+          if (this._view === "devices") this._renderDevicesTab();
+          if (this._drawerIeee) this._renderDrawer();
+        }
+        return this._fwFormats;
+      });
+      return this._fwFormatsLoading;
+    }
+    /** A device's firmware for display: { text, title }, by name where a scan
+     *  paired it or its maker's numbering says. */
+    _fwLabel(d) {
+      const reg = d && d.ieee ? this._haDeviceRegistryEntry(d.ieee) : null;
+      const v = reg && reg.sw_version;
+      if (!v) return { text: "", title: "" };
+      const key = `${slugify(d.manufacturer)}/${slugify(d.model)}`;
+      if (!this._fwLocalPairsCache || this._fwLocalPairsAt !== this._devices.length) {
+        this._fwLocalPairsCache = this._fwLocalPairs();
+        this._fwLocalPairsAt = this._devices.length;
+      }
+      const pairs = withPairs(null, this._fwLocalPairsCache.get(key));
+      const a = this._fw && this._fw.get(normIeee(d.ieee));
+      const known = a && (a.installed && a.installed.name || a.names && a.names.from);
+      const n = fileVersionInt(v);
+      if (known && n != null && !(pairs.get(n) || /* @__PURE__ */ new Set()).size) pairs.set(n, /* @__PURE__ */ new Set([known]));
+      return firmwareLabel(v, { pairs, formats: this._fwFormats, manufacturer: d.manufacturer });
     }
     async _fwFetchJson(url, memo) {
       if (!this._fwDocs) this._fwDocs = /* @__PURE__ */ new Map();
@@ -9257,12 +9323,16 @@ Cancel \u2014 keep using this browser only`
           });
           let refreshed = false;
           const local = this._fwLocalPairs();
-          const pairsFor = (key, doc) => withPairs(versionPairs(doc), local.get(key));
+          const formats = await this._fwLoadFormats();
+          const pairsFor = (key, doc, d, info) => {
+            const p = withPairs(versionPairs(doc), local.get(key));
+            return withPairs(p, formatPairs(formats, d && d.manufacturer, info ? [info.installedInt, info.latestInt] : [], p));
+          };
           const assess = async (d, info) => {
             const m = index ? matchLocalDevices([d], index)[0] : null;
             const key = m ? `${m.manufacturerSlug}/${m.modelSlug}` : `${slugify(d.manufacturer)}/${slugify(d.model)}`;
             const doc = m ? await this._fwFetchJson(deviceDocUrl(m.manufacturerSlug, m.modelSlug)) : null;
-            const pairs = pairsFor(key, doc);
+            const pairs = pairsFor(key, doc, d, info);
             if (!info.available) {
               const inst = assessInstalled({ info, entries: m ? m.entries : [], pairs });
               return { info, upToDate: true, key, installed: inst, tag: installedTag(inst) };
@@ -10973,7 +11043,7 @@ Cancel \u2014 keep using this browser only`
         lines.push(["Quirk", d.quirk_applied ? d.quirk_class || "Applied" : "None"]);
       }
       const reg = this._haDeviceRegistryEntry(d.ieee);
-      if (reg && reg.sw_version) lines.push(["Firmware", reg.sw_version]);
+      if (reg && reg.sw_version) lines.push(["Firmware", this._fwLabel(d).text]);
       if (reg && reg.hw_version) lines.push(["Hardware", reg.hw_version]);
       lines.push(["Power source", d.power_source || "Unknown"]);
       lines.push(["Area", this._areaName(d.area_id)]);
@@ -13599,7 +13669,7 @@ Cancel \u2014 keep using this browser only`
       const facts = [
         ["Area", this._areaName(d.area_id)],
         ["Model", [d.manufacturer, d.model].filter(Boolean).join(" ") || "Unknown"],
-        reg && reg.sw_version ? ["Firmware", reg.sw_version] : null,
+        reg && reg.sw_version ? ["Firmware", this._fwLabel(d).text] : null,
         ["Power", d.power_source || "Unknown"],
         ["Bindings read", this._lastScanCellInfo(d).html.replace(/<button[\s\S]*?<\/button>/, "")],
         ["Community database", this._drawerCommunityStatus(d)],
@@ -15364,7 +15434,10 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
             bodyHtml = `<p class="hint">The scan didn't return data for this cluster \u2014 the device may not have responded for it specifically.</p>`;
           } else {
             const cls = this._classifyClusterCommands(clusterId, c.commands_received);
-            if (!cls.confirmed) {
+            if (!cls.confirmed && OPTIONAL_ONLY_CLUSTERS.has(clusterId)) {
+              summary = "Nothing to confirm";
+              bodyHtml = `<p class="hint">${escapeHtml(clusterName(clusterId))}'s only command is optional, and most devices don't accept it, so nothing is missing here.</p>`;
+            } else if (!cls.confirmed) {
               summary = "No commands confirmed";
               bodyHtml = `<p class="hint">No commands reported for this cluster during discovery.</p>`;
             } else {
@@ -15393,8 +15466,17 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
           </div>`;
       }).join("");
       const commandsUnavailable = scanned && entry.scan && entry.scan.commands_checked === false;
+      const onlyOptional = relevantIds.length > 0 && relevantIds.every((id) => OPTIONAL_ONLY_CLUSTERS.has(id));
+      const sendsIds = clusters.filter((c) => c.type === "out" && c.endpoint_id === ep).map((c) => Number(c.id));
+      const makerIds = [...declaredIds].filter((id) => id >= 64512);
+      const sendsText = sendsIds.length ? ` What this endpoint can send to other devices comes from its endpoint list instead: ${escapeHtml(
+        sendsIds.map((id) => clusterName(id)).join(", ")
+      )}.` : "";
+      const makerText = makerIds.length ? ` ${escapeHtml(makerIds.map((id) => this._clusterNameFor(id, d.ieee)).join(", "))} ${makerIds.length === 1 ? "is the maker's own cluster" : "are the maker's own clusters"}, so ${makerIds.length === 1 ? "it isn't" : "they aren't"} checked.` : "";
       const discoveryNote = commandsUnavailable ? `<p class="hint ep-cmd-discovery-note">Zigbee2MQTT can't ask a device which commands it supports yet (its raw requests
-          don't wait for that answer), so commands weren't checked. The clusters and attributes below were read from the device.</p>` : scanned && relevantIds.length > 0 && confirmedClusterCount === 0 ? `<p class="hint ep-cmd-discovery-note">This scan didn't confirm any commands across ${relevantIds.length} cluster${relevantIds.length === 1 ? "" : "s"} checked. That usually means this device's firmware doesn't implement Zigbee's command-discovery request at all
+          don't wait for that answer), so commands weren't checked. The clusters and attributes below were read from the device.</p>` : scanned && onlyOptional && confirmedClusterCount === 0 ? `<p class="hint ep-cmd-discovery-note">The check worked. ${escapeHtml(
+        relevantIds.map((id) => clusterName(id)).join(" and ")
+      )} ${relevantIds.length === 1 ? "has" : "have"} no commands a device has to accept, so there was nothing to confirm.${sendsText}${makerText}</p>` : scanned && relevantIds.length > 0 && confirmedClusterCount === 0 ? `<p class="hint ep-cmd-discovery-note">This scan didn't confirm any commands across ${relevantIds.length} cluster${relevantIds.length === 1 ? "" : "s"} checked. That usually means this device's firmware doesn't implement Zigbee's command-discovery request at all
             (common on some vendors' devices, Philips Hue/Signify among them) rather than a temporary communication problem
             \u2014 re-checking is unlikely to change the result.</p>` : "";
       const compareHtml = scanned ? this._capExpCompareMyDeviceHtml(d, ep, entry.scan) : "";
@@ -17092,7 +17174,9 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
         }
         case "firmware": {
           const reg = this._haDeviceRegistryEntry(d.ieee);
-          return plain(reg && reg.sw_version);
+          const l = this._fwLabel(d);
+          const cell = plain(l.text || reg && reg.sw_version);
+          return l.title ? { ...cell, title: l.title } : cell;
         }
         case "quirk": {
           const q = quirkText(d);

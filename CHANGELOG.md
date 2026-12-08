@@ -2,6 +2,26 @@
 
 All notable changes to ZHA Bindings Manager are documented here.
 
+## [1.17.1]
+
+Zigbee Network Manager gets the same, as 1.17.1b1 (beta).
+
+### Changed
+
+- **Firmware shown by name.** Home Assistant holds a device's firmware as a number (0x00001100); the maker calls it
+  1.1.0. Where every scan of a maker's devices that recorded both shows how it numbers its versions (SONOFF, from 8
+  scans of 5 models so far), the card now shows the name too, "1.1.0 (0x00001100)", in the Devices tab's Firmware
+  column, the side panel and the endpoints view. Hover for how it was worked out. A scan's own name always comes
+  first, and one scan that doesn't fit the pattern stops it for that maker. The firmware update checks use it as
+  well, so a remote that never answers with its firmware name (such as the SONOFF SNZB-01M) still gets matched.
+
+### Fixed
+
+- **"Check supported commands" on a remote's button endpoint** no longer says the device's firmware probably
+  doesn't support command discovery. When the only standard cluster checked is Basic, whose one command is
+  optional, there's nothing to confirm: it now says the check worked, that what the endpoint can send comes from
+  its endpoint list (for example On/Off, Level Control), and names the maker's own clusters it doesn't check.
+
 ## [1.17.0]
 
 Zigbee Network Manager gets the same, as 1.17.0b1 (beta).

@@ -272,6 +272,11 @@ export function clusterFriendlyPhrase(id) {
 // support off/on/toggle/off_with_effect but not on_with_timed_off — exactly
 // the gap that breaks a direct Zigbee binding from a motion sensor that
 // only sends the latter.
+/** Clusters whose commands are all optional, so a device answering command
+ *  discovery with nothing for them is normal (Basic: reset to factory
+ *  defaults, which most devices don't accept from the network). */
+export const OPTIONAL_ONLY_CLUSTERS = new Set([0x0000]);
+
 export const CLUSTER_COMMANDS = {
   // Basic, Identify, and Groups are near-universal — almost every Zigbee
   // device declares them regardless of type — which is exactly why their

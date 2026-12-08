@@ -551,3 +551,58 @@ export function z2mHtml(z, esc, { confirmed = false, newerText = "firmware newer
     } From Zigbee2MQTT's device definitions${z.sourceVersion ? ` (zigbee-herdsman-converters ${esc(z.sourceVersion)})` : ""}.</p>
   </div>`;
 }
+
+// ---- a maker's own numbering ---------------------------------------------
+// Learned by the database's index rebuild (.github/scripts/firmware-names.cjs
+// in zigbee-capabilities) from scans that recorded both a version's number
+// and its name, published as data/firmware-formats.json. Keep FORMATS the
+// same as there. Shown as "read from the number": never filed as evidence.
+
+export const FORMATS = {
+  "nibble.nibble.byte": (n) => (n <= 0xffff ? `${(n >> 12) & 15}.${(n >> 8) & 15}.${n & 255}` : null),
+  "byte.byte.byte": (n) => (n <= 0xffffff ? `${(n >> 16) & 255}.${(n >> 8) & 255}.${n & 255}` : null),
+  "byte.byte.byte.byte": (n) => `${(n >>> 24) & 255}.${(n >> 16) & 255}.${(n >> 8) & 255}.${n & 255}`,
+  decimal: (n) => String(n),
+};
+
+const makerSlug = (s) =>
+  String(s || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+
+/** A version's name from its maker's learned numbering, or null. */
+export function formatName(formats, manufacturer, n) {
+  const rule = formats && formats[makerSlug(manufacturer)];
+  const fn = rule && FORMATS[rule.format];
+  return fn && n != null ? fn(n) : null;
+}
+
+/** Names read from the number for these versions, as extra pairs for
+ *  withPairs, only where no scan has paired them: [[n, name], ...]. */
+export function formatPairs(formats, manufacturer, ints, pairs) {
+  return [...new Set(ints)]
+    .filter((n) => n != null && !(pairs && pairs.get(n) && pairs.get(n).size))
+    .map((n) => [n, formatName(formats, manufacturer, n)])
+    .filter(([, name]) => name);
+}
+
+/** How to show a version Home Assistant holds: { text, title }. Its name
+ *  from a scan when paired, else from the maker's numbering, else as it is. */
+export function firmwareLabel(version, { pairs, formats, manufacturer } = {}) {
+  if (version == null || version === "") return { text: "", title: "" };
+  const v = String(version);
+  const n = fileVersionInt(v);
+  if (n == null) return { text: v, title: "" };
+  const paired = pairs && pairs.get(n) && [...pairs.get(n)][0];
+  if (paired) return { text: `${paired} (${v})`, title: `A scan recorded this version as ${paired}.` };
+  const read = formatName(formats, manufacturer, n);
+  if (read) {
+    const rule = formats[makerSlug(manufacturer)];
+    return {
+      text: `${read} (${v})`,
+      title: `Read from the number: ${rule.pairs} scans of ${manufacturer} devices that recorded both show its versions are numbered this way.`,
+    };
+  }
+  return { text: v, title: "" };
+}

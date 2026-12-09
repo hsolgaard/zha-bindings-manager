@@ -117,7 +117,7 @@ import {
 import { COMMAND_CHECK_LIMIT_MS, formatElapsed, shouldApplyResult } from "./command-check.js";
 import { bindOutcome, unbindOutcome, OUTCOME_LEVEL, pendingKey, reconcilePending } from "./action-verify.js";
 import { STYLE } from "./styles.js";
-import { bindingUnits, memoryKey, buildBindingReport, randomId, WORKS, WORKS_TEXT } from "./binding-share.js";
+import { bindingUnits, memoryKey, buildBindingReport, randomId, WORKS, WORKS_TEXT, SHARE_VERSION, deviceSetup, answerSummary, contradiction } from "./binding-share.js";
 import { updateInfo, versionPairs, deviceDocUrl, assessUpdate, updateTag, findingsHtml, z2mChanges, z2mHtml, withPairs, assessInstalled, installedTag, fileVersionInt, formatPairs, firmwareLabel } from "./firmware-updates.js";
 import { explainUnbindFailure, toolkitErrorText } from "./unbind-errors.js";
 import { groupRows, groupUnbindPlan, groupBindingOp, removeAndRestoreOp, groupIdHex, groupDeleteReasons, deviceOnlyGroups } from "./groups.js";
@@ -2111,9 +2111,10 @@ export class ZhaBindingMapCard extends HTMLElement {
         shared: (v && typeof v.shared === "object" && v.shared) || {},
         refused: (v && Array.isArray(v.refused) && v.refused) || [],
         snooze: (v && v.snooze) || null,
+        reshareLater: (v && v.reshareLater) || null,
       };
     } catch (e) {
-      this._bs = { shared: {}, refused: [], snooze: null };
+      this._bs = { shared: {}, refused: [], snooze: null, reshareLater: null };
     }
   }
 
@@ -2217,10 +2218,32 @@ export class ZhaBindingMapCard extends HTMLElement {
       el.style.display = "none";
       return;
     }
-    const unshared = this._bsUnshared();
+    const all = this._bsItems();
+    const unshared = this._bsUnshared(all);
     const n = unshared.length;
     const sn = this._bs.snooze;
     if (!n || (sn && sn.until > Date.now() && n <= sn.count)) {
+      // Shared before settings were recorded (1.18.0): ask once to share
+      // them again, explaining nothing is counted twice.
+      const older = all.filter((i) => i.shared && (i.shared.v || 1) < SHARE_VERSION && i.shared.works !== "withdrawn").length;
+      const later = this._bs.reshareLater;
+      if (older && !(later && later.count >= older)) {
+        el.innerHTML = `<div class="stale-row">
+          <span>🔗 <strong>${older} binding${older === 1 ? "" : "s"} you shared before can now say what made ${older === 1 ? "it" : "them"} work.</strong>
+            ${PRODUCT.name} now records each device's quirk and settings (such as detach relay) with a binding. Sharing again adds that and
+            replaces your earlier answer: nothing is counted twice.</span>
+          <button class="btn btn-small btn-primary" id="btn-bshare-reshare">Share again…</button>
+          <button class="btn btn-small" id="btn-bshare-reshare-later">Not now</button>
+        </div>`;
+        el.style.display = "";
+        this._q("#btn-bshare-reshare").addEventListener("click", () => this._openBindingShare({ reshare: true }));
+        this._q("#btn-bshare-reshare-later").addEventListener("click", () => {
+          this._bs.reshareLater = { at: Date.now(), count: older };
+          this._saveBindingShares();
+          el.style.display = "none";
+        });
+        return;
+      }
       el.style.display = "none";
       el.innerHTML = "";
       return;
@@ -2250,9 +2273,12 @@ export class ZhaBindingMapCard extends HTMLElement {
     if (!this._bsRowCache) this._bsRowCache = new Map(this._bsItems().filter((i) => i.accepted === "accepted").map((i) => [i.unit.key, i]));
     const item = this._bsRowCache.get(key);
     if (!item) return "";
-    return item.shared
-      ? `<span class="bs-tag bs-shared" title="Shared with the community database${item.shared.works ? `: ${escapeHtml(WORKS_TEXT[item.shared.works] || "")}` : ""}">Shared ✓</span> `
-      : `<button class="btn btn-small" data-bshare-key="${escapeHtml(key)}" title="Share whether this binding works with the community database">Share</button> `;
+    if (!item.shared)
+      return `<button class="btn btn-small" data-bshare-key="${escapeHtml(key)}" title="Share whether this binding works with the community database">Share</button> `;
+    const removed = item.shared.works === "withdrawn";
+    return `<span class="bs-tag bs-shared" title="${
+      removed ? "Your report was removed from the community database" : `Shared with the community database${item.shared.works ? `: ${escapeHtml(WORKS_TEXT[item.shared.works] || "")}` : ""}`
+    }">${removed ? "Removed" : "Shared ✓"}</span><button class="btn-link bs-change" data-bshare-key="${escapeHtml(key)}" title="Change your answer, or remove your report. Sharing again replaces the earlier one.">Change</button> `;
   }
 
   /** The side panel: this device's bindings, shared or not. */
@@ -2305,23 +2331,29 @@ export class ZhaBindingMapCard extends HTMLElement {
 
   /** The review: every binding not shared yet (or the ones asked for),
    *  grouped by the controlling device's model, each with "does it work?". */
-  _openBindingShare({ keys = null, ieee = null, works = null, how = "existing", includeShared = false } = {}) {
+  _openBindingShare({ keys = null, ieee = null, works = null, how = "existing", includeShared = false, reshare = false } = {}) {
     this._closeDrawer();
     const all = this._bsItems();
     let items = all.filter((i) => {
       if (keys) return keys.has(i.unit.key);
       if (ieee)
         return i.unit.sourceIeee === ieee || i.unit.targetIeee === ieee || (i.members || []).some((m) => m.device && normIeee(m.device.ieee) === ieee);
+      if (reshare) return !!(i.shared && (i.shared.v || 1) < SHARE_VERSION && i.shared.works !== "withdrawn");
       return !i.shared;
     });
-    if (!includeShared && !keys) items = items.filter((i) => !i.shared);
+    if (!includeShared && !keys && !reshare) items = items.filter((i) => !i.shared);
     const answers = new Map();
     const include = new Map();
+    // No default answer (1.18.0): each binding needs a conscious one. A
+    // button test (works) or an earlier share fills it in; the owner can
+    // still change it.
     items.forEach((i) => {
-      answers.set(i.mkey, works || (i.shared && i.shared.works) || "not_sure");
-      include.set(i.mkey, !i.shared || !!keys);
+      const earlier = i.shared && i.shared.works && i.shared.works !== "withdrawn" ? i.shared.works : null;
+      const a = works || earlier;
+      if (a) answers.set(i.mkey, a);
+      include.set(i.mkey, reshare ? !!(i.shared && (i.shared.v || 1) < SHARE_VERSION && i.shared.works !== "withdrawn") : !i.shared || !!keys);
     });
-    this._bsDraft = { items, answers, include, how, step: "pick" };
+    this._bsDraft = { items, answers, include, how, step: "pick", reshare };
     this._q("#dialog-title").textContent = "Share binding results";
     const panel = this._q(".dialog-panel");
     if (panel) panel.classList.add("wide");
@@ -2352,14 +2384,25 @@ export class ZhaBindingMapCard extends HTMLElement {
       if (!groups.has(k)) groups.set(k, []);
       groups.get(k).push(i);
     }
-    const options = (i) =>
-      WORKS.map((w) => `<option value="${w}"${dr.answers.get(i.mkey) === w ? " selected" : ""}>${escapeHtml(WORKS_TEXT[w])}</option>`).join("");
+    const options = (i) => {
+      const a = dr.answers.get(i.mkey);
+      const list = i.shared ? [...WORKS, "withdrawn"] : WORKS;
+      return (
+        `<option value=""${a ? "" : " selected"} disabled>Choose…</option>` +
+        list
+          .map((w) => `<option value="${w}"${a === w ? " selected" : ""}>${escapeHtml(w === "withdrawn" ? "Remove my earlier report" : WORKS_TEXT[w])}</option>`)
+          .join("")
+      );
+    };
     const rows = [...groups.entries()]
       .map(
         ([title, list]) => `<div class="bshare-group"><div class="drawer-section-title">${escapeHtml(title)}</div>
         <table class="detail-table bshare-table">${list
           .map((i) => {
             const seen = i.seen && i.seen.presses ? `<div class="hint">Lost-binding watching: it followed ${i.seen.followed} of ${i.seen.presses} press${i.seen.presses === 1 ? "" : "es"}.</div>` : "";
+            const odd = i.accepted === "refused" ? null : contradiction(i.seen, dr.answers.get(i.mkey));
+            const oddHtml = odd ? `<div class="bshare-odd">⚠ ${escapeHtml(odd)}</div>` : "";
+            const needs = i.accepted !== "refused" && dr.include.get(i.mkey) && !dr.answers.get(i.mkey);
             const evidence =
               i.accepted === "refused"
                 ? `<span class="bs-tag bs-refused" title="A bind through this card: the device answered and didn't store it">Refused by the device</span>`
@@ -2369,12 +2412,12 @@ export class ZhaBindingMapCard extends HTMLElement {
               <td><strong>${escapeHtml(this._deviceLabel(i.source))}</strong> <span class="muted">(ep ${i.unit.sourceEndpoint})</span> → ${escapeHtml(this._bsTargetLabel(i))}
                 <div class="muted">${escapeHtml(i.unit.clusters.map((c) => clusterName(c)).join(", "))}${i.target ? ` · ${escapeHtml(modelOf(i.target))}` : ""}${
                   i.shared ? ` · shared before (${escapeHtml(WORKS_TEXT[i.shared.works] || "")})` : ""
-                }</div>${seen}</td>
+                }</div>${seen}${oddHtml}</td>
               <td>${evidence}</td>
               <td>${
                 i.accepted === "refused"
                   ? ""
-                  : `<label class="muted">Does it work?</label> <select data-bs-works="${escapeHtml(i.mkey)}">${options(i)}</select>`
+                  : `<label class="muted">Does it work?</label> <select data-bs-works="${escapeHtml(i.mkey)}"${needs ? ' class="bshare-needs"' : ""}>${options(i)}</select>`
               }</td>
             </tr>`;
           })
@@ -2382,15 +2425,24 @@ export class ZhaBindingMapCard extends HTMLElement {
       )
       .join("");
     const n = [...dr.include.values()].filter(Boolean).length;
+    const missing = dr.items.filter((i) => dr.include.get(i.mkey) && i.accepted !== "refused" && !dr.answers.get(i.mkey)).length;
     body.innerHTML = `<div class="flow">
-      <p>Each binding below is shared as the two devices' models and firmware, the clusters, whether the device accepted the binding,
-        and your answer to <em>does it work?</em> <strong>No names, rooms or addresses.</strong> If you're not sure, leave it: whether the device
-        accepted the binding is useful on its own, and you can come back and answer later.</p>
+      ${
+        dr.reshare
+          ? `<div class="flow-result flow-result-info"><strong>Why we're asking again:</strong> ${PRODUCT.name} now records each device's setup with a binding
+        (its quirk and settings such as detach relay), so others can see what made it work. Sharing these again adds that, and replaces your
+        earlier answers: nothing is counted twice.</div>`
+          : ""
+      }
+      <p>Each binding below is shared as the two devices' models and firmware, their quirk and settings, the clusters, whether the device
+        accepted the binding, and your answer to <em>does it work?</em> <strong>No names, rooms or addresses.</strong> Pick an answer for each one:
+        <em>Not sure</em> is fine if you haven't tried it, and you can change any answer later.</p>
       ${rows}
+      ${missing ? `<p class="hint bshare-missing">${missing} binding${missing === 1 ? " still needs" : "s still need"} an answer.</p>` : ""}
       <div class="dialog-actions">
         <button class="btn btn-small" id="bshare-all">Select all</button>
         <button class="btn btn-small" id="bshare-none">Select none</button>
-        <button class="btn btn-primary" id="bshare-next"${n ? "" : " disabled"}>Review ${n} binding${n === 1 ? "" : "s"}…</button>
+        <button class="btn btn-primary" id="bshare-next"${n && !missing ? "" : " disabled"}>Review ${n} binding${n === 1 ? "" : "s"}…</button>
         <button class="btn" id="bshare-cancel">Cancel</button>
       </div>
     </div>`;
@@ -2400,7 +2452,12 @@ export class ZhaBindingMapCard extends HTMLElement {
         this._renderBindingShare();
       })
     );
-    this._qa("#dialog-body [data-bs-works]").forEach((sel) => sel.addEventListener("change", () => dr.answers.set(sel.dataset.bsWorks, sel.value)));
+    this._qa("#dialog-body [data-bs-works]").forEach((sel) =>
+      sel.addEventListener("change", () => {
+        dr.answers.set(sel.dataset.bsWorks, sel.value);
+        this._renderBindingShare();
+      })
+    );
     this._q("#bshare-cancel").addEventListener("click", () => this._closeDialog());
     const setAll = (on) => {
       dr.items.forEach((i) => dr.include.set(i.mkey, on));
@@ -2418,12 +2475,34 @@ export class ZhaBindingMapCard extends HTMLElement {
     const dr = this._bsDraft;
     const body = this._q("#dialog-body");
     const chosen = dr.items.filter((i) => dr.include.get(i.mkey));
+    const setupOf = (d) => deviceSetup(d, { registry: (this._hass && this._hass.entities) || {}, states: (this._hass && this._hass.states) || {} });
     const reportItems = chosen.map((i) => ({
       ...i,
       reportId: (i.shared && i.shared.id) || (dr.ids && dr.ids.get(i.mkey)) || randomId(),
       works: dr.answers.get(i.mkey),
       how: dr.how,
+      sourceSetup: setupOf(i.source),
+      targetSetup: i.target ? setupOf(i.target) : null,
+      members: (i.members || []).map((m) => ({ ...m, setup: setupOf(m.device) })),
     }));
+    const sum = answerSummary(chosen, dr.answers);
+    const sumParts = [
+      sum.yes && `${sum.yes} work${sum.yes === 1 ? "s" : ""}`,
+      sum.some && `${sum.some} some of the time`,
+      sum.no && `${sum.no} ${sum.no === 1 ? "doesn't" : "don't"} work`,
+      sum.not_sure && `${sum.not_sure} not sure`,
+      sum.withdrawn && `${sum.withdrawn} to remove`,
+      sum.refused && `${sum.refused} refused by the device`,
+    ].filter(Boolean);
+    const notWorking = chosen.filter((i) => ["no", "some"].includes(dr.answers.get(i.mkey)));
+    const odd = chosen.filter((i) => i.accepted !== "refused" && contradiction(i.seen, dr.answers.get(i.mkey)));
+    const summaryHtml = `<div class="bshare-summary"><strong>${chosen.length} binding${chosen.length === 1 ? "" : "s"}: ${escapeHtml(sumParts.join(", "))}.</strong>${
+      notWorking.length
+        ? `<div class="hint">Not working, or only some of the time: ${notWorking
+            .map((i) => `${escapeHtml(this._deviceLabel(i.source))} → ${escapeHtml(this._bsTargetLabel(i))} (${escapeHtml(WORKS_TEXT[dr.answers.get(i.mkey)])})`)
+            .join("; ")}. Go back if any of these is a mistake.</div>`
+        : ""
+    }${odd.length ? `<div class="bshare-odd">⚠ ${odd.length} answer${odd.length === 1 ? " doesn't" : "s don't"} match what lost-binding watching saw. Go back to check.</div>` : ""}</div>`;
     dr.ids = new Map(reportItems.map((i) => [i.mkey, i.reportId]));
     const record = buildBindingReport(reportItems, { context: this._submissionContext(), cardVersion: CARD_VERSION });
     const models = new Set(chosen.map((i) => `${i.source.manufacturer}/${i.source.model}`)).size;
@@ -2437,7 +2516,8 @@ export class ZhaBindingMapCard extends HTMLElement {
     body.innerHTML = `<div class="flow">
       <p>This is exactly what would be shared with the community <a href="https://github.com/${CAPABILITY_DB_REPO}" target="_blank" rel="noopener">zigbee-capabilities</a> database.
         Nothing is sent until you press <em>Submit new issue</em> on GitHub. It's public once the database merges it.</p>
-      <textarea class="ep-cmd-share-json" readonly rows="12">${escapeHtml(pretty)}</textarea>
+      ${summaryHtml}
+      <details><summary>Exactly what will be shared</summary><textarea class="ep-cmd-share-json" readonly rows="12">${escapeHtml(pretty)}</textarea></details>
       <div class="dialog-actions">
         <a class="btn btn-primary" id="bshare-open" href="${escapeHtml(url)}" target="_blank" rel="noopener">${tooLong ? "Copy and open GitHub issue" : "Open GitHub issue"}</a>
         <button class="btn" id="bshare-back">Back</button>
@@ -2449,7 +2529,7 @@ export class ZhaBindingMapCard extends HTMLElement {
       const now = Date.now();
       for (const i of reportItems) {
         if (i.accepted === "refused") this._bs.refused = this._bs.refused.filter((r) => r.mkey !== i.mkey);
-        else this._bs.shared[i.mkey] = { id: i.reportId, works: i.works, at: now };
+        else this._bs.shared[i.mkey] = { id: i.reportId, works: i.works, at: now, v: SHARE_VERSION };
       }
       this._bs.snooze = null;
       this._saveBindingShares();

@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": 2,
+  "version": 3,
   "about": "Questions about how a Zigbee device behaves in real use: things a capability scan can't show. Shared by every tool that asks them (ZHA Bindings Manager, the issue form, the website). Answers are stored per firmware and per use in each device file under device_answers and summarised in data/answers.json. Ids never change meaning: reword a question freely, but add a new id for a different question.",
   "free_text_max": 280,
   "device_types": [
@@ -143,7 +143,8 @@
       "other_label": "It needed a trick (tell us)",
       "answers": [
         { "id": "first_time", "label": "First time" },
-        { "id": "several_tries", "label": "Took several tries" }
+        { "id": "several_tries", "label": "Took several tries" },
+        { "id": "touchlink_trouble", "label": "Pairing it straight to a remote took it off my network", "worth_knowing": "Don't pair it straight to a remote with the remote's own pairing (Touchlink): that can take it off your network. Bind it instead." }
       ]
     },
     {
@@ -155,7 +156,8 @@
       "uses": ["control_lights", "scenes", "decoupled_smart_bulbs", "remote_only"],
       "answers": [
         { "id": "yes", "label": "Yes, bound to the lights" },
-        { "id": "group_only", "label": "Only through a group" },
+        { "id": "group_only", "label": "Only through a group", "worth_knowing": "It only controls lights directly through a group: bind it to a group, even for one light." },
+        { "id": "devices_only", "label": "Only bound to each light, not to a group", "worth_knowing": "It can't be bound to a group: bind it to each light directly." },
         { "id": "no", "label": "No" },
         { "id": "didnt_try", "label": "Didn't try" }
       ]
@@ -164,12 +166,13 @@
       "id": "press_sends",
       "topic": "direct_control",
       "text": "What does a press send?",
-      "help": "With Toggle, two remotes on the same light can get out of step; separate On and Off can't.",
+      "help": "With Toggle, two remotes on the same light can get out of step. Separate On and Off buttons can't. A single button that sends On, then Off, keeps its own memory of which comes next.",
       "types": ["remote", "wall_switch", "switch_module"],
       "uses": ["control_lights", "scenes", "decoupled_smart_bulbs", "remote_only"],
       "answers": [
         { "id": "toggle", "label": "Toggle" },
-        { "id": "on_and_off", "label": "Separate On and Off" },
+        { "id": "on_and_off", "label": "Separate On and Off buttons" },
+        { "id": "alternates", "label": "On, then Off, from the same button", "worth_knowing": "A press sends On or Off from the remote's own memory, not Toggle. If the light is switched another way, the next press may do nothing." },
         { "id": "depends_on_mode", "label": "Depends on a mode setting" },
         { "id": "not_sure", "label": "Not sure" }
       ]
@@ -210,6 +213,7 @@
       "uses": ["control_lights", "scenes", "decoupled_smart_bulbs", "remote_only"],
       "answers": [
         { "id": "works", "label": "Yes" },
+        { "id": "only_when_on", "label": "Only when the light is already on", "worth_knowing": "Holding a button dims a light that's on, but won't turn one on from off." },
         { "id": "no", "label": "No" },
         { "id": "no_dim_buttons", "label": "It has no dim buttons" },
         { "id": "not_sure", "label": "Not sure" }
@@ -238,6 +242,19 @@
         { "id": "misses_some", "label": "Misses some presses" },
         { "id": "stops_until_rebound", "label": "Stops responding until bound again" },
         { "id": "not_bound", "label": "Nothing is bound to it" }
+      ]
+    },
+    {
+      "id": "state_reported",
+      "topic": "direct_control",
+      "text": "When a remote switches it directly, does Home Assistant see the change?",
+      "help": "Some lights don't report their state, so Home Assistant only finds out when it next checks.",
+      "types": ["light", "plug", "switch_module", "wall_switch"],
+      "answers": [
+        { "id": "yes", "label": "Yes, straight away" },
+        { "id": "delayed", "label": "Only after a while", "worth_knowing": "When a remote switches it directly, Home Assistant only sees the change after a while." },
+        { "id": "no", "label": "No", "worth_knowing": "When a remote switches it directly, Home Assistant doesn't see the change, so its state can be wrong." },
+        { "id": "not_bound", "label": "Nothing controls it directly" }
       ]
     },
     {
@@ -292,6 +309,7 @@
         { "id": "always_on", "label": "Always comes on" },
         { "id": "always_off", "label": "Always stays off" },
         { "id": "ignores_setting", "label": "Ignores its power-on setting" },
+        { "id": "lost_after_repair", "label": "Its setting is lost when it's re-paired or updated", "worth_knowing": "Its power-on setting is lost when it's re-paired or updated, so check it afterwards." },
         { "id": "not_sure", "label": "Not sure" }
       ]
     },
@@ -366,6 +384,19 @@
         { "id": "stuck", "label": "Stuck or never changes" },
         { "id": "not_reported", "label": "It doesn't report one" },
         { "id": "not_battery", "label": "It isn't battery powered" }
+      ]
+    },
+    {
+      "id": "battery_offline",
+      "topic": "battery",
+      "text": "Does its battery drain faster when a light it's bound to is offline?",
+      "help": "For example, when a bulb is switched off at the wall.",
+      "types": ["remote", "wall_switch"],
+      "uses": ["control_lights", "scenes", "decoupled_smart_bulbs", "remote_only"],
+      "answers": [
+        { "id": "no", "label": "No" },
+        { "id": "yes", "label": "Yes", "worth_knowing": "Its battery can drain quickly while a light it's bound to is offline, for example a bulb switched off at the wall." },
+        { "id": "not_sure", "label": "Not sure" }
       ]
     },
     {

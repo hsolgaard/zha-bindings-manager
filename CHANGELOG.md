@@ -2,6 +2,36 @@
 
 All notable changes to ZHA Bindings Manager are documented here.
 
+## [1.18.0]
+
+Zigbee Network Manager gets the same, as 1.18.0b1 (beta).
+
+### Added
+
+- **Each device's setup is shared with a binding.** Sharing a binding now also records, for both ends, the quirk ZHA
+  loads for the device and every on/off or choice setting Home Assistant shows under Configuration (such as detach
+  relay or remote mode), with its value. Settings are named by the integration's own names, never what you renamed
+  them to. The community database uses it to show which setups make a binding work, for example "Needed: Detach relay
+  1 on", and where a setting comes from (built-in or custom quirk).
+- **Change or remove a shared binding.** Every shared binding in the Bindings tab has **Change**: pick a new answer,
+  or **Remove my earlier report**. Sharing again replaces the earlier report, so nothing is counted twice.
+- **Asking again, once.** Bindings shared before 1.18.0 get a one-off notice offering to share them again with their
+  setup, explaining that it replaces the earlier answers.
+
+### Changed
+
+- **No default answer when sharing.** Each binding starts with "Choose…" and Share waits until every included
+  binding has an answer ("Not sure" is still there, but has to be picked). A button test still fills its answer in.
+- **A summary before sharing**: how many work, don't, or you're not sure about, with the ones that don't listed, so
+  a slip is easy to spot. The exact JSON is under "Exactly what will be shared".
+- **Answers that disagree with what was watched are flagged**, for example "You said this doesn't work, but ZBM
+  watched it follow 164 of 164 presses."
+- **New device questions** (fetched from the database, so they appear straight away): whether a remote only binds to
+  each light (not a group), whether holding dims only a light that's already on, whether a power-on setting is lost
+  after re-pairing, Touchlink pairing taking a light off the network, battery drain while a bound light is offline,
+  and whether Home Assistant sees a change made by a remote. "What does a press send?" now tells separate On and Off
+  buttons apart from one button that sends On, then Off.
+
 ## [1.17.1]
 
 Zigbee Network Manager gets the same, as 1.17.1b1 (beta).

@@ -165,6 +165,11 @@ a.btn { display:inline-block; text-decoration:none; }
 .flow-suggested { display:inline-block; font-size:0.8em; padding:0 6px; margin-left:6px; border-radius:8px; background: rgba(33,150,243,0.14); color: var(--primary-color, #1976d2); }
 .flow-known-unknown { background: rgba(127,127,127,0.12); }
 .flow-known-works, .flow-result-success { background: rgba(76,175,80,0.14); }
+.bshare-odd { margin-top: 4px; color: var(--warning-color, #b26a00); font-size: 0.9em; }
+.bshare-needs { outline: 2px solid var(--warning-color, #ffa000); outline-offset: 1px; border-radius: 4px; }
+.bshare-missing { color: var(--warning-color, #b26a00); }
+.bshare-summary { padding: 10px 12px; border-radius: 8px; background: rgba(3,169,244,0.08); margin: 8px 0; }
+.bs-change { margin-left: 6px; font-size: 0.85em; }
 .flow-known-mixed, .flow-result-info { background: rgba(3,169,244,0.12); }
 .flow-known-problems, .flow-result-warning { background: rgba(255,152,0,0.18); }
 .flow-share, .flow-callout { background: rgba(3,169,244,0.10); }

@@ -60,3 +60,70 @@ describe("buildBindingReport", () => {
     expect(randomId()).toMatch(/^[0-9a-f]{16}$/);
   });
 });
+
+import { bindingEntry, deviceSetup, quirkOf, answerSummary, contradiction, SHARE_VERSION } from "../src/binding-share.js";
+
+describe("each end's setup (1.18.0)", () => {
+  const d = {
+    name: "ZB-Utility-Switch-Wall1",
+    manufacturer: "SONOFF",
+    model: "ZBM5-2C-80/86",
+    quirk_applied: true,
+    quirk_class: "zhaquirks.sonoff.zbm5.ZBM5",
+    entities: [
+      { entity_id: "switch.zb_utility_switch_wall1_detach_relay_1" },
+      { entity_id: "select.zb_utility_switch_wall1_power_on_behaviour" },
+      { entity_id: "switch.zb_utility_switch_wall1_renamed" },
+      { entity_id: "number.zb_utility_switch_wall1_level" },
+      { entity_id: "light.zb_utility_switch_wall1_spots" },
+      { entity_id: "switch.zb_utility_switch_wall1_gone" },
+    ],
+  };
+  const registry = {
+    "switch.zb_utility_switch_wall1_detach_relay_1": { entity_category: "config", translation_key: null },
+    "select.zb_utility_switch_wall1_power_on_behaviour": { entity_category: "config", translation_key: "start_up_on_off" },
+    "switch.zb_utility_switch_wall1_renamed": { entity_category: "config", translation_key: null, name: "Kitchen thing" },
+    "number.zb_utility_switch_wall1_level": { entity_category: "config" },
+    "light.zb_utility_switch_wall1_spots": { entity_category: null },
+    "switch.zb_utility_switch_wall1_gone": { entity_category: "config", translation_key: "x" },
+  };
+  const states = {
+    "switch.zb_utility_switch_wall1_detach_relay_1": { state: "on", attributes: { friendly_name: "ZB-Utility-Switch-Wall1 Detach relay 1" } },
+    "select.zb_utility_switch_wall1_power_on_behaviour": { state: "Off", attributes: { friendly_name: "ZB-Utility-Switch-Wall1 Power-on behaviour" } },
+    "switch.zb_utility_switch_wall1_renamed": { state: "off", attributes: { friendly_name: "Kitchen thing" } },
+    "number.zb_utility_switch_wall1_level": { state: "5" },
+    "light.zb_utility_switch_wall1_spots": { state: "on" },
+    "switch.zb_utility_switch_wall1_gone": { state: "unavailable" },
+  };
+  it("records on/off and choice settings, by the integration's names, never the owner's", () => {
+    const s = deviceSetup(d, { registry, states });
+    expect(s.quirk).toEqual({ name: "ZBM5", builtin: true });
+    expect(s.settings).toEqual([
+      { key: "detach_relay_1", label: "Detach relay 1", kind: "on_off", value: "on" },
+      { key: "start_up_on_off", label: "Power-on behaviour", kind: "choice", value: "Off" },
+    ]);
+    expect(JSON.stringify(s)).not.toMatch(/Kitchen|Utility/);
+  });
+  it("tells built-in quirks from custom ones where it can", () => {
+    expect(quirkOf({ quirk_applied: false })).toBe(null);
+    expect(quirkOf({ quirk_applied: true, quirk_class: "custom_zha_quirks.repenic.RSR03AZG" })).toEqual({ name: "RSR03AZG", builtin: false });
+    expect(quirkOf({ quirk_applied: true, quirk_class: "repenic_rs_r03azg:(Repenic Ltd. / RS-R03AZG)" }).builtin).toBe(null);
+  });
+  it("summarises answers and spots ones that disagree with what was watched", () => {
+    const items = [{ mkey: "a" }, { mkey: "b" }, { mkey: "c", accepted: "refused" }];
+    expect(answerSummary(items, new Map([["a", "yes"], ["b", "no"]]))).toMatchObject({ yes: 1, no: 1, refused: 1 });
+    expect(contradiction({ presses: 164, followed: 164 }, "no")).toMatch(/164 of 164/);
+    expect(contradiction({ presses: 26, followed: 0 }, "yes")).toMatch(/only 0 of 26/);
+    expect(contradiction({ presses: 3, followed: 3 }, "no")).toBe(null);
+    expect(contradiction({ presses: 50, followed: 49 }, "yes")).toBe(null);
+  });
+  it("shares a withdrawal and each end's setup", () => {
+    const unit = { key: "k", mode: "direct", sourceEndpoint: 2, targetEndpoint: 1, clusters: [6] };
+    const e = bindingEntry({ unit, source: d, target: d, accepted: "accepted", works: "withdrawn", reportId: "ab", sourceSetup: { quirk: null, settings: [] } });
+    expect(e.withdrawn).toBe(true);
+    expect(e.works).toBe(null);
+    expect(e.source.settings).toEqual([]);
+    expect(e.target.settings).toBeUndefined();
+    expect(SHARE_VERSION).toBe(2);
+  });
+});

@@ -116,6 +116,8 @@ describe("each end's setup (1.18.0)", () => {
     expect(contradiction({ presses: 26, followed: 0 }, "yes")).toMatch(/only 0 of 26/);
     expect(contradiction({ presses: 3, followed: 3 }, "no")).toBe(null);
     expect(contradiction({ presses: 50, followed: 49 }, "yes")).toBe(null);
+    expect(contradiction({ presses: 60, followed: 0 }, "yes", true)).toMatch(/bound to itself/);
+    expect(contradiction({ presses: 60, followed: 0 }, "yes")).toMatch(/may not be telling Home Assistant/);
   });
   it("shares a withdrawal and each end's setup", () => {
     const unit = { key: "k", mode: "direct", sourceEndpoint: 2, targetEndpoint: 1, clusters: [6] };

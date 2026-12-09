@@ -165,14 +165,23 @@ export function answerSummary(items, answers) {
 
 /** When the owner's answer and what lost-binding watching saw disagree:
  *  "no" with nearly every press followed, or "yes" with most missed. Needs
- *  at least 5 watched presses. Returns a sentence, or null. */
-export function contradiction(seen, answer) {
+ *  at least 5 watched presses. Watching sees Home Assistant's state, not the
+ *  light itself, so a light that switches without telling Home Assistant
+ *  looks missed: the wording says so. selfBound: both ends are the same
+ *  device (a detached rocker bound to its own relay). Returns a sentence, or
+ *  null. */
+export function contradiction(seen, answer, selfBound = false) {
   if (!seen || !(seen.presses >= 5)) return null;
   const rate = (seen.followed || 0) / seen.presses;
   if (answer === "no" && rate >= 0.9)
-    return `You said this doesn't work, but ZBM watched it follow ${seen.followed} of ${seen.presses} presses. Is that right?`;
+    return `You said this doesn't work, but Home Assistant saw the light change after ${seen.followed} of ${seen.presses} presses. Is that right?`;
   if (answer === "yes" && rate <= 0.3)
-    return `You said this works, but ZBM watched it follow only ${seen.followed} of ${seen.presses} presses. Is that right?`;
+    return (
+      `You said this works, but Home Assistant's state changed after only ${seen.followed} of ${seen.presses} presses. ` +
+      (selfBound
+        ? "This device is bound to itself, so its relay switches inside the device: if the light did switch, the device just isn't telling Home Assistant. That's worth knowing too."
+        : "If the light did switch, the device may not be telling Home Assistant, and that's worth knowing too.")
+    );
   return null;
 }
 

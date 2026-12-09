@@ -2,6 +2,27 @@
 
 All notable changes to ZHA Bindings Manager are documented here.
 
+## [1.18.1]
+
+Zigbee Network Manager gets the same, as 1.18.1b1 (beta).
+
+### Added
+
+- **Share a scan without leaving the binding share.** When a device in the bindings you're sharing isn't in the
+  community database yet, the review offers to check it (ticked by default). After you open the GitHub issue for the
+  bindings, the card checks each ticked device right there, shows its progress, and gives it a **Share scan** button
+  when it's ready. A binding to a device nobody has scanned is still welcome; this just makes adding the device one
+  click. For a battery remote, it says to press a button every few seconds while it's checked.
+
+### Changed
+
+- **Answers stand out when sharing bindings.** Works is green, Some of the time amber, Doesn't work red, and the
+  summary before sharing uses the same colours, so a slip is easy to spot.
+- **Clearer warning when an answer and lost-binding watching disagree.** Watching sees Home Assistant's state, not
+  the light itself, and the warning now says so: if the light did switch, the device may not be telling Home
+  Assistant. For a device bound to itself (a detached rocker bound to its own relay), it explains that the relay
+  switches inside the device.
+
 ## [1.18.0]
 
 Zigbee Network Manager gets the same, as 1.18.0b1 (beta).

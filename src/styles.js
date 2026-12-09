@@ -165,6 +165,19 @@ a.btn { display:inline-block; text-decoration:none; }
 .flow-suggested { display:inline-block; font-size:0.8em; padding:0 6px; margin-left:6px; border-radius:8px; background: rgba(33,150,243,0.14); color: var(--primary-color, #1976d2); }
 .flow-known-unknown { background: rgba(127,127,127,0.12); }
 .flow-known-works, .flow-result-success { background: rgba(76,175,80,0.14); }
+.bshare-ans { border-radius: 6px; font-weight: 500; }
+.bshare-ans-yes { background: rgba(46, 125, 50, 0.16); color: #1b5e20; }
+.bshare-ans-some { background: rgba(255, 160, 0, 0.18); color: #8a5300; }
+.bshare-ans-no { background: rgba(211, 47, 47, 0.15); color: #b71c1c; }
+.bshare-ans-not_sure, .bshare-ans-none { background: rgba(127, 127, 127, 0.12); }
+.bshare-ans-withdrawn { background: rgba(127, 127, 127, 0.12); text-decoration: line-through; }
+.bshare-ans option { background: var(--card-background-color, #fff); color: var(--primary-text-color, #212121); text-decoration: none; }
+.bshare-chip { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 0.9em; margin: 2px 2px 0 0; }
+.bshare-scan-offer { margin: 10px 0; padding: 10px 12px; border-radius: 8px; border: 1px solid rgba(3,169,244,0.35); background: rgba(3,169,244,0.06); }
+.bshare-scan-offer .hint { margin: 4px 0 8px; }
+.bshare-scan-row { display: block; padding: 3px 0; }
+.bshare-scan-list { list-style: none; padding: 0; margin: 6px 0 0; }
+.bshare-scan-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 0; }
 .bshare-odd { margin-top: 4px; color: var(--warning-color, #b26a00); font-size: 0.9em; }
 .bshare-needs { outline: 2px solid var(--warning-color, #ffa000); outline-offset: 1px; border-radius: 4px; }
 .bshare-missing { color: var(--warning-color, #b26a00); }

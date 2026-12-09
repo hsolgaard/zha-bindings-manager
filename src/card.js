@@ -2400,7 +2400,8 @@ export class ZhaBindingMapCard extends HTMLElement {
         <table class="detail-table bshare-table">${list
           .map((i) => {
             const seen = i.seen && i.seen.presses ? `<div class="hint">Lost-binding watching: it followed ${i.seen.followed} of ${i.seen.presses} press${i.seen.presses === 1 ? "" : "es"}.</div>` : "";
-            const odd = i.accepted === "refused" ? null : contradiction(i.seen, dr.answers.get(i.mkey));
+            const selfBound = !!(i.target && i.source && normIeee(i.target.ieee) === normIeee(i.source.ieee));
+            const odd = i.accepted === "refused" ? null : contradiction(i.seen, dr.answers.get(i.mkey), selfBound);
             const oddHtml = odd ? `<div class="bshare-odd">⚠ ${escapeHtml(odd)}</div>` : "";
             const needs = i.accepted !== "refused" && dr.include.get(i.mkey) && !dr.answers.get(i.mkey);
             const evidence =
@@ -2417,7 +2418,7 @@ export class ZhaBindingMapCard extends HTMLElement {
               <td>${
                 i.accepted === "refused"
                   ? ""
-                  : `<label class="muted">Does it work?</label> <select data-bs-works="${escapeHtml(i.mkey)}"${needs ? ' class="bshare-needs"' : ""}>${options(i)}</select>`
+                  : `<label class="muted">Does it work?</label> <select data-bs-works="${escapeHtml(i.mkey)}" class="bshare-ans bshare-ans-${escapeHtml(dr.answers.get(i.mkey) || "none")}${needs ? " bshare-needs" : ""}">${options(i)}</select>`
               }</td>
             </tr>`;
           })
@@ -2471,6 +2472,129 @@ export class ZhaBindingMapCard extends HTMLElement {
     });
   }
 
+  /** Devices in the bindings being shared that the database has no scan
+   *  of: checked once per review, then the review re-renders with an offer
+   *  to scan them without leaving the dialog. */
+  async _bsFindNotInDb(chosen) {
+    const dr = this._bsDraft;
+    if (!dr || dr.findingNotInDb) return;
+    dr.findingNotInDb = true;
+    const coord = normIeee((this._coordinatorIeee && this._coordinatorIeee()) || "");
+    const devs = new Map();
+    for (const i of chosen)
+      for (const d of [i.source, i.target, ...(i.members || []).map((m) => m.device)])
+        if (d && d.ieee && normIeee(d.ieee) !== coord && !devs.has(normIeee(d.ieee))) devs.set(normIeee(d.ieee), d);
+    let missing = [];
+    try {
+      const index = await fetchCapabilityIndex();
+      const seenModels = new Set();
+      for (const d of devs.values()) {
+        const model = `${d.manufacturer}|${d.model}`;
+        if (seenModels.has(model)) continue;
+        seenModels.add(model);
+        if (!matchLocalDevices([d], index).length) missing.push(d);
+      }
+    } catch (e) {
+      missing = [];
+    }
+    if (this._bsDraft !== dr) return;
+    dr.notInDb = missing;
+    dr.scanWanted = new Set(missing.map((d) => normIeee(d.ieee)));
+    if (dr.step === "review" && missing.length) this._renderBindingShareReview();
+  }
+
+  _bsScanOfferHtml() {
+    const dr = this._bsDraft;
+    const list = (dr && dr.notInDb) || [];
+    if (!list.length) return "";
+    const sleepy = list.some((d) => this._isBatteryDevice && this._isBatteryDevice(d));
+    return `<div class="bshare-scan-offer">
+      <strong>Help the next person choose: ${list.length === 1 ? "this device isn't" : `${list.length} of these devices aren't`} in the community database yet.</strong>
+      <p class="hint">Tick ${list.length === 1 ? "it" : "them"} and ${PRODUCT.name} checks ${list.length === 1 ? "it" : "each one"} straight after you open the GitHub issue, right here,
+        then gives you a <em>Share scan</em> button for each. It takes a minute or so per device.${
+          sleepy ? " For a battery remote, press one of its buttons every few seconds while it's checked, so it stays awake." : ""
+        }</p>
+      ${list
+        .map(
+          (d) => `<label class="bshare-scan-row"><input type="checkbox" data-bs-scan="${escapeHtml(normIeee(d.ieee))}"${
+            dr.scanWanted.has(normIeee(d.ieee)) ? " checked" : ""
+          }> <strong>${escapeHtml(this._deviceLabel(d))}</strong> <span class="muted">${escapeHtml([d.manufacturer, d.model].filter(Boolean).join(" "))}</span></label>`
+        )
+        .join("")}
+    </div>`;
+  }
+
+  /** Check each ticked device in turn, updating the done screen. */
+  async _bsRunScans() {
+    const dr = this._bsDraft;
+    if (!dr || !dr.notInDb) return;
+    dr.scans = dr.scans || new Map();
+    const todo = dr.notInDb.filter((d) => dr.scanWanted.has(normIeee(d.ieee)));
+    for (const d of todo) dr.scans.set(normIeee(d.ieee), { device: d, status: "waiting", done: 0, total: 0 });
+    this._renderBindingShareDone();
+    for (const d of todo) {
+      const st = dr.scans.get(normIeee(d.ieee));
+      st.status = "checking";
+      this._renderBindingShareDone();
+      const fresh = await this._scanDeviceQuietly(d, (done, total) => {
+        st.done = done;
+        st.total = total;
+        if (this._bsDraft === dr && dr.step === "done") this._renderBindingShareDone();
+      });
+      st.req = this._scanShareRequest(fresh);
+      st.status = st.req ? "ready" : "failed";
+      if (this._bsDraft === dr && dr.step === "done") this._renderBindingShareDone();
+    }
+  }
+
+  _renderBindingShareDone() {
+    const dr = this._bsDraft;
+    if (!dr || dr.step !== "done" || !dr.done) return;
+    const body = this._q("#dialog-body");
+    if (!body) return;
+    const { count, url, tooLong } = dr.done;
+    const scans = [...((dr.scans && dr.scans.values()) || [])];
+    const scanRow = (st) => {
+      const label = `<strong>${escapeHtml(this._deviceLabel(st.device))}</strong> <span class="muted">${escapeHtml(
+        [st.device.manufacturer, st.device.model].filter(Boolean).join(" ")
+      )}</span>`;
+      if (st.status === "waiting") return `<li>${label} <span class="muted">waiting</span></li>`;
+      if (st.status === "checking")
+        return `<li>${label} <span class="muted">checking${st.total ? `, endpoint ${Math.min(st.done + 1, st.total)} of ${st.total}` : ""}…</span></li>`;
+      if (st.status === "failed") return `<li>${label} <span class="muted">couldn't be read. Try again later from its endpoints view.</span></li>`;
+      if (st.shared) return `<li>${label} <span class="bs-tag bs-shared">Scan opened on GitHub ✓</span></li>`;
+      const r = st.req;
+      return `<li>${label} ${r.declaredOnly ? `<span class="muted small">(endpoints only: it didn't answer the command checks)</span> ` : ""}<a class="btn btn-small btn-primary" data-bs-scan-share="${escapeHtml(
+        normIeee(st.device.ieee)
+      )}" href="${escapeHtml(r.url)}" target="_blank" rel="noopener">${r.tooLong ? "Copy and share scan" : "Share scan"}</a></li>`;
+    };
+    body.innerHTML = `<div class="flow">
+      <div class="flow-result flow-result-success"><strong>Marked as shared: ${count} binding${count === 1 ? "" : "s"}.</strong>
+        Finish on GitHub: press <em>Submit new issue</em> in the tab that just opened${tooLong ? ", after pasting what was copied" : ""}. Thank you!</div>
+      <p class="hint">Changed your mind, or the tab didn't open? <a href="${escapeHtml(url)}" target="_blank" rel="noopener">Open the GitHub issue again</a>.</p>
+      ${
+        scans.length
+          ? `<div class="bshare-scan-offer"><strong>Scans for the community database</strong>
+        <p class="hint">Each opens its own GitHub issue: press <em>Submit new issue</em> there too.</p>
+        <ul class="bshare-scan-list">${scans.map(scanRow).join("")}</ul></div>`
+          : ""
+      }
+      <div class="dialog-actions"><button class="btn btn-primary" id="bshare-done">Done</button></div>
+    </div>`;
+    this._q("#bshare-done").addEventListener("click", () => this._closeDialog());
+    this._qa("#dialog-body [data-bs-scan-share]").forEach((a) =>
+      a.addEventListener("click", async () => {
+        const st = dr.scans.get(a.dataset.bsScanShare);
+        if (!st || !st.req) return;
+        if (st.req.tooLong) await this._copyShareText(st.req.body);
+        setTimeout(() => {
+          st.shared = true;
+          this._renderBindingShareDone();
+        }, 300);
+      })
+    );
+  }
+
   _renderBindingShareReview() {
     const dr = this._bsDraft;
     const body = this._q("#dialog-body");
@@ -2486,20 +2610,23 @@ export class ZhaBindingMapCard extends HTMLElement {
       members: (i.members || []).map((m) => ({ ...m, setup: setupOf(m.device) })),
     }));
     const sum = answerSummary(chosen, dr.answers);
+    const chip = (cls, text) => `<span class="bshare-chip bshare-ans-${cls}">${escapeHtml(text)}</span>`;
     const sumParts = [
-      sum.yes && `${sum.yes} work${sum.yes === 1 ? "s" : ""}`,
-      sum.some && `${sum.some} some of the time`,
-      sum.no && `${sum.no} ${sum.no === 1 ? "doesn't" : "don't"} work`,
-      sum.not_sure && `${sum.not_sure} not sure`,
-      sum.withdrawn && `${sum.withdrawn} to remove`,
-      sum.refused && `${sum.refused} refused by the device`,
+      sum.yes && chip("yes", `${sum.yes} work${sum.yes === 1 ? "s" : ""}`),
+      sum.some && chip("some", `${sum.some} some of the time`),
+      sum.no && chip("no", `${sum.no} ${sum.no === 1 ? "doesn't" : "don't"} work`),
+      sum.not_sure && chip("not_sure", `${sum.not_sure} not sure`),
+      sum.withdrawn && chip("withdrawn", `${sum.withdrawn} to remove`),
+      sum.refused && chip("no", `${sum.refused} refused by the device`),
     ].filter(Boolean);
     const notWorking = chosen.filter((i) => ["no", "some"].includes(dr.answers.get(i.mkey)));
-    const odd = chosen.filter((i) => i.accepted !== "refused" && contradiction(i.seen, dr.answers.get(i.mkey)));
-    const summaryHtml = `<div class="bshare-summary"><strong>${chosen.length} binding${chosen.length === 1 ? "" : "s"}: ${escapeHtml(sumParts.join(", "))}.</strong>${
+    const odd = chosen.filter(
+      (i) => i.accepted !== "refused" && contradiction(i.seen, dr.answers.get(i.mkey), !!(i.target && i.source && normIeee(i.target.ieee) === normIeee(i.source.ieee)))
+    );
+    const summaryHtml = `<div class="bshare-summary"><strong>${chosen.length} binding${chosen.length === 1 ? "" : "s"}:</strong> ${sumParts.join(" ")}${
       notWorking.length
         ? `<div class="hint">Not working, or only some of the time: ${notWorking
-            .map((i) => `${escapeHtml(this._deviceLabel(i.source))} → ${escapeHtml(this._bsTargetLabel(i))} (${escapeHtml(WORKS_TEXT[dr.answers.get(i.mkey)])})`)
+            .map((i) => `${escapeHtml(this._deviceLabel(i.source))} → ${escapeHtml(this._bsTargetLabel(i))} ${chip(dr.answers.get(i.mkey), WORKS_TEXT[dr.answers.get(i.mkey)])}`)
             .join("; ")}. Go back if any of these is a mistake.</div>`
         : ""
     }${odd.length ? `<div class="bshare-odd">⚠ ${odd.length} answer${odd.length === 1 ? " doesn't" : "s don't"} match what lost-binding watching saw. Go back to check.</div>` : ""}</div>`;
@@ -2517,6 +2644,7 @@ export class ZhaBindingMapCard extends HTMLElement {
       <p>This is exactly what would be shared with the community <a href="https://github.com/${CAPABILITY_DB_REPO}" target="_blank" rel="noopener">zigbee-capabilities</a> database.
         Nothing is sent until you press <em>Submit new issue</em> on GitHub. It's public once the database merges it.</p>
       ${summaryHtml}
+      ${this._bsScanOfferHtml()}
       <details><summary>Exactly what will be shared</summary><textarea class="ep-cmd-share-json" readonly rows="12">${escapeHtml(pretty)}</textarea></details>
       <div class="dialog-actions">
         <a class="btn btn-primary" id="bshare-open" href="${escapeHtml(url)}" target="_blank" rel="noopener">${tooLong ? "Copy and open GitHub issue" : "Open GitHub issue"}</a>
@@ -2537,16 +2665,22 @@ export class ZhaBindingMapCard extends HTMLElement {
       if (this._view === "table") this._renderTable();
       // GitHub opened in a new tab: say what's left to do, and let them close
       // this. After the link has done its job (not while it's being clicked).
+      // Devices not in the database that were ticked are checked now, right
+      // here, and each gets a Share scan button when ready (1.18.1).
+      dr.done = { count: reportItems.length, url, tooLong };
       setTimeout(() => {
-      body.innerHTML = `<div class="flow">
-        <div class="flow-result flow-result-success"><strong>Marked as shared: ${reportItems.length} binding${reportItems.length === 1 ? "" : "s"}.</strong>
-          Finish on GitHub: press <em>Submit new issue</em> in the tab that just opened${tooLong ? ", after pasting what was copied" : ""}. Thank you!</div>
-        <p class="hint">Changed your mind, or the tab didn't open? <a href="${escapeHtml(url)}" target="_blank" rel="noopener">Open the GitHub issue again</a>.</p>
-        <div class="dialog-actions"><button class="btn btn-primary" id="bshare-done">Done</button></div>
-      </div>`;
-      this._q("#bshare-done").addEventListener("click", () => this._closeDialog());
+        dr.step = "done";
+        this._renderBindingShareDone();
+        this._bsRunScans();
       }, 300);
     });
+    this._qa("#dialog-body [data-bs-scan]").forEach((cb) =>
+      cb.addEventListener("change", () => {
+        if (cb.checked) dr.scanWanted.add(cb.dataset.bsScan);
+        else dr.scanWanted.delete(cb.dataset.bsScan);
+      })
+    );
+    if (!dr.notInDb) this._bsFindNotInDb(chosen);
     this._q("#bshare-back").addEventListener("click", () => {
       dr.step = "pick";
       this._renderBindingShare();
@@ -7465,6 +7599,7 @@ export class ZhaBindingMapCard extends HTMLElement {
   _closeDialog() {
     const hadFlow = !!this._flow;
     this._flow = null;
+    this._bsDraft = null;
     this._q("#dialog").classList.remove("open");
     const panel = this._q(".dialog-panel");
     if (panel) panel.classList.remove("wide");
@@ -9538,6 +9673,7 @@ export class ZhaBindingMapCard extends HTMLElement {
   // -------------------------------------------------------------------
   async _openDeviceExplodedView(d, { checkAll = false } = {}) {
     this._shareDraft = null;
+    this._bsDraft = null;
     const panel = this._q(".dialog-panel");
     if (panel) panel.classList.add("wide");
     this._q("#dialog-title").textContent = this._deviceLabel(d);
@@ -9748,7 +9884,7 @@ export class ZhaBindingMapCard extends HTMLElement {
     const token = (this._commandCheckSeq = (this._commandCheckSeq || 0) + 1);
     const startedAt = Date.now();
     this._commandScans.set(key, { status: "loading", token, startedAt });
-    if (this._q("#dialog").classList.contains("open")) this._renderExplodedView(d);
+    if (this._q("#dialog").classList.contains("open") && !this._bsDraft) this._renderExplodedView(d);
     this._startCommandCheckTicker();
     // Stop waiting after COMMAND_CHECK_LIMIT_MS. The service call keeps
     // running in HA; a late answer is still applied (shouldApplyResult).
@@ -9782,6 +9918,12 @@ export class ZhaBindingMapCard extends HTMLElement {
   /** Re-renders the exploded view if it's still open on device `d`. */
   _rerenderExplodedFor(d) {
     if (!this._q("#dialog").classList.contains("open")) return; // closed while scanning
+    // A scan started from the binding share dialog (1.18.1) runs behind it:
+    // its progress shows there, never by swapping in the endpoints view.
+    if (this._bsDraft) {
+      if (this._bsDraft.step === "done") this._renderBindingShareDone();
+      return;
+    }
     if (this._explodedDeviceIeee && normIeee(this._explodedDeviceIeee) !== normIeee(d.ieee)) return;
     const fresh = this._devices.find((x) => x.ieee === d.ieee) || d;
     this._renderExplodedView(fresh);
@@ -10384,11 +10526,20 @@ export class ZhaBindingMapCard extends HTMLElement {
    *  (titles are always short) with a paste placeholder body — see
    *  _shareDraftHtml(). */
   _shareDeviceCapabilities(d) {
-    const record = this._buildDeviceCapabilityRecord(d);
-    if (!record) {
+    const req = this._scanShareRequest(d);
+    if (!req) {
       this._setStatus("error", "Nothing to share yet: this device's endpoints haven't been read.");
       return;
     }
+    this._shareDraft = { key: d.ieee, ...req };
+    this._renderExplodedView(d);
+  }
+
+  /** The GitHub issue for sharing a device's scan: { record, title, body,
+   *  url, tooLong, declaredOnly }, or null when nothing has been read. */
+  _scanShareRequest(d) {
+    const record = this._buildDeviceCapabilityRecord(d);
+    if (!record) return null;
     // No completed command check (e.g. a battery remote that fell asleep):
     // share the declared endpoints and clusters, marked as not scanned.
     const declaredOnly = !record.endpoints.some((e) => e.scanned);
@@ -10406,8 +10557,34 @@ export class ZhaBindingMapCard extends HTMLElement {
       ? `https://github.com/${CAPABILITY_DB_REPO}/issues/new?title=${encodeURIComponent(title)}` +
         `&body=${encodeURIComponent("Paste the copied JSON below this line:\n\n")}&${labelsParam}`
       : fullUrl;
-    this._shareDraft = { key: d.ieee, record, title, body: displayBody, url, tooLong, declaredOnly };
-    this._renderExplodedView(d);
+    return { record, title, body: displayBody, url, tooLong, declaredOnly };
+  }
+
+  /** A device's endpoints read and every endpoint's commands checked, with
+   *  no view of its own (binding share, 1.18.1). onProgress(done, total). */
+  async _scanDeviceQuietly(d, onProgress) {
+    try {
+      await this._rescanDeviceFull(d.ieee, { tries: this._retryCount });
+    } catch (err) {
+      console.warn("[ZHA Bindings Manager] scan for sharing failed", err);
+    }
+    const fresh = this._devices.find((x) => x.ieee === d.ieee) || d;
+    const eps = this._deviceEndpointsIncludingGP(fresh);
+    let done = 0;
+    for (const ep of eps) {
+      if (onProgress) onProgress(done, eps.length);
+      const cur = this._commandScans.get(this._commandScanKey(fresh.ieee, ep));
+      if (!(cur && cur.status === "done")) {
+        try {
+          await this._checkEndpointCommands(fresh, ep);
+        } catch (err) {
+          console.warn("[ZHA Bindings Manager] endpoint check for sharing failed", err);
+        }
+      }
+      done += 1;
+    }
+    if (onProgress) onProgress(done, eps.length);
+    return fresh;
   }
 
   /** Best-effort clipboard copy with an old-style fallback for HTTP-served

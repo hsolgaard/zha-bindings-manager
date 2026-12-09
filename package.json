@@ -1,7 +1,7 @@
 {
   "name": "zha-bindings-manager",
   "private": true,
-  "version": "1.18.3",
+  "version": "1.18.4",
   "productVersions": {
     "zigbee2mqtt": "1.18.3b1"
   },

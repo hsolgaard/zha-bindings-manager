@@ -2,6 +2,15 @@
 
 All notable changes to ZHA Bindings Manager are documented here.
 
+## [1.18.4]
+
+### Fixed
+
+- **Lost-binding watching looks at the right entity** (in the integration). On a device with setting switches on the
+  same endpoint, such as a SONOFF ZBMINIR2 or ZBM5 with Detach relay, it could watch the setting instead of the relay,
+  so every press counted as missed ("followed 0 of 44"), and the fallback could have switched the setting. Settings are
+  now left out, and press counts start again once. No change to the card itself.
+
 ## [1.18.3]
 
 Zigbee Network Manager gets the same, as 1.18.3b1 (beta).

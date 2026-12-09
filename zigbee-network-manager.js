@@ -5,7 +5,7 @@
  * Talks to Zigbee2MQTT through Home Assistant's MQTT integration.
  * Dashboard YAML: `type: custom:zigbee-network-manager-card`
  *
- * Version: 1.18.3b1
+ * Version: 1.18.5b1
  *
  * Copyright (C) 2026 Hans Solgaard
  * SPDX-License-Identifier: AGPL-3.0-only
@@ -100,7 +100,7 @@
     const has = systemsPresent(hass);
     return has.zha && has.zigbee2mqtt;
   }
-  var CARD_VERSION = "1.18.3b1";
+  var CARD_VERSION = "1.18.5b1";
   var BUILD_TAG = true ? "" : "";
   var GUIDE_URL = ZIGBEE_SYSTEM === "zigbee2mqtt" ? "https://lab.solgaard.uk/zigbee-network-manager/" : "https://lab.solgaard.uk/zha-bindings-manager/";
   var CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
@@ -5598,6 +5598,9 @@ a.btn { display:inline-block; text-decoration:none; }
 .bshare-copy-failed { color: var(--warning-color, #b26a00); flex-basis: 100%; }
 .bshare-done-json { width: 100%; box-sizing: border-box; font-family: var(--code-font-family, monospace); font-size: 0.85em; }
 .bshare-done-copy { margin: 8px 0; }
+.db-tag { font-size: 0.85em; white-space: nowrap; }
+a.db-miss { color: var(--info-color, #1976d2); }
+.db-shared { color: var(--success-color, #2e7d32); }
 .bshare-summary { padding: 10px 12px; border-radius: 8px; background: rgba(3,169,244,0.08); margin: 8px 0; }
 .bs-change { margin-left: 6px; font-size: 0.85em; }
 .flow-known-mixed, .flow-result-info { background: rgba(3,169,244,0.12); }
@@ -6615,6 +6618,15 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
     if (!entries || !entries.length) return { status: "no-model", name };
     if (!info || info.installedInt == null) return { status: "unmatched", name };
     if (entriesForVersion(entries, info.installedInt, pairs).length) return { status: "in-db", name };
+    return { status: allNamesPaired(entries, pairs) ? "not-shared" : "unmatched", name };
+  }
+  function dbCoverage({ installedInt, entries, pairs }) {
+    if (!entries || !entries.length) return { status: "no-model", name: null };
+    const name = installedInt != null && pairs && pairs.get(installedInt) ? [...pairs.get(installedInt)][0] : null;
+    if (installedInt == null) return { status: "unmatched", name };
+    if (entriesForVersion(entries, installedInt, pairs).length) return { status: "in-db", name };
+    const names = pairs && pairs.get(installedInt) ? [...pairs.get(installedInt)] : [];
+    if (names.length) return { status: entries.some((e) => names.includes(String(e.firmware))) ? "in-db" : "not-shared", name };
     return { status: allNamesPaired(entries, pairs) ? "not-shared" : "unmatched", name };
   }
   function installedTag(s) {
@@ -9065,7 +9077,12 @@ Cancel \u2014 keep using this browser only`
       const unshared = this._bsUnshared(all);
       const n = unshared.length;
       const sn = this._bs.snooze;
-      if (!n || sn && sn.until > Date.now() && n <= sn.count) {
+      const missing = this._dbMissing();
+      const m = missing.length;
+      const snoozed = !!(sn && sn.until > Date.now());
+      const showB = n > 0 && !(snoozed && n <= sn.count);
+      const showM = m > 0 && !(snoozed && m <= (sn.miss || 0));
+      if (!showB && !showM) {
         const older = all.filter((i) => this._bsReshareReason(i) === "setup").length;
         const later = this._bs.reshareLater;
         const copyRisk = all.filter((i) => this._bsReshareReason(i) === "copy").length;
@@ -9108,16 +9125,21 @@ Cancel \u2014 keep using this browser only`
         return;
       }
       const refused = unshared.filter((i) => i.accepted === "refused").length;
+      const bText = `${n} binding${n === 1 ? "" : "s"} you haven't shared yet${refused ? ` (${refused} a device refused)` : ""}`;
+      const mText = `${m} of your devices ${m === 1 ? "has" : "have"} a model or firmware the community database doesn't have yet`;
+      const lead = n && m ? `You have ${bText}, and ${mText}.` : n ? `You have ${bText}.` : `${mText.charAt(0).toUpperCase()}${mText.slice(1)}.`;
+      const why = n ? "The more homes report a binding, the clearer it is whether it works on those devices." : "A scan of each tells the next person with that device what it can do.";
       el.innerHTML = `<div class="stale-row">
-        <span>\u{1F517} <strong>You have ${n} binding${n === 1 ? "" : "s"} you haven't shared yet${refused ? ` (${refused} a device refused)` : ""}.</strong>
-          The more homes report a binding, the clearer it is whether it works on those devices. Models and firmware only: no names or addresses.</span>
-        <button class="btn btn-small btn-primary" id="btn-bshare-open">Share\u2026</button>
-        <button class="btn btn-small" id="btn-bshare-later" title="Hide this until there are more to share, or for 30 days">Not now</button>
+        <span>\u{1F517} <strong>${lead}</strong> ${why} Models and firmware only: no names or addresses.</span>
+        ${n ? `<button class="btn btn-small btn-primary" id="btn-bshare-open">Share bindings\u2026</button>` : ""}
+        ${m ? `<button class="btn btn-small${n ? "" : " btn-primary"}" id="btn-bshare-scan">Scan devices\u2026</button>` : ""}
+        <button class="btn btn-small" id="btn-bshare-later" title="Hide this until there are more, or for 30 days">Not now</button>
       </div>`;
       el.style.display = "";
-      this._q("#btn-bshare-open").addEventListener("click", () => this._openBindingShare({}));
+      if (n) this._q("#btn-bshare-open").addEventListener("click", () => this._openBindingShare({}));
+      if (m) this._q("#btn-bshare-scan").addEventListener("click", () => this._openDbScan(missing.map((x) => x.device.ieee)));
       this._q("#btn-bshare-later").addEventListener("click", () => {
-        this._bs.snooze = { until: Date.now() + 30 * 864e5, count: n };
+        this._bs.snooze = { until: Date.now() + 30 * 864e5, count: n, miss: m };
         this._saveBindingShares();
         el.style.display = "none";
       });
@@ -9422,12 +9444,69 @@ Cancel \u2014 keep using this browser only`
         if (this._bsDraft === dr && dr.step === "done") this._renderBindingShareDone();
       }
     }
+    /** Scan devices whose model or firmware the database doesn't have
+     *  (1.18.5): pick them, then the same check-and-share rows as after
+     *  sharing bindings. */
+    _openDbScan(ieees) {
+      const want = new Set((ieees || []).map(normIeee));
+      const missing = this._dbMissing();
+      const reasons = new Map(missing.map((x) => [normIeee(x.device.ieee), x.reason]));
+      const devices = (ieees || []).map((i) => this._devices.find((x) => normIeee(x.ieee) === normIeee(i))).filter(Boolean);
+      if (!devices.length) return;
+      for (const d of devices) {
+        if (reasons.has(normIeee(d.ieee))) continue;
+        const c = this._dbCov && this._dbCov.get(normIeee(d.ieee));
+        reasons.set(normIeee(d.ieee), c && c.status === "no-model" ? "Model not in the database" : `Firmware ${c && (c.name || c.fw) || ""} not in the database`);
+      }
+      this._bsDraft = { scanOnly: true, step: "pick-scan", items: [], notInDb: devices, scanWanted: want, reasons };
+      this._q("#dialog-title").textContent = devices.length === 1 ? "Scan this device for the community database" : "Scan devices for the community database";
+      const panel = this._q(".dialog-panel");
+      if (panel) panel.classList.add("wide");
+      this._q("#dialog").classList.add("open");
+      this._renderDbScanPick();
+    }
+    _renderDbScanPick() {
+      const dr = this._bsDraft;
+      const body = this._q("#dialog-body");
+      if (!dr || !body) return;
+      const sleepy = dr.notInDb.some((d) => this._isBatteryDevice(d));
+      body.innerHTML = `<div class="flow">
+      <p>The community database doesn't have ${dr.notInDb.length === 1 ? "this device's model or firmware" : "these models or firmware versions"} yet.
+        ${PRODUCT.name} checks each ticked device in turn, right here, then gives you a <em>Share scan</em> button for each. It takes a minute or so per device.
+        Only the model, firmware and what the device says it can do are shared: no names or addresses.${sleepy ? " For a battery device, press one of its buttons every few seconds while it's checked, so it stays awake." : ""}</p>
+      <div class="bshare-scan-offer">${dr.notInDb.map(
+        (d) => `<label class="bshare-scan-row"><input type="checkbox" data-db-pick="${escapeHtml(normIeee(d.ieee))}"${dr.scanWanted.has(normIeee(d.ieee)) ? " checked" : ""}> <strong>${escapeHtml(this._deviceLabel(d))}</strong> <span class="muted">${escapeHtml(
+          [d.manufacturer, d.model].filter(Boolean).join(" ")
+        )} \xB7 ${escapeHtml(dr.reasons.get(normIeee(d.ieee)) || "")}${this._isBatteryDevice(d) ? " \xB7 battery" : ""}</span></label>`
+      ).join("")}</div>
+      <div class="dialog-actions">
+        <button class="btn btn-primary" id="dbscan-start"${dr.scanWanted.size ? "" : " disabled"}>Check ${dr.scanWanted.size} device${dr.scanWanted.size === 1 ? "" : "s"}</button>
+        <button class="btn" id="dbscan-cancel">Cancel</button>
+      </div>
+    </div>`;
+      body.querySelectorAll("[data-db-pick]").forEach(
+        (cb) => cb.addEventListener("change", () => {
+          if (cb.checked) dr.scanWanted.add(cb.dataset.dbPick);
+          else dr.scanWanted.delete(cb.dataset.dbPick);
+          const btn = this._q("#dbscan-start");
+          if (btn) {
+            btn.disabled = !dr.scanWanted.size;
+            btn.textContent = `Check ${dr.scanWanted.size} device${dr.scanWanted.size === 1 ? "" : "s"}`;
+          }
+        })
+      );
+      this._q("#dbscan-cancel").addEventListener("click", () => this._closeDialog());
+      this._q("#dbscan-start").addEventListener("click", () => {
+        dr.step = "done";
+        this._bsRunScans();
+      });
+    }
     _renderBindingShareDone() {
       const dr = this._bsDraft;
-      if (!dr || dr.step !== "done" || !dr.done) return;
+      if (!dr || dr.step !== "done" || !dr.done && !dr.scanOnly) return;
       const body = this._q("#dialog-body");
       if (!body) return;
-      const { count, url, tooLong, pretty } = dr.done;
+      const { count, url, tooLong, pretty } = dr.done || {};
       const scans = [...dr.scans && dr.scans.values() || []];
       const rowInner = (st) => {
         const label = `<strong>${escapeHtml(this._deviceLabel(st.device))}</strong> <span class="muted">${escapeHtml(
@@ -9459,6 +9538,7 @@ Cancel \u2014 keep using this browser only`
         if (a)
           a.addEventListener("click", async () => {
             if (st.req.tooLong && !st.copied) await this._copyShareText(st.req.body);
+            this._markScanShared(st.device.ieee, st.req.record);
             setTimeout(() => {
               st.shared = true;
               this._renderBindingShareDone();
@@ -9479,14 +9559,14 @@ Cancel \u2014 keep using this browser only`
         return;
       }
       body.innerHTML = `<div class="flow" id="bshare-done-root" data-scans="${scans.length}">
-      <div class="flow-result flow-result-success"><strong>Marked as shared: ${count} binding${count === 1 ? "" : "s"}.</strong>
-        Finish on GitHub: press <em>Submit new issue</em> in the tab that just opened${tooLong ? ", after pasting what was copied" : ""}. Thank you!</div>
-      ${tooLong ? `<div class="bshare-done-copy"><p class="hint">Nothing to paste? Copy it again here, or select the text in the box.</p>
+      ${dr.scanOnly ? `<p class="hint">Each device is checked in turn, right here. When one is ready, share it: each opens its own GitHub issue, so press <em>Submit new issue</em> there. You can keep using ${PRODUCT.name} in another tab while it runs.</p>` : `<div class="flow-result flow-result-success"><strong>Marked as shared: ${count} binding${count === 1 ? "" : "s"}.</strong>
+        Finish on GitHub: press <em>Submit new issue</em> in the tab that just opened${tooLong ? ", after pasting what was copied" : ""}. Thank you!</div>`}
+      ${dr.scanOnly ? "" : tooLong ? `<div class="bshare-done-copy"><p class="hint">Nothing to paste? Copy it again here, or select the text in the box.</p>
         <textarea class="bshare-done-json" readonly rows="8">${escapeHtml(pretty || "")}</textarea>
         <div class="dialog-actions"><button class="btn btn-small" id="bshare-copy-again">Copy again</button>
           <a class="btn btn-small" href="${escapeHtml(url)}" target="_blank" rel="noopener">Open the GitHub issue again</a></div></div>` : `<p class="hint">Changed your mind, or the tab didn't open? <a href="${escapeHtml(url)}" target="_blank" rel="noopener">Open the GitHub issue again</a>.</p>`}
       ${scans.length ? `<div class="bshare-scan-offer"><strong>Scans for the community database</strong>
-        <p class="hint">Each opens its own GitHub issue: press <em>Submit new issue</em> there too.</p>
+        ${dr.scanOnly ? "" : `<p class="hint">Each opens its own GitHub issue: press <em>Submit new issue</em> there too.</p>`}
         <ul class="bshare-scan-list">${scans.map((st) => `<li data-bs-row="${escapeHtml(normIeee(st.device.ieee))}"></li>`).join("")}</ul></div>` : ""}
       <div class="dialog-actions"><button class="btn btn-primary" id="bshare-done">Done</button></div>
     </div>`;
@@ -9854,6 +9934,8 @@ Cancel \u2014 keep using this browser only`
       this._renderFirmwareBanner();
       if (this._view === "devices") this._renderDevicesTab();
       if (this._drawerIeee) this._renderDrawer();
+      if (!IS_SCANNER) this._dbCoverageRefresh().catch(() => {
+      });
       if (this._fwAgain) {
         this._fwAgain = false;
         this._fwRefresh();
@@ -10504,12 +10586,95 @@ Cancel \u2014 keep using this browser only`
     _markScanShared(ieee, record) {
       (this._sharedThisSession = this._sharedThisSession || /* @__PURE__ */ new Set()).add(normIeee(ieee));
       const all = this._answersStoreRead("zbm-shared-scans");
+      const reg = this._haDeviceRegistryEntry(ieee);
       all[normIeee(ieee)] = {
         at: (/* @__PURE__ */ new Date()).toISOString(),
-        sw_build_id: record && record.identity && record.identity.sw_build_id || null
+        sw_build_id: record && record.identity && record.identity.sw_build_id || null,
+        // The firmware it was shared on (1.18.5), so an update asks again.
+        fw: reg && reg.sw_version || null
       };
       this._answersStoreWrite("zbm-shared-scans", all);
+      if (this._dbCov) {
+        const c = this._dbCov.get(normIeee(ieee));
+        if (c) c.shared = true;
+      }
       if (this._drawerIeee) this._renderDrawer();
+      if (this._view === "devices") this._renderDevicesTab();
+      this._renderBindingShareBanner();
+    }
+    /** A scan of this device, on the firmware it runs now, was shared from
+     *  this browser (and may not be merged yet). */
+    _scanSharedOnCurrentFw(d) {
+      const key = normIeee(d.ieee);
+      const rec = this._answersStoreRead("zbm-shared-scans")[key];
+      if (!rec) return !!(this._sharedThisSession && this._sharedThisSession.has(key));
+      const reg = this._haDeviceRegistryEntry(d.ieee);
+      return !!rec.fw && !!reg && rec.fw === reg.sw_version;
+    }
+    /** Whether the community database has each device's model and the
+     *  firmware it runs (1.18.5): Map<ieee, { status, name, shared }>, status
+     *  as dbCoverage. Runs after the firmware check, for every device. */
+    async _dbCoverageRefresh() {
+      let index = this._capExpIndex;
+      if (!index) {
+        try {
+          index = await fetchCapabilityIndex();
+          this._capExpIndex = index;
+        } catch (e) {
+          return;
+        }
+      }
+      const formats = await this._fwLoadFormats();
+      const local = this._fwLocalPairs();
+      const cov = /* @__PURE__ */ new Map();
+      for (const d of this._devices) {
+        if (this._isRemovedDevice(d.ieee) || d.device_type === "Coordinator" || !d.manufacturer || !d.model) continue;
+        const m = matchLocalDevices([d], index)[0];
+        const key = m ? `${m.manufacturerSlug}/${m.modelSlug}` : `${slugify(d.manufacturer)}/${slugify(d.model)}`;
+        const reg = this._haDeviceRegistryEntry(d.ieee);
+        const n = reg ? fileVersionInt(reg.sw_version) : null;
+        let c;
+        if (!m) c = dbCoverage({ installedInt: n, entries: [], pairs: /* @__PURE__ */ new Map() });
+        else {
+          const doc = await this._fwFetchJson(deviceDocUrl(m.manufacturerSlug, m.modelSlug));
+          let pairs = withPairs(versionPairs(doc), local.get(key));
+          pairs = withPairs(pairs, formatPairs(formats, d.manufacturer, n == null ? [] : [n], pairs));
+          c = dbCoverage({ installedInt: n, entries: m.entries, pairs });
+        }
+        cov.set(normIeee(d.ieee), { ...c, key, fw: reg && reg.sw_version || null, shared: this._scanSharedOnCurrentFw(d) });
+      }
+      this._dbCov = cov;
+      if (this._view === "devices") this._renderDevicesTab();
+      this._renderBindingShareBanner();
+    }
+    /** One device per model and firmware the database is missing, mains
+     *  powered first (they answer straight away). [{ device, reason }]. */
+    _dbMissing() {
+      if (!this._dbCov) return [];
+      const by = /* @__PURE__ */ new Map();
+      for (const [ieee, c] of this._dbCov) {
+        if (c.shared || c.status !== "no-model" && c.status !== "not-shared") continue;
+        const d = this._devices.find((x) => normIeee(x.ieee) === ieee);
+        if (!d) continue;
+        const k = c.status === "no-model" ? c.key : `${c.key}|${c.fw}`;
+        const cur = by.get(k);
+        if (!cur || this._isBatteryDevice(cur.device) && !this._isBatteryDevice(d)) {
+          by.set(k, {
+            device: d,
+            reason: c.status === "no-model" ? "Model not in the database" : `Firmware ${c.name || c.fw || ""} not in the database`.replace("  ", " ")
+          });
+        }
+      }
+      return [...by.values()];
+    }
+    /** Model or firmware tag for the Devices tab (1.18.5). */
+    _dbCellTag(d, which) {
+      const c = this._dbCov && this._dbCov.get(normIeee(d.ieee));
+      if (!c) return "";
+      const want = which === "model" ? c.status === "no-model" : c.status === "not-shared";
+      if (!want) return "";
+      if (c.shared) return ` <span class="db-tag db-shared" title="You shared a scan of it: it counts once the database has merged it">scan shared \u2713</span>`;
+      return ` <a href="#" class="db-tag db-miss" data-db-scan="${escapeHtml(d.ieee)}" title="${which === "model" ? "Nobody has shared this model yet" : "Nobody has shared this firmware for this model yet"}: scan it and share the result">not in the database \xB7 Scan\u2026</a>`;
     }
     /** The firmware to file answers under: sw_build_id from a command check
      *  this session (or a remembered share), plus Home Assistant's version. */
@@ -17653,8 +17818,10 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
           return plain(this._devicePrimaryType(d), this._devicePrimaryType(d), this._deviceTypeTags(d).join(", "));
         case "manufacturer":
           return plain(d.manufacturer);
-        case "model":
-          return plain(d.model);
+        case "model": {
+          const tag = this._dbCellTag(d, "model");
+          return tag ? { html: `${escapeHtml(d.model || "")}${tag}`, sort: d.model || "" } : plain(d.model);
+        }
         case "area":
           return plain(this._areaName(d.area_id));
         case "floor": {
@@ -17695,7 +17862,9 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
           const reg = this._haDeviceRegistryEntry(d.ieee);
           const l = this._fwLabel(d);
           const cell = plain(l.text || reg && reg.sw_version);
-          return l.title ? { ...cell, title: l.title } : cell;
+          const tag = this._dbCellTag(d, "firmware");
+          const out = tag ? { ...cell, html: `${cell.html}${tag}` } : cell;
+          return l.title ? { ...out, title: l.title } : out;
         }
         case "quirk": {
           const q = quirkText(d);
@@ -17801,6 +17970,13 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
         el.addEventListener("click", (e) => {
           e.preventDefault();
           this._openDeviceDrawer(this._devices.find((x) => x.ieee === el.dataset.ieee));
+        });
+      });
+      this._qa("#devices-table-body [data-db-scan]").forEach((el) => {
+        el.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          this._openDbScan([el.dataset.dbScan]);
         });
       });
       this._qa("#devices-table-body .ota-cell-link").forEach((el) => {

@@ -410,6 +410,22 @@ export function assessInstalled({ info, entries, pairs }) {
   return { status: allNamesPaired(entries, pairs) ? "not-shared" : "unmatched", name };
 }
 
+/** Whether the database has this device's model and the firmware it runs
+ *  (1.18.5), for every device, update entity or not. Once the installed
+ *  version has a name (paired by a scan, or read from the maker's
+ *  numbering), a name the database doesn't list means that firmware
+ *  hasn't been shared, even if other names can't be matched.
+ *  status: "in-db", "not-shared", "unmatched" (can't tell), "no-model". */
+export function dbCoverage({ installedInt, entries, pairs }) {
+  if (!entries || !entries.length) return { status: "no-model", name: null };
+  const name = installedInt != null && pairs && pairs.get(installedInt) ? [...pairs.get(installedInt)][0] : null;
+  if (installedInt == null) return { status: "unmatched", name };
+  if (entriesForVersion(entries, installedInt, pairs).length) return { status: "in-db", name };
+  const names = pairs && pairs.get(installedInt) ? [...pairs.get(installedInt)] : [];
+  if (names.length) return { status: entries.some((e) => names.includes(String(e.firmware))) ? "in-db" : "not-shared", name };
+  return { status: allNamesPaired(entries, pairs) ? "not-shared" : "unmatched", name };
+}
+
 /** The Update column for a device that's up to date: a nudge to share
  *  when its version isn't in the database. */
 export function installedTag(s) {

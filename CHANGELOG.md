@@ -2,6 +2,21 @@
 
 All notable changes to ZHA Bindings Manager are documented here.
 
+## [1.18.5]
+
+Zigbee Network Manager gets the same, as 1.18.5b1 (beta).
+
+### Added
+
+- **See which of your devices the community database is missing.** The Devices tab's **Model** column says
+  *not in the database · Scan…* for a model nobody has shared, and the **Firmware** column says the same for a firmware
+  version the database doesn't have. It only says so when it can be sure which version a device runs (from a scan, or
+  the maker's numbering). *Scan…* checks the device and gives you a *Share scan* button, without leaving the tab.
+- **The share banner counts them too:** "…and 2 of your devices have a model or firmware the community database
+  doesn't have yet", with **Scan devices…** next to **Share bindings…**. It asks for one device per model and firmware,
+  a mains-powered one where it can, and *Not now* hides both.
+- A scan you shared shows *scan shared ✓* until the database has it, and asks again after a firmware update.
+
 ## [1.18.4]
 
 ### Fixed

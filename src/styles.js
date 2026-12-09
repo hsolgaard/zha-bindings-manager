@@ -184,6 +184,9 @@ a.btn { display:inline-block; text-decoration:none; }
 .bshare-copy-failed { color: var(--warning-color, #b26a00); flex-basis: 100%; }
 .bshare-done-json { width: 100%; box-sizing: border-box; font-family: var(--code-font-family, monospace); font-size: 0.85em; }
 .bshare-done-copy { margin: 8px 0; }
+.db-tag { font-size: 0.85em; white-space: nowrap; }
+a.db-miss { color: var(--info-color, #1976d2); }
+.db-shared { color: var(--success-color, #2e7d32); }
 .bshare-summary { padding: 10px 12px; border-radius: 8px; background: rgba(3,169,244,0.08); margin: 8px 0; }
 .bs-change { margin-left: 6px; font-size: 0.85em; }
 .flow-known-mixed, .flow-result-info { background: rgba(3,169,244,0.12); }

@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import fs from "fs";
 import {
+  dbCoverage,
   fileVersionInt,
   updateInfo,
   versionPairs,
@@ -247,5 +248,30 @@ describe("a maker's learned numbering", () => {
     expect(read.title).toMatch(/Read from the number: 8 scans/);
     expect(firmwareLabel("0x23086631", { formats, manufacturer: "IKEA of Sweden" }).text).toBe("0x23086631");
     expect(firmwareLabel("1.0.7", { formats, manufacturer: "SONOFF" }).text).toBe("1.0.7");
+  });
+});
+
+describe("dbCoverage (1.18.5)", () => {
+  const entries = [{ firmware: "1.0.8" }, { firmware: "1.0.1" }, { firmware: "1.1.0" }];
+  it("no entries is a model the database doesn't have", () => {
+    expect(dbCoverage({ installedInt: 0x1100, entries: [], pairs: new Map() }).status).toBe("no-model");
+  });
+  it("a named version the database lists is in it, even when other names can't be matched", () => {
+    const pairs = new Map([[0x1100, new Set(["1.1.0"])]]);
+    expect(dbCoverage({ installedInt: 0x1100, entries, pairs })).toEqual({ status: "in-db", name: "1.1.0" });
+  });
+  it("a named version the database doesn't list hasn't been shared", () => {
+    const pairs = new Map([[0x1102, new Set(["1.1.2"])]]);
+    expect(dbCoverage({ installedInt: 0x1102, entries, pairs })).toEqual({ status: "not-shared", name: "1.1.2" });
+  });
+  it("an unnamed version stays unknown while other names can't be matched", () => {
+    expect(dbCoverage({ installedInt: 0x1102, entries, pairs: new Map() }).status).toBe("unmatched");
+  });
+  it("an unnamed version is missing when every database name is paired", () => {
+    const pairs = new Map([[0x1008, new Set(["1.0.8"])], [0x1001, new Set(["1.0.1"])], [0x1100, new Set(["1.1.0"])]]);
+    expect(dbCoverage({ installedInt: 0x1102, entries, pairs }).status).toBe("not-shared");
+  });
+  it("no installed version can't be judged", () => {
+    expect(dbCoverage({ installedInt: null, entries, pairs: new Map() }).status).toBe("unmatched");
   });
 });

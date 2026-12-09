@@ -21,7 +21,7 @@
  * zha_toolkit MUST be installed (via HACS) and working for bind/unbind/scan
  * to function. See README.md for details.
  *
- * Version: 1.18.2
+ * Version: 1.18.3
  *
  * Copyright (C) 2026 Hans Solgaard
  * SPDX-License-Identifier: AGPL-3.0-only
@@ -116,7 +116,7 @@
     const has = systemsPresent(hass);
     return has.zha && has.zigbee2mqtt;
   }
-  var CARD_VERSION = "1.18.2";
+  var CARD_VERSION = "1.18.3";
   var BUILD_TAG = true ? "" : "";
   var GUIDE_URL = ZIGBEE_SYSTEM === "zigbee2mqtt" ? "https://lab.solgaard.uk/zigbee-network-manager/" : "https://lab.solgaard.uk/zha-bindings-manager/";
   var CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
@@ -5611,6 +5611,9 @@ a.btn { display:inline-block; text-decoration:none; }
 .bshare-odd { margin-top: 4px; color: var(--warning-color, #b26a00); font-size: 0.9em; }
 .bshare-needs { outline: 2px solid var(--warning-color, #ffa000); outline-offset: 1px; border-radius: 4px; }
 .bshare-missing { color: var(--warning-color, #b26a00); }
+.bshare-copy-failed { color: var(--warning-color, #b26a00); flex-basis: 100%; }
+.bshare-done-json { width: 100%; box-sizing: border-box; font-family: var(--code-font-family, monospace); font-size: 0.85em; }
+.bshare-done-copy { margin: 8px 0; }
 .bshare-summary { padding: 10px 12px; border-radius: 8px; background: rgba(3,169,244,0.08); margin: 8px 0; }
 .bs-change { margin-left: 6px; font-size: 0.85em; }
 .flow-known-mixed, .flow-result-info { background: rgba(3,169,244,0.12); }
@@ -8967,11 +8970,23 @@ Cancel \u2014 keep using this browser only`
           shared: v && typeof v.shared === "object" && v.shared || {},
           refused: v && Array.isArray(v.refused) && v.refused || [],
           snooze: v && v.snooze || null,
-          reshareLater: v && v.reshareLater || null
+          reshareLater: v && v.reshareLater || null,
+          copyCheckDone: !!(v && v.copyCheckDone)
         };
       } catch (e) {
-        this._bs = { shared: {}, refused: [], snooze: null, reshareLater: null };
+        this._bs = { shared: {}, refused: [], snooze: null, reshareLater: null, copyCheckDone: false };
       }
+    }
+    /** Why a binding that was shared should be shared again, or null:
+     *  "setup" when it was shared before quirks and settings were recorded,
+     *  "copy" when 1.18.2 shared it (its copy to the clipboard could fail when
+     *  the report was too long, so it may never have reached GitHub). */
+    _bsReshareReason(i) {
+      const sh = i.shared;
+      if (!sh || sh.works === "withdrawn") return null;
+      if ((sh.v || 1) < SHARE_VERSION) return "setup";
+      if (!sh.r && !this._bs.copyCheckDone) return "copy";
+      return null;
     }
     _saveBindingShares() {
       this._storage.setItem(this._config.id, "binding-shares", this._bs).catch(() => {
@@ -9067,8 +9082,26 @@ Cancel \u2014 keep using this browser only`
       const n = unshared.length;
       const sn = this._bs.snooze;
       if (!n || sn && sn.until > Date.now() && n <= sn.count) {
-        const older = all.filter((i) => i.shared && (i.shared.v || 1) < SHARE_VERSION && i.shared.works !== "withdrawn").length;
+        const older = all.filter((i) => this._bsReshareReason(i) === "setup").length;
         const later = this._bs.reshareLater;
+        const copyRisk = all.filter((i) => this._bsReshareReason(i) === "copy").length;
+        if (copyRisk && !(older && !(later && later.count >= older))) {
+          el.innerHTML = `<div class="stale-row">
+          <span>\u{1F517} <strong>${copyRisk} binding${copyRisk === 1 ? "" : "s"} you shared with version 1.18.2 may not have reached GitHub.</strong>
+            When a report was too long to fill in the issue for you, that version could fail to copy it, leaving nothing to paste.
+            If you weren't able to submit ${copyRisk === 1 ? "it" : "them"}, share again: it replaces any earlier answer, so nothing is counted twice.</span>
+          <button class="btn btn-small btn-primary" id="btn-bshare-copyrisk">Share again\u2026</button>
+          <button class="btn btn-small" id="btn-bshare-copyrisk-ok">They went through</button>
+        </div>`;
+          el.style.display = "";
+          this._q("#btn-bshare-copyrisk").addEventListener("click", () => this._openBindingShare({ reshare: true }));
+          this._q("#btn-bshare-copyrisk-ok").addEventListener("click", () => {
+            this._bs.copyCheckDone = true;
+            this._saveBindingShares();
+            this._renderBindingShareBanner();
+          });
+          return;
+        }
         if (older && !(later && later.count >= older)) {
           el.innerHTML = `<div class="stale-row">
           <span>\u{1F517} <strong>${older} binding${older === 1 ? "" : "s"} you shared before can now say what made ${older === 1 ? "it" : "them"} work.</strong>
@@ -9167,7 +9200,7 @@ Cancel \u2014 keep using this browser only`
         if (keys) return keys.has(i.unit.key);
         if (ieee)
           return i.unit.sourceIeee === ieee || i.unit.targetIeee === ieee || (i.members || []).some((m) => m.device && normIeee(m.device.ieee) === ieee);
-        if (reshare) return !!(i.shared && (i.shared.v || 1) < SHARE_VERSION && i.shared.works !== "withdrawn");
+        if (reshare) return !!this._bsReshareReason(i);
         return !i.shared;
       });
       if (!includeShared && !keys && !reshare) items = items.filter((i) => !i.shared);
@@ -9177,14 +9210,51 @@ Cancel \u2014 keep using this browser only`
         const earlier = i.shared && i.shared.works && i.shared.works !== "withdrawn" ? i.shared.works : null;
         const a = works || earlier;
         if (a) answers.set(i.mkey, a);
-        include.set(i.mkey, reshare ? !!(i.shared && (i.shared.v || 1) < SHARE_VERSION && i.shared.works !== "withdrawn") : !i.shared || !!keys);
+        include.set(i.mkey, reshare ? !!this._bsReshareReason(i) : !i.shared || !!keys);
       });
-      this._bsDraft = { items, answers, include, how, step: "pick", reshare };
+      const reshareWhy = reshare && items.some((i) => this._bsReshareReason(i) === "setup") ? "setup" : reshare ? "copy" : null;
+      this._bsDraft = { items, answers, include, how, step: "pick", reshare: reshareWhy };
       this._q("#dialog-title").textContent = "Share binding results";
       const panel = this._q(".dialog-panel");
       if (panel) panel.classList.add("wide");
       this._q("#dialog").classList.add("open");
       this._renderBindingShare();
+    }
+    _bsMissingText(missing) {
+      return `${missing} binding${missing === 1 ? " still needs" : "s still need"} an answer.`;
+    }
+    /** Bring the pick step up to date after a tick or an answer, in place. */
+    _bsRefreshPick() {
+      const dr = this._bsDraft;
+      if (!dr || dr.step !== "pick") return;
+      for (const i of dr.items) {
+        if (i.accepted === "refused") continue;
+        const a = dr.answers.get(i.mkey);
+        const sel = [...this._qa("#dialog-body [data-bs-works]")].find((x) => x.dataset.bsWorks === i.mkey);
+        if (sel) {
+          const needs = dr.include.get(i.mkey) && !a;
+          sel.className = `bshare-ans bshare-ans-${a || "none"}${needs ? " bshare-needs" : ""}`;
+        }
+        const oddEl = [...this._qa("#dialog-body [data-bs-odd]")].find((x) => x.dataset.bsOdd === i.mkey);
+        if (oddEl) {
+          const selfBound = !!(i.target && i.source && normIeee(i.target.ieee) === normIeee(i.source.ieee));
+          const odd = contradiction(i.seen, a, selfBound);
+          oddEl.hidden = !odd;
+          oddEl.textContent = odd ? `\u26A0 ${odd}` : "";
+        }
+      }
+      const n = [...dr.include.values()].filter(Boolean).length;
+      const missing = dr.items.filter((i) => dr.include.get(i.mkey) && i.accepted !== "refused" && !dr.answers.get(i.mkey)).length;
+      const line = this._q("#bshare-missing");
+      if (line) {
+        line.hidden = !missing;
+        line.textContent = this._bsMissingText(missing);
+      }
+      const next = this._q("#bshare-next");
+      if (next) {
+        next.disabled = !(n && !missing);
+        next.textContent = `Review ${n} binding${n === 1 ? "" : "s"}\u2026`;
+      }
     }
     _bsTargetLabel(i) {
       if (i.unit.mode === "group") return `${this._groupName(i.unit.groupId)} (group of ${(i.members || []).length})`;
@@ -9219,7 +9289,7 @@ Cancel \u2014 keep using this browser only`
           const seen = i.seen && i.seen.presses ? `<div class="hint">Lost-binding watching: it followed ${i.seen.followed} of ${i.seen.presses} press${i.seen.presses === 1 ? "" : "es"}.</div>` : "";
           const selfBound = !!(i.target && i.source && normIeee(i.target.ieee) === normIeee(i.source.ieee));
           const odd = i.accepted === "refused" ? null : contradiction(i.seen, dr.answers.get(i.mkey), selfBound);
-          const oddHtml = odd ? `<div class="bshare-odd">\u26A0 ${escapeHtml(odd)}</div>` : "";
+          const oddHtml = `<div class="bshare-odd" data-bs-odd="${escapeHtml(i.mkey)}"${odd ? "" : " hidden"}>${odd ? `\u26A0 ${escapeHtml(odd)}` : ""}</div>`;
           const needs = i.accepted !== "refused" && dr.include.get(i.mkey) && !dr.answers.get(i.mkey);
           const evidence = i.accepted === "refused" ? `<span class="bs-tag bs-refused" title="A bind through this card: the device answered and didn't store it">Refused by the device</span>` : `<span class="bs-tag bs-accepted" title="It's in the device's own binding table">Accepted by the device</span>`;
           return `<tr>
@@ -9234,14 +9304,15 @@ Cancel \u2014 keep using this browser only`
       const n = [...dr.include.values()].filter(Boolean).length;
       const missing = dr.items.filter((i) => dr.include.get(i.mkey) && i.accepted !== "refused" && !dr.answers.get(i.mkey)).length;
       body.innerHTML = `<div class="flow">
-      ${dr.reshare ? `<div class="flow-result flow-result-info"><strong>Why we're asking again:</strong> ${PRODUCT.name} now records each device's setup with a binding
+      ${dr.reshare === "copy" ? `<div class="flow-result flow-result-info"><strong>Sharing again:</strong> version 1.18.2 could fail to copy a long report, so it may never have reached GitHub.
+        Your earlier answers are filled in. Sharing again replaces them: nothing is counted twice.</div>` : dr.reshare ? `<div class="flow-result flow-result-info"><strong>Why we're asking again:</strong> ${PRODUCT.name} now records each device's setup with a binding
         (its quirk, and settings such as detach relay with the relay or button each belongs to), so others can see what made it work. Sharing these again adds that, and replaces your
         earlier answers: nothing is counted twice.</div>` : ""}
       <p>Each binding below is shared as the two devices' models and firmware, their quirk and settings, the clusters, whether the device
         accepted the binding, and your answer to <em>does it work?</em> <strong>No names, rooms or addresses.</strong> Pick an answer for each one:
         <em>Not sure</em> is fine if you haven't tried it, and you can change any answer later.</p>
       ${rows}
-      ${missing ? `<p class="hint bshare-missing">${missing} binding${missing === 1 ? " still needs" : "s still need"} an answer.</p>` : ""}
+      <p class="hint bshare-missing" id="bshare-missing"${missing ? "" : " hidden"}>${this._bsMissingText(missing)}</p>
       <div class="dialog-actions">
         <button class="btn btn-small" id="bshare-all">Select all</button>
         <button class="btn btn-small" id="bshare-none">Select none</button>
@@ -9252,13 +9323,13 @@ Cancel \u2014 keep using this browser only`
       this._qa("#dialog-body [data-bs-inc]").forEach(
         (c) => c.addEventListener("change", () => {
           dr.include.set(c.dataset.bsInc, c.checked);
-          this._renderBindingShare();
+          this._bsRefreshPick();
         })
       );
       this._qa("#dialog-body [data-bs-works]").forEach(
         (sel) => sel.addEventListener("change", () => {
           dr.answers.set(sel.dataset.bsWorks, sel.value);
-          this._renderBindingShare();
+          this._bsRefreshPick();
         })
       );
       this._q("#bshare-cancel").addEventListener("click", () => this._closeDialog());
@@ -9372,43 +9443,90 @@ Cancel \u2014 keep using this browser only`
       if (!dr || dr.step !== "done" || !dr.done) return;
       const body = this._q("#dialog-body");
       if (!body) return;
-      const { count, url, tooLong } = dr.done;
+      const { count, url, tooLong, pretty } = dr.done;
       const scans = [...dr.scans && dr.scans.values() || []];
-      const scanRow = (st) => {
+      const rowInner = (st) => {
         const label = `<strong>${escapeHtml(this._deviceLabel(st.device))}</strong> <span class="muted">${escapeHtml(
           [st.device.manufacturer, st.device.model].filter(Boolean).join(" ")
         )}</span>`;
-        if (st.status === "waiting") return `<li>${label} <span class="muted">waiting</span></li>`;
+        if (st.status === "waiting") return `${label} <span class="muted">waiting</span>`;
         if (st.status === "checking")
-          return `<li>${label} <span class="muted">checking${st.total ? `, endpoint ${Math.min(st.done + 1, st.total)} of ${st.total}` : ""}\u2026</span></li>`;
-        if (st.status === "failed") return `<li>${label} <span class="muted">couldn't be read. Try again later from its endpoints view.</span></li>`;
-        if (st.shared) return `<li>${label} <span class="bs-tag bs-shared">Scan opened on GitHub \u2713</span></li>`;
+          return `${label} <span class="muted">checking${st.total ? `, endpoint ${Math.min(st.done + 1, st.total)} of ${st.total}` : ""}\u2026</span>`;
+        if (st.status === "failed") return `${label} <span class="muted">couldn't be read. Try again later from its endpoints view.</span>`;
         const r = st.req;
-        return `<li>${label} ${r.declaredOnly ? `<span class="muted small">(endpoints only: it didn't answer the command checks)</span> ` : ""}<a class="btn btn-small btn-primary" data-bs-scan-share="${escapeHtml(
-          normIeee(st.device.ieee)
-        )}" href="${escapeHtml(r.url)}" target="_blank" rel="noopener">${r.tooLong ? "Copy and share scan" : "Share scan"}</a></li>`;
+        const key = escapeHtml(normIeee(st.device.ieee));
+        const copy = r.tooLong ? `<button class="btn btn-small${st.copied ? "" : " btn-primary"}" data-bs-scan-copy="${key}">${st.copied ? "Copied \u2713" : "1. Copy scan"}</button> ` : "";
+        const open = `<a class="btn btn-small${!r.tooLong || st.copied ? " btn-primary" : ""}" data-bs-scan-share="${key}" href="${escapeHtml(r.url)}" target="_blank" rel="noopener">${r.tooLong ? "2. Open GitHub issue" : "Share scan"}</a>`;
+        const opened = st.shared ? ` <span class="bs-tag bs-shared">Opened on GitHub \u2713</span>` : "";
+        return `${label} ${r.declaredOnly ? `<span class="muted small">(endpoints only: it didn't answer the command checks)</span> ` : ""}${copy}${open}${opened}${st.copyFailed ? `<div class="hint bshare-copy-failed">Your browser didn't allow the copy: select the text in the box and copy it.</div><textarea class="bshare-done-json" readonly rows="6">${escapeHtml(
+          r.body
+        )}</textarea>` : ""}`;
       };
-      body.innerHTML = `<div class="flow">
+      const bindRow = (li, st) => {
+        const b = li.querySelector("[data-bs-scan-copy]");
+        if (b)
+          b.addEventListener("click", async () => {
+            const ok = await this._copyShareText(st.req.body);
+            st.copied = ok;
+            st.copyFailed = !ok;
+            this._renderBindingShareDone();
+          });
+        const a = li.querySelector("[data-bs-scan-share]");
+        if (a)
+          a.addEventListener("click", async () => {
+            if (st.req.tooLong && !st.copied) await this._copyShareText(st.req.body);
+            setTimeout(() => {
+              st.shared = true;
+              this._renderBindingShareDone();
+            }, 300);
+          });
+      };
+      const root = body.querySelector("#bshare-done-root");
+      if (root && root.dataset.scans === String(scans.length)) {
+        for (const st of scans) {
+          const li = body.querySelector(`li[data-bs-row="${CSS.escape(normIeee(st.device.ieee))}"]`);
+          const html = rowInner(st);
+          if (li && li._bsHtml !== html) {
+            li.innerHTML = html;
+            li._bsHtml = html;
+            bindRow(li, st);
+          }
+        }
+        return;
+      }
+      body.innerHTML = `<div class="flow" id="bshare-done-root" data-scans="${scans.length}">
       <div class="flow-result flow-result-success"><strong>Marked as shared: ${count} binding${count === 1 ? "" : "s"}.</strong>
         Finish on GitHub: press <em>Submit new issue</em> in the tab that just opened${tooLong ? ", after pasting what was copied" : ""}. Thank you!</div>
-      <p class="hint">Changed your mind, or the tab didn't open? <a href="${escapeHtml(url)}" target="_blank" rel="noopener">Open the GitHub issue again</a>.</p>
+      ${tooLong ? `<div class="bshare-done-copy"><p class="hint">Nothing to paste? Copy it again here, or select the text in the box.</p>
+        <textarea class="bshare-done-json" readonly rows="8">${escapeHtml(pretty || "")}</textarea>
+        <div class="dialog-actions"><button class="btn btn-small" id="bshare-copy-again">Copy again</button>
+          <a class="btn btn-small" href="${escapeHtml(url)}" target="_blank" rel="noopener">Open the GitHub issue again</a></div></div>` : `<p class="hint">Changed your mind, or the tab didn't open? <a href="${escapeHtml(url)}" target="_blank" rel="noopener">Open the GitHub issue again</a>.</p>`}
       ${scans.length ? `<div class="bshare-scan-offer"><strong>Scans for the community database</strong>
         <p class="hint">Each opens its own GitHub issue: press <em>Submit new issue</em> there too.</p>
-        <ul class="bshare-scan-list">${scans.map(scanRow).join("")}</ul></div>` : ""}
+        <ul class="bshare-scan-list">${scans.map((st) => `<li data-bs-row="${escapeHtml(normIeee(st.device.ieee))}"></li>`).join("")}</ul></div>` : ""}
       <div class="dialog-actions"><button class="btn btn-primary" id="bshare-done">Done</button></div>
     </div>`;
+      for (const st of scans) {
+        const li = body.querySelector(`li[data-bs-row="${CSS.escape(normIeee(st.device.ieee))}"]`);
+        if (!li) continue;
+        li._bsHtml = rowInner(st);
+        li.innerHTML = li._bsHtml;
+        bindRow(li, st);
+      }
       this._q("#bshare-done").addEventListener("click", () => this._closeDialog());
-      this._qa("#dialog-body [data-bs-scan-share]").forEach(
-        (a) => a.addEventListener("click", async () => {
-          const st = dr.scans.get(a.dataset.bsScanShare);
-          if (!st || !st.req) return;
-          if (st.req.tooLong) await this._copyShareText(st.req.body);
-          setTimeout(() => {
-            st.shared = true;
-            this._renderBindingShareDone();
-          }, 300);
-        })
-      );
+      const again = this._q("#bshare-copy-again");
+      if (again)
+        again.addEventListener("click", async () => {
+          const ok = await this._copyShareText(pretty || "");
+          again.textContent = ok ? "Copied \u2713" : "Couldn't copy: select the text in the box";
+          if (!ok) {
+            const ta = this._q("#dialog-body .bshare-done-json");
+            if (ta) {
+              ta.focus();
+              ta.select();
+            }
+          }
+        });
     }
     _renderBindingShareReview() {
       const dr = this._bsDraft;
@@ -9465,24 +9583,42 @@ Cancel \u2014 keep using this browser only`
       ${summaryHtml}
       ${this._bsScanOfferHtml()}
       <details><summary>Exactly what will be shared</summary><textarea class="ep-cmd-share-json" readonly rows="12">${escapeHtml(pretty)}</textarea></details>
+      ${tooLong ? `<p class="hint"><strong>Two steps:</strong> it's too long to fill in the issue for you, so copy it first, then open the issue and paste it in.</p>` : ""}
       <div class="dialog-actions">
-        <a class="btn btn-primary" id="bshare-open" href="${escapeHtml(url)}" target="_blank" rel="noopener">${tooLong ? "Copy and open GitHub issue" : "Open GitHub issue"}</a>
+        ${tooLong ? `<button class="btn btn-primary" id="bshare-copy">1. Copy report</button>` : ""}
+        <a class="btn${tooLong ? "" : " btn-primary"}" id="bshare-open" href="${escapeHtml(url)}" target="_blank" rel="noopener">${tooLong ? "2. Open GitHub issue" : "Open GitHub issue"}</a>
         <button class="btn" id="bshare-back">Back</button>
       </div>
-      ${tooLong ? `<p class="hint">It's too long to fill in the issue for you: the button copies it, so paste it into the new issue.</p>` : ""}
+      <p class="hint bshare-copy-failed" id="bshare-copy-failed" hidden>Your browser didn't allow the copy. Open <em>Exactly what will be shared</em> above,
+        click in the box, select all and copy, then open the issue.</p>
     </div>`;
+      let copied = false;
+      const copyBtn = this._q("#bshare-copy");
+      if (copyBtn)
+        copyBtn.addEventListener("click", async () => {
+          copied = await this._copyShareText(pretty);
+          copyBtn.textContent = copied ? "Copied \u2713" : "1. Copy report";
+          const fail = this._q("#bshare-copy-failed");
+          if (fail) fail.hidden = copied;
+          if (!copied) {
+            const det = this._q("#dialog-body details");
+            if (det) det.open = true;
+          }
+          const open = this._q("#bshare-open");
+          if (open && copied) open.classList.add("btn-primary");
+        });
       this._q("#bshare-open").addEventListener("click", async () => {
-        if (tooLong) await this._copyShareText(pretty);
+        if (tooLong && !copied) await this._copyShareText(pretty);
         const now = Date.now();
         for (const i of reportItems) {
           if (i.accepted === "refused") this._bs.refused = this._bs.refused.filter((r) => r.mkey !== i.mkey);
-          else this._bs.shared[i.mkey] = { id: i.reportId, works: i.works, at: now, v: SHARE_VERSION };
+          else this._bs.shared[i.mkey] = { id: i.reportId, works: i.works, at: now, v: SHARE_VERSION, r: 1 };
         }
         this._bs.snooze = null;
         this._saveBindingShares();
         this._renderBindingShareBanner();
         if (this._view === "table") this._renderTable();
-        dr.done = { count: reportItems.length, url, tooLong };
+        dr.done = { count: reportItems.length, url, tooLong, pretty };
         setTimeout(() => {
           dr.step = "done";
           this._renderBindingShareDone();
@@ -16214,7 +16350,21 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
         } catch (e) {
         }
       }
-      const textarea = this._q(".ep-cmd-share-json");
+      try {
+        const tmp = document.createElement("textarea");
+        tmp.value = text;
+        tmp.setAttribute("readonly", "");
+        tmp.style.cssText = "position:fixed;top:0;left:0;width:2em;height:2em;padding:0;border:0;opacity:0;";
+        document.body.appendChild(tmp);
+        tmp.focus();
+        tmp.select();
+        tmp.setSelectionRange(0, text.length);
+        const ok = document.execCommand("copy");
+        tmp.remove();
+        if (ok) return true;
+      } catch (e) {
+      }
+      const textarea = [...this._qa(".ep-cmd-share-json")].find((t) => t.offsetParent !== null);
       if (textarea) {
         try {
           textarea.focus();

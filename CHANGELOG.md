@@ -2,6 +2,24 @@
 
 All notable changes to ZHA Bindings Manager are documented here.
 
+## [1.18.3]
+
+Zigbee Network Manager gets the same, as 1.18.3b1 (beta).
+
+### Fixed
+
+- **Review takes one click.** Changing an answer redrew the whole list, which swallowed the next click, so *Review*
+  often needed pressing twice. Answers and ticks now update only what they change.
+- **A long report is copied reliably.** Over plain http the browser has no clipboard API, and the fallback tried to
+  copy from the JSON box that is folded away, so nothing was copied. It now copies from a temporary box the browser can
+  see. When a report is too long to fill in the issue, sharing is two clear steps: *1. Copy report* (it says
+  *Copied ✓*), then *2. Open GitHub issue*. If the browser refuses, it says so and opens the box to copy by hand.
+- **You can always get the report back.** The finished screen has *Copy again* and the report in a box, as well as
+  *Open the GitHub issue again*. The *Share scan* buttons for devices not in the database work the same way, and scan
+  progress no longer redraws buttons you're about to press.
+- **Bindings shared with 1.18.2 are offered once more**, in case the copy failed and they never reached GitHub. Your
+  answers are filled in and sharing again replaces them; *They went through* hides it for good.
+
 ## [1.18.2]
 
 Zigbee Network Manager gets the same, as 1.18.2b1 (beta).

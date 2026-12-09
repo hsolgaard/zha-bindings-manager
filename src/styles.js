@@ -181,6 +181,9 @@ a.btn { display:inline-block; text-decoration:none; }
 .bshare-odd { margin-top: 4px; color: var(--warning-color, #b26a00); font-size: 0.9em; }
 .bshare-needs { outline: 2px solid var(--warning-color, #ffa000); outline-offset: 1px; border-radius: 4px; }
 .bshare-missing { color: var(--warning-color, #b26a00); }
+.bshare-copy-failed { color: var(--warning-color, #b26a00); flex-basis: 100%; }
+.bshare-done-json { width: 100%; box-sizing: border-box; font-family: var(--code-font-family, monospace); font-size: 0.85em; }
+.bshare-done-copy { margin: 8px 0; }
 .bshare-summary { padding: 10px 12px; border-radius: 8px; background: rgba(3,169,244,0.08); margin: 8px 0; }
 .bs-change { margin-left: 6px; font-size: 0.85em; }
 .flow-known-mixed, .flow-result-info { background: rgba(3,169,244,0.12); }

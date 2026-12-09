@@ -61,7 +61,7 @@ describe("buildBindingReport", () => {
   });
 });
 
-import { bindingEntry, deviceSetup, quirkOf, answerSummary, contradiction, SHARE_VERSION } from "../src/binding-share.js";
+import { endpointFromUniqueId, bindingEntry, deviceSetup, quirkOf, answerSummary, contradiction, SHARE_VERSION } from "../src/binding-share.js";
 
 describe("each end's setup (1.18.0)", () => {
   const d = {
@@ -126,6 +126,29 @@ describe("each end's setup (1.18.0)", () => {
     expect(e.works).toBe(null);
     expect(e.source.settings).toEqual([]);
     expect(e.target.settings).toBeUndefined();
-    expect(SHARE_VERSION).toBe(2);
+    expect(SHARE_VERSION).toBe(3);
+  });
+});
+
+describe("settings per endpoint (1.18.2)", () => {
+  it("reads the endpoint from a ZHA unique id", () => {
+    expect(endpointFromUniqueId("98:32:68:ff:fe:06:8d:86-2-64529-detach_relay")).toBe(2);
+    expect(endpointFromUniqueId("98:32:68:ff:fe:06:8d:86-1")).toBe(1);
+    expect(endpointFromUniqueId("0x983268fffe068d86_detach_relay_l1_zigbee2mqtt")).toBe(null);
+  });
+  it("names each relay's setting by the integration's own name, with its endpoint", () => {
+    const d = { name: "ZB-Hall-Switch-Wall2", entities: [1, 2, 3].map((n) => ({ entity_id: `switch.hall_detach_${n}` })) };
+    const registry = Object.fromEntries([1, 2, 3].map((n) => [`switch.hall_detach_${n}`, { entity_category: "config", translation_key: "detach_relay_id" }]));
+    const states = Object.fromEntries([1, 2, 3].map((n) => [`switch.hall_detach_${n}`, { state: n === 3 ? "off" : "on", attributes: {} }]));
+    const entries = Object.fromEntries(
+      [1, 2, 3].map((n) => [`switch.hall_detach_${n}`, { original_name: `Detach relay ${n}`, translation_key: "detach_relay_id", unique_id: `98:32:68:ff:fe:06:8d:86-${n}-64529-detach_relay`, name: n === 2 ? "My hall thing" : null }])
+    );
+    const s = deviceSetup(d, { registry, states, entries });
+    expect(s.settings).toEqual([
+      { key: "detach_relay_id", label: "Detach relay 1", kind: "on_off", value: "on", endpoint: 1 },
+      { key: "detach_relay_id", label: "Detach relay 2", kind: "on_off", value: "on", endpoint: 2 },
+      { key: "detach_relay_id", label: "Detach relay 3", kind: "on_off", value: "off", endpoint: 3 },
+    ]);
+    expect(JSON.stringify(s)).not.toMatch(/hall thing|Hall-Switch/i);
   });
 });

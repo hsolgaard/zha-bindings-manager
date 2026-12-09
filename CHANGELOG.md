@@ -2,6 +2,19 @@
 
 All notable changes to ZHA Bindings Manager are documented here.
 
+## [1.18.2]
+
+Zigbee Network Manager gets the same, as 1.18.2b1 (beta).
+
+### Fixed
+
+- **Settings are shared with the relay or button they belong to.** On a device with a setting per relay (a SONOFF
+  ZBM5-3C has three Detach relay settings), 1.18.0 and 1.18.1 shared them all under one name with no endpoint, so the
+  database couldn't tell which applied to a binding. Each setting now carries its endpoint and Home Assistant's own
+  name for it ("Detach relay 2", read from the entity registry, never what you renamed it to), and a binding is
+  counted against the settings of the endpoint it uses. Bindings already shared are offered once more, with the
+  usual note that nothing is counted twice.
+
 ## [1.18.1]
 
 Zigbee Network Manager gets the same, as 1.18.1b1 (beta).

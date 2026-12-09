@@ -26,8 +26,10 @@ import { normIeee } from "./utils.js";
 
 export const WORKS = ["yes", "some", "no", "not_sure"];
 export const WORKS_TEXT = { yes: "Works", some: "Some of the time", no: "Doesn't work", not_sure: "Not sure", withdrawn: "Removed" };
-/** Report format: 2 adds each end's setup (quirk and settings). */
-export const SHARE_VERSION = 2;
+/** Report format: 2 adds each end's setup (quirk and settings); 3 (1.18.2)
+ *  adds the endpoint each setting belongs to. Earlier shares are offered
+ *  again once. */
+export const SHARE_VERSION = 3;
 
 const hex = (id) => `0x${Number(id).toString(16).padStart(4, "0")}`;
 
@@ -114,16 +116,25 @@ export function quirkOf(d) {
   return { name: name || null, builtin };
 }
 
+/** The endpoint in a ZHA entity's unique id ("<ieee>-<endpoint>-…"), or
+ *  null (Zigbee2MQTT, or a format we don't know). */
+export function endpointFromUniqueId(uid) {
+  const m = /^(?:[0-9a-f]{2}:){7}[0-9a-f]{2}-(\d{1,3})(?:-|$)/i.exec(String(uid || ""));
+  return m ? Number(m[1]) : null;
+}
+
 /**
  * A device's setup, for sharing with a binding: its quirk and every on/off
- * or choice setting Home Assistant shows under Configuration, with values.
- * `registry` = hass.entities, `states` = hass.states. A setting's name is
- * the integration's own (translation key, or the entity's name with the
- * device's name taken off); one the owner renamed is kept only by its key.
+ * or choice setting Home Assistant shows under Configuration, with values
+ * and (1.18.2) the endpoint each belongs to. `registry` = hass.entities,
+ * `states` = hass.states, `entries` = full entity registry entries
+ * (config/entity_registry/get_entries) by entity id, `devices` =
+ * hass.devices. A setting's name is the integration's own (the registry's
+ * original name, or the entity's name with the device's name taken off);
+ * one the owner renamed is kept only by its key.
  */
-export function deviceSetup(d, { registry = {}, states = {} } = {}) {
+export function deviceSetup(d, { registry = {}, states = {}, entries = {}, devices = {} } = {}) {
   const settings = [];
-  const deviceNames = [d && d.user_given_name, d && d.name_by_user, d && d.name, d && d.manufacturer && d.model ? `${d.manufacturer} ${d.model}` : null].filter(Boolean);
   for (const e of (d && d.entities) || []) {
     const id = e && e.entity_id;
     if (!id) continue;
@@ -134,23 +145,29 @@ export function deviceSetup(d, { registry = {}, states = {} } = {}) {
     const st = states[id];
     const value = st && st.state;
     if (!value || value === "unavailable" || value === "unknown") continue;
-    let label = "";
-    if (!reg.name) {
+    const full = entries[id] || null;
+    let label = full && full.original_name ? String(full.original_name) : "";
+    if (!label && !(full ? full.name : reg.name)) {
+      const dev = devices[(full && full.device_id) || reg.device_id] || {};
+      const deviceNames = [dev.name_by_user, dev.name, d && d.user_given_name, d && d.name_by_user, d && d.name].filter(Boolean);
       let fn = String((st.attributes && st.attributes.friendly_name) || "");
       for (const n of deviceNames) {
-        if (fn.toLowerCase().startsWith(String(n).toLowerCase())) {
-          fn = fn.slice(String(n).length).trim();
+        if (fn.toLowerCase().startsWith(String(n).toLowerCase() + " ")) {
+          label = fn.slice(String(n).length).trim();
           break;
         }
       }
-      label = fn;
     }
-    const key = reg.translation_key || slug(label);
+    const tk = (full && full.translation_key) || reg.translation_key;
+    const key = tk || slug(label);
     if (!key) continue;
-    settings.push({ key, label: label || humanise(reg.translation_key), kind: domain === "switch" ? "on_off" : "choice", value: String(value).slice(0, 40) });
+    const endpoint = full ? endpointFromUniqueId(full.unique_id) : null;
+    const s = { key, label: (label || humanise(tk)).slice(0, 60), kind: domain === "switch" ? "on_off" : "choice", value: String(value).slice(0, 40) };
+    if (endpoint != null) s.endpoint = endpoint;
+    settings.push(s);
   }
-  settings.sort((a, b) => a.key.localeCompare(b.key) || a.label.localeCompare(b.label));
-  return { quirk: quirkOf(d), settings: settings.slice(0, 30) };
+  settings.sort((a, b) => a.key.localeCompare(b.key) || (a.endpoint || 0) - (b.endpoint || 0) || a.label.localeCompare(b.label));
+  return { quirk: quirkOf(d), settings: settings.slice(0, 40) };
 }
 
 /** "9 work, 2 don't, 1 not sure" counts for the review. */

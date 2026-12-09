@@ -2230,8 +2230,8 @@ export class ZhaBindingMapCard extends HTMLElement {
       if (older && !(later && later.count >= older)) {
         el.innerHTML = `<div class="stale-row">
           <span>🔗 <strong>${older} binding${older === 1 ? "" : "s"} you shared before can now say what made ${older === 1 ? "it" : "them"} work.</strong>
-            ${PRODUCT.name} now records each device's quirk and settings (such as detach relay) with a binding. Sharing again adds that and
-            replaces your earlier answer: nothing is counted twice.</span>
+            ${PRODUCT.name} now records each device's quirk and settings (such as detach relay), with the relay or button each setting belongs to.
+            Sharing again adds that and replaces your earlier answer: nothing is counted twice.</span>
           <button class="btn btn-small btn-primary" id="btn-bshare-reshare">Share again…</button>
           <button class="btn btn-small" id="btn-bshare-reshare-later">Not now</button>
         </div>`;
@@ -2431,7 +2431,7 @@ export class ZhaBindingMapCard extends HTMLElement {
       ${
         dr.reshare
           ? `<div class="flow-result flow-result-info"><strong>Why we're asking again:</strong> ${PRODUCT.name} now records each device's setup with a binding
-        (its quirk and settings such as detach relay), so others can see what made it work. Sharing these again adds that, and replaces your
+        (its quirk, and settings such as detach relay with the relay or button each belongs to), so others can see what made it work. Sharing these again adds that, and replaces your
         earlier answers: nothing is counted twice.</div>`
           : ""
       }
@@ -2466,10 +2466,39 @@ export class ZhaBindingMapCard extends HTMLElement {
     };
     this._q("#bshare-all").addEventListener("click", () => setAll(true));
     this._q("#bshare-none").addEventListener("click", () => setAll(false));
-    this._q("#bshare-next").addEventListener("click", () => {
+    this._q("#bshare-next").addEventListener("click", async (ev) => {
+      ev.target.disabled = true;
+      ev.target.textContent = "Reading device settings…";
+      await this._bsLoadRegistry(dr.items.filter((i) => dr.include.get(i.mkey)));
+      if (this._bsDraft !== dr) return;
       dr.step = "review";
       this._renderBindingShare();
     });
+  }
+
+  /** Full entity registry entries for the settings of every device in the
+   *  bindings being shared (1.18.2): the integration's own name for each
+   *  setting ("Detach relay 2") and, for ZHA, its endpoint, from the
+   *  entity's unique id. Never the names the owner gave. */
+  async _bsLoadRegistry(items) {
+    const dr = this._bsDraft;
+    if (!dr || !this._hass) return;
+    const reg = this._hass.entities || {};
+    const ids = new Set();
+    for (const i of items)
+      for (const d of [i.source, i.target, ...(i.members || []).map((m) => m.device)])
+        for (const e of (d && d.entities) || []) {
+          const r = e && reg[e.entity_id];
+          if (r && r.entity_category === "config" && /^(switch|select)\./.test(e.entity_id)) ids.add(e.entity_id);
+        }
+    if (!ids.size) return;
+    try {
+      const res = await this._hass.callWS({ type: "config/entity_registry/get_entries", entity_ids: [...ids] });
+      dr.registryEntries = res || {};
+    } catch (err) {
+      console.warn("[ZHA Bindings Manager] couldn't read the entity registry; settings are shared without endpoints", err);
+      dr.registryEntries = {};
+    }
   }
 
   /** Devices in the bindings being shared that the database has no scan
@@ -2599,7 +2628,13 @@ export class ZhaBindingMapCard extends HTMLElement {
     const dr = this._bsDraft;
     const body = this._q("#dialog-body");
     const chosen = dr.items.filter((i) => dr.include.get(i.mkey));
-    const setupOf = (d) => deviceSetup(d, { registry: (this._hass && this._hass.entities) || {}, states: (this._hass && this._hass.states) || {} });
+    const setupOf = (d) =>
+      deviceSetup(d, {
+        registry: (this._hass && this._hass.entities) || {},
+        states: (this._hass && this._hass.states) || {},
+        entries: dr.registryEntries || {},
+        devices: (this._hass && this._hass.devices) || {},
+      });
     const reportItems = chosen.map((i) => ({
       ...i,
       reportId: (i.shared && i.shared.id) || (dr.ids && dr.ids.get(i.mkey)) || randomId(),

@@ -21,7 +21,7 @@
  * zha_toolkit MUST be installed (via HACS) and working for bind/unbind/scan
  * to function. See README.md for details.
  *
- * Version: 1.18.1
+ * Version: 1.18.2
  *
  * Copyright (C) 2026 Hans Solgaard
  * SPDX-License-Identifier: AGPL-3.0-only
@@ -116,7 +116,7 @@
     const has = systemsPresent(hass);
     return has.zha && has.zigbee2mqtt;
   }
-  var CARD_VERSION = "1.18.1";
+  var CARD_VERSION = "1.18.2";
   var BUILD_TAG = true ? "" : "";
   var GUIDE_URL = ZIGBEE_SYSTEM === "zigbee2mqtt" ? "https://lab.solgaard.uk/zigbee-network-manager/" : "https://lab.solgaard.uk/zha-bindings-manager/";
   var CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
@@ -6171,7 +6171,7 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
   // src/binding-share.js
   var WORKS = ["yes", "some", "no", "not_sure"];
   var WORKS_TEXT = { yes: "Works", some: "Some of the time", no: "Doesn't work", not_sure: "Not sure", withdrawn: "Removed" };
-  var SHARE_VERSION = 2;
+  var SHARE_VERSION = 3;
   var hex3 = (id) => `0x${Number(id).toString(16).padStart(4, "0")}`;
   function randomId2() {
     const a = new Uint8Array(8);
@@ -6233,9 +6233,12 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
     const builtin = /(^|\s)zhaquirks\./.test(ids2) ? true : /custom/i.test(ids2) ? false : null;
     return { name: name || null, builtin };
   }
-  function deviceSetup(d, { registry = {}, states = {} } = {}) {
+  function endpointFromUniqueId(uid) {
+    const m = /^(?:[0-9a-f]{2}:){7}[0-9a-f]{2}-(\d{1,3})(?:-|$)/i.exec(String(uid || ""));
+    return m ? Number(m[1]) : null;
+  }
+  function deviceSetup(d, { registry = {}, states = {}, entries = {}, devices = {} } = {}) {
     const settings = [];
-    const deviceNames = [d && d.user_given_name, d && d.name_by_user, d && d.name, d && d.manufacturer && d.model ? `${d.manufacturer} ${d.model}` : null].filter(Boolean);
     for (const e of d && d.entities || []) {
       const id = e && e.entity_id;
       if (!id) continue;
@@ -6246,23 +6249,29 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
       const st = states[id];
       const value = st && st.state;
       if (!value || value === "unavailable" || value === "unknown") continue;
-      let label = "";
-      if (!reg.name) {
+      const full = entries[id] || null;
+      let label = full && full.original_name ? String(full.original_name) : "";
+      if (!label && !(full ? full.name : reg.name)) {
+        const dev = devices[full && full.device_id || reg.device_id] || {};
+        const deviceNames = [dev.name_by_user, dev.name, d && d.user_given_name, d && d.name_by_user, d && d.name].filter(Boolean);
         let fn = String(st.attributes && st.attributes.friendly_name || "");
         for (const n of deviceNames) {
-          if (fn.toLowerCase().startsWith(String(n).toLowerCase())) {
-            fn = fn.slice(String(n).length).trim();
+          if (fn.toLowerCase().startsWith(String(n).toLowerCase() + " ")) {
+            label = fn.slice(String(n).length).trim();
             break;
           }
         }
-        label = fn;
       }
-      const key = reg.translation_key || slug(label);
+      const tk = full && full.translation_key || reg.translation_key;
+      const key = tk || slug(label);
       if (!key) continue;
-      settings.push({ key, label: label || humanise(reg.translation_key), kind: domain === "switch" ? "on_off" : "choice", value: String(value).slice(0, 40) });
+      const endpoint = full ? endpointFromUniqueId(full.unique_id) : null;
+      const s = { key, label: (label || humanise(tk)).slice(0, 60), kind: domain === "switch" ? "on_off" : "choice", value: String(value).slice(0, 40) };
+      if (endpoint != null) s.endpoint = endpoint;
+      settings.push(s);
     }
-    settings.sort((a, b) => a.key.localeCompare(b.key) || a.label.localeCompare(b.label));
-    return { quirk: quirkOf(d), settings: settings.slice(0, 30) };
+    settings.sort((a, b) => a.key.localeCompare(b.key) || (a.endpoint || 0) - (b.endpoint || 0) || a.label.localeCompare(b.label));
+    return { quirk: quirkOf(d), settings: settings.slice(0, 40) };
   }
   function answerSummary(items, answers) {
     const n = { yes: 0, some: 0, no: 0, not_sure: 0, withdrawn: 0, refused: 0 };
@@ -9063,8 +9072,8 @@ Cancel \u2014 keep using this browser only`
         if (older && !(later && later.count >= older)) {
           el.innerHTML = `<div class="stale-row">
           <span>\u{1F517} <strong>${older} binding${older === 1 ? "" : "s"} you shared before can now say what made ${older === 1 ? "it" : "them"} work.</strong>
-            ${PRODUCT.name} now records each device's quirk and settings (such as detach relay) with a binding. Sharing again adds that and
-            replaces your earlier answer: nothing is counted twice.</span>
+            ${PRODUCT.name} now records each device's quirk and settings (such as detach relay), with the relay or button each setting belongs to.
+            Sharing again adds that and replaces your earlier answer: nothing is counted twice.</span>
           <button class="btn btn-small btn-primary" id="btn-bshare-reshare">Share again\u2026</button>
           <button class="btn btn-small" id="btn-bshare-reshare-later">Not now</button>
         </div>`;
@@ -9226,7 +9235,7 @@ Cancel \u2014 keep using this browser only`
       const missing = dr.items.filter((i) => dr.include.get(i.mkey) && i.accepted !== "refused" && !dr.answers.get(i.mkey)).length;
       body.innerHTML = `<div class="flow">
       ${dr.reshare ? `<div class="flow-result flow-result-info"><strong>Why we're asking again:</strong> ${PRODUCT.name} now records each device's setup with a binding
-        (its quirk and settings such as detach relay), so others can see what made it work. Sharing these again adds that, and replaces your
+        (its quirk, and settings such as detach relay with the relay or button each belongs to), so others can see what made it work. Sharing these again adds that, and replaces your
         earlier answers: nothing is counted twice.</div>` : ""}
       <p>Each binding below is shared as the two devices' models and firmware, their quirk and settings, the clusters, whether the device
         accepted the binding, and your answer to <em>does it work?</em> <strong>No names, rooms or addresses.</strong> Pick an answer for each one:
@@ -9259,10 +9268,38 @@ Cancel \u2014 keep using this browser only`
       };
       this._q("#bshare-all").addEventListener("click", () => setAll(true));
       this._q("#bshare-none").addEventListener("click", () => setAll(false));
-      this._q("#bshare-next").addEventListener("click", () => {
+      this._q("#bshare-next").addEventListener("click", async (ev) => {
+        ev.target.disabled = true;
+        ev.target.textContent = "Reading device settings\u2026";
+        await this._bsLoadRegistry(dr.items.filter((i) => dr.include.get(i.mkey)));
+        if (this._bsDraft !== dr) return;
         dr.step = "review";
         this._renderBindingShare();
       });
+    }
+    /** Full entity registry entries for the settings of every device in the
+     *  bindings being shared (1.18.2): the integration's own name for each
+     *  setting ("Detach relay 2") and, for ZHA, its endpoint, from the
+     *  entity's unique id. Never the names the owner gave. */
+    async _bsLoadRegistry(items) {
+      const dr = this._bsDraft;
+      if (!dr || !this._hass) return;
+      const reg = this._hass.entities || {};
+      const ids2 = /* @__PURE__ */ new Set();
+      for (const i of items)
+        for (const d of [i.source, i.target, ...(i.members || []).map((m) => m.device)])
+          for (const e of d && d.entities || []) {
+            const r = e && reg[e.entity_id];
+            if (r && r.entity_category === "config" && /^(switch|select)\./.test(e.entity_id)) ids2.add(e.entity_id);
+          }
+      if (!ids2.size) return;
+      try {
+        const res = await this._hass.callWS({ type: "config/entity_registry/get_entries", entity_ids: [...ids2] });
+        dr.registryEntries = res || {};
+      } catch (err) {
+        console.warn("[ZHA Bindings Manager] couldn't read the entity registry; settings are shared without endpoints", err);
+        dr.registryEntries = {};
+      }
     }
     /** Devices in the bindings being shared that the database has no scan
      *  of: checked once per review, then the review re-renders with an offer
@@ -9377,7 +9414,12 @@ Cancel \u2014 keep using this browser only`
       const dr = this._bsDraft;
       const body = this._q("#dialog-body");
       const chosen = dr.items.filter((i) => dr.include.get(i.mkey));
-      const setupOf = (d) => deviceSetup(d, { registry: this._hass && this._hass.entities || {}, states: this._hass && this._hass.states || {} });
+      const setupOf = (d) => deviceSetup(d, {
+        registry: this._hass && this._hass.entities || {},
+        states: this._hass && this._hass.states || {},
+        entries: dr.registryEntries || {},
+        devices: this._hass && this._hass.devices || {}
+      });
       const reportItems = chosen.map((i) => ({
         ...i,
         reportId: i.shared && i.shared.id || dr.ids && dr.ids.get(i.mkey) || randomId2(),

@@ -218,6 +218,10 @@ a.db-miss { color: var(--info-color, #1976d2); }
 .bs-accepted { background: rgba(33,150,243,0.14); color: var(--primary-color, #03a9f4); }
 .bs-refused { background: rgba(255,179,0,0.2); color:#b26a00; }
 .bshare-table td { vertical-align: top; }
+/* Each answer sits on its binding's first line, with a line between bindings (1.18.5) */
+.bshare-table th { text-align: left; font-weight: 500; color: var(--secondary-text-color); font-size: 0.9em; padding-bottom: 2px; }
+.bshare-table tbody tr + tr td { border-top: 1px solid var(--divider-color, #e0e0e0); }
+.bshare-table td:last-child { white-space: nowrap; }
 .bshare-group { margin: 10px 0; }
 .capexp-bshare-line { margin: 6px 0; font-size: 0.9em; }
 .row-actions { white-space: nowrap; }

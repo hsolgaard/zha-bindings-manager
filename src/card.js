@@ -2481,7 +2481,7 @@ export class ZhaBindingMapCard extends HTMLElement {
     const rows = [...groups.entries()]
       .map(
         ([title, list]) => `<div class="bshare-group"><div class="drawer-section-title">${escapeHtml(title)}</div>
-        <table class="detail-table bshare-table">${list
+        <table class="detail-table bshare-table"><thead><tr><th></th><th>Binding</th><th></th><th>Does it work?</th></tr></thead><tbody>${list
           .map((i) => {
             const seen = i.seen && i.seen.presses ? `<div class="hint">Lost-binding watching: it followed ${i.seen.followed} of ${i.seen.presses} press${i.seen.presses === 1 ? "" : "es"}.</div>` : "";
             const selfBound = !!(i.target && i.source && normIeee(i.target.ieee) === normIeee(i.source.ieee));
@@ -2502,11 +2502,11 @@ export class ZhaBindingMapCard extends HTMLElement {
               <td>${
                 i.accepted === "refused"
                   ? ""
-                  : `<label class="muted">Does it work?</label> <select data-bs-works="${escapeHtml(i.mkey)}" class="bshare-ans bshare-ans-${escapeHtml(dr.answers.get(i.mkey) || "none")}${needs ? " bshare-needs" : ""}">${options(i)}</select>`
+                  : `<select aria-label="Does it work?" data-bs-works="${escapeHtml(i.mkey)}" class="bshare-ans bshare-ans-${escapeHtml(dr.answers.get(i.mkey) || "none")}${needs ? " bshare-needs" : ""}">${options(i)}</select>`
               }</td>
             </tr>`;
           })
-          .join("")}</table></div>`
+          .join("")}</tbody></table></div>`
       )
       .join("");
     const n = [...dr.include.values()].filter(Boolean).length;

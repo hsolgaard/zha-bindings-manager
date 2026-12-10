@@ -21,7 +21,7 @@
  * zha_toolkit MUST be installed (via HACS) and working for bind/unbind/scan
  * to function. See README.md for details.
  *
- * Version: 1.18.5
+ * Version: 1.18.6
  *
  * Copyright (C) 2026 Hans Solgaard
  * SPDX-License-Identifier: AGPL-3.0-only
@@ -116,7 +116,7 @@
     const has = systemsPresent(hass);
     return has.zha && has.zigbee2mqtt;
   }
-  var CARD_VERSION = "1.18.5";
+  var CARD_VERSION = "1.18.6";
   var BUILD_TAG = true ? "" : "";
   var GUIDE_URL = ZIGBEE_SYSTEM === "zigbee2mqtt" ? "https://lab.solgaard.uk/zigbee-network-manager/" : "https://lab.solgaard.uk/zha-bindings-manager/";
   var CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
@@ -5648,6 +5648,10 @@ a.db-miss { color: var(--info-color, #1976d2); }
 .bs-accepted { background: rgba(33,150,243,0.14); color: var(--primary-color, #03a9f4); }
 .bs-refused { background: rgba(255,179,0,0.2); color:#b26a00; }
 .bshare-table td { vertical-align: top; }
+/* Each answer sits on its binding's first line, with a line between bindings (1.18.5) */
+.bshare-table th { text-align: left; font-weight: 500; color: var(--secondary-text-color); font-size: 0.9em; padding-bottom: 2px; }
+.bshare-table tbody tr + tr td { border-top: 1px solid var(--divider-color, #e0e0e0); }
+.bshare-table td:last-child { white-space: nowrap; }
 .bshare-group { margin: 10px 0; }
 .capexp-bshare-line { margin: 6px 0; font-size: 0.9em; }
 .row-actions { white-space: nowrap; }
@@ -9307,7 +9311,7 @@ Cancel \u2014 keep using this browser only`
       };
       const rows = [...groups.entries()].map(
         ([title, list2]) => `<div class="bshare-group"><div class="drawer-section-title">${escapeHtml(title)}</div>
-        <table class="detail-table bshare-table">${list2.map((i) => {
+        <table class="detail-table bshare-table"><thead><tr><th></th><th>Binding</th><th></th><th>Does it work?</th></tr></thead><tbody>${list2.map((i) => {
           const seen = i.seen && i.seen.presses ? `<div class="hint">Lost-binding watching: it followed ${i.seen.followed} of ${i.seen.presses} press${i.seen.presses === 1 ? "" : "es"}.</div>` : "";
           const selfBound = !!(i.target && i.source && normIeee(i.target.ieee) === normIeee(i.source.ieee));
           const odd = i.accepted === "refused" ? null : contradiction(i.seen, dr.answers.get(i.mkey), selfBound);
@@ -9319,9 +9323,9 @@ Cancel \u2014 keep using this browser only`
               <td><strong>${escapeHtml(this._deviceLabel(i.source))}</strong> <span class="muted">(ep ${i.unit.sourceEndpoint})</span> \u2192 ${escapeHtml(this._bsTargetLabel(i))}
                 <div class="muted">${escapeHtml(i.unit.clusters.map((c) => clusterName(c)).join(", "))}${i.target ? ` \xB7 ${escapeHtml(modelOf(i.target))}` : ""}${i.shared ? ` \xB7 shared before (${escapeHtml(WORKS_TEXT[i.shared.works] || "")})` : ""}</div>${seen}${oddHtml}</td>
               <td>${evidence}</td>
-              <td>${i.accepted === "refused" ? "" : `<label class="muted">Does it work?</label> <select data-bs-works="${escapeHtml(i.mkey)}" class="bshare-ans bshare-ans-${escapeHtml(dr.answers.get(i.mkey) || "none")}${needs ? " bshare-needs" : ""}">${options(i)}</select>`}</td>
+              <td>${i.accepted === "refused" ? "" : `<select aria-label="Does it work?" data-bs-works="${escapeHtml(i.mkey)}" class="bshare-ans bshare-ans-${escapeHtml(dr.answers.get(i.mkey) || "none")}${needs ? " bshare-needs" : ""}">${options(i)}</select>`}</td>
             </tr>`;
-        }).join("")}</table></div>`
+        }).join("")}</tbody></table></div>`
       ).join("");
       const n = [...dr.include.values()].filter(Boolean).length;
       const missing = dr.items.filter((i) => dr.include.get(i.mkey) && i.accepted !== "refused" && !dr.answers.get(i.mkey)).length;

@@ -2,6 +2,15 @@
 
 All notable changes to ZHA Bindings Manager are documented here.
 
+## [1.18.6]
+
+Zigbee Network Manager gets the same, as 1.18.6b1 (beta).
+
+### Fixed
+
+- **Sharing bindings: each answer lines up with its binding.** *Does it work?* is now the column heading, so the answer
+  sits on the binding's first line, with a line between bindings.
+
 ## [1.18.5]
 
 Zigbee Network Manager gets the same, as 1.18.5b1 (beta).

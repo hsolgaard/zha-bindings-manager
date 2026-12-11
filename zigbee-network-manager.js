@@ -5,7 +5,7 @@
  * Talks to Zigbee2MQTT through Home Assistant's MQTT integration.
  * Dashboard YAML: `type: custom:zigbee-network-manager-card`
  *
- * Version: 1.18.6b1
+ * Version: 1.18.7b1
  *
  * Copyright (C) 2026 Hans Solgaard
  * SPDX-License-Identifier: AGPL-3.0-only
@@ -100,7 +100,7 @@
     const has = systemsPresent(hass);
     return has.zha && has.zigbee2mqtt;
   }
-  var CARD_VERSION = "1.18.6b1";
+  var CARD_VERSION = "1.18.7b1";
   var BUILD_TAG = true ? "" : "";
   var GUIDE_URL = ZIGBEE_SYSTEM === "zigbee2mqtt" ? "https://lab.solgaard.uk/zigbee-network-manager/" : "https://lab.solgaard.uk/zha-bindings-manager/";
   var CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
@@ -462,6 +462,13 @@
   }
   function hex4(n) {
     return `0x${Number(n).toString(16).padStart(4, "0")}`;
+  }
+  function isPlaceholderFirmware(v) {
+    return typeof v === "string" && /^\s*zigbee2mqtt\b/i.test(v);
+  }
+  function withRealFirmware(dev) {
+    if (!dev || !isPlaceholderFirmware(dev.sw_version)) return dev;
+    return { ...dev, sw_version: null };
   }
 
   // src/utils.js
@@ -11659,7 +11666,7 @@ Cancel \u2014 keep using this browser only`
     _haDeviceRegistryEntry(ieee) {
       if (!this._hass || !this._hass.devices) return null;
       const target = normIeee(ieee);
-      return Object.values(this._hass.devices).find((dev) => this._api.registryMatches(dev.identifiers, target)) || null;
+      return withRealFirmware(Object.values(this._hass.devices).find((dev) => this._api.registryMatches(dev.identifiers, target)) || null);
     }
     /** Device header info for the exploded view. Manufacturer, model,
      *  quirk_applied/quirk_class, power_source, area, availability come from

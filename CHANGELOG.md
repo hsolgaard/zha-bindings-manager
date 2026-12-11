@@ -2,6 +2,15 @@
 
 All notable changes to ZHA Bindings Manager are documented here.
 
+## [1.18.7b1] (Zigbee Network Manager only)
+
+### Fixed
+
+- **Firmware for devices that don't report their own version.** Zigbee2MQTT gives Home Assistant its own version
+  ("Zigbee2MQTT 2.14.4") as the version of any device that doesn't report a build of its own. That was shown, and
+  shared to the community database, as the device's firmware. It's now treated as unknown. ZHA Bindings Manager isn't
+  affected.
+
 ## [1.18.6]
 
 Zigbee Network Manager gets the same, as 1.18.6b1 (beta).

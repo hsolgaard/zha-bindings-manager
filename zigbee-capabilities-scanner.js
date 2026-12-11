@@ -463,6 +463,13 @@
   function hex4(n) {
     return `0x${Number(n).toString(16).padStart(4, "0")}`;
   }
+  function isPlaceholderFirmware(v) {
+    return typeof v === "string" && /^\s*zigbee2mqtt\b/i.test(v);
+  }
+  function withRealFirmware(dev) {
+    if (!dev || !isPlaceholderFirmware(dev.sw_version)) return dev;
+    return { ...dev, sw_version: null };
+  }
 
   // src/utils.js
   function parseClusterIdInput(raw) {
@@ -11659,7 +11666,7 @@ Cancel \u2014 keep using this browser only`
     _haDeviceRegistryEntry(ieee) {
       if (!this._hass || !this._hass.devices) return null;
       const target = normIeee(ieee);
-      return Object.values(this._hass.devices).find((dev) => this._api.registryMatches(dev.identifiers, target)) || null;
+      return withRealFirmware(Object.values(this._hass.devices).find((dev) => this._api.registryMatches(dev.identifiers, target)) || null);
     }
     /** Device header info for the exploded view. Manufacturer, model,
      *  quirk_applied/quirk_class, power_source, area, availability come from

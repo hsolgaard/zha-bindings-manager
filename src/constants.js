@@ -568,3 +568,16 @@ export function clusterColor(id) {
 export function hex4(n) {
   return `0x${Number(n).toString(16).padStart(4, "0")}`;
 }
+
+/** Zigbee2MQTT tells Home Assistant every device's version is
+ *  "Zigbee2MQTT 2.14.4" (its own version) when the device doesn't report a
+ *  build of its own. That isn't the device's firmware. */
+export function isPlaceholderFirmware(v) {
+  return typeof v === "string" && /^\s*zigbee2mqtt\b/i.test(v);
+}
+
+/** A device-registry entry with a placeholder version (above) taken out. */
+export function withRealFirmware(dev) {
+  if (!dev || !isPlaceholderFirmware(dev.sw_version)) return dev;
+  return { ...dev, sw_version: null };
+}

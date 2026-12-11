@@ -30,6 +30,7 @@ import {
   clusterName,
   clusterColor,
   hex4,
+  withRealFirmware,
 } from "./constants.js";
 import {
   parseClusterIdInput,
@@ -5255,7 +5256,8 @@ export class ZhaBindingMapCard extends HTMLElement {
   _haDeviceRegistryEntry(ieee) {
     if (!this._hass || !this._hass.devices) return null;
     const target = normIeee(ieee);
-    return Object.values(this._hass.devices).find((dev) => this._api.registryMatches(dev.identifiers, target)) || null;
+    // Zigbee2MQTT's own version in place of the device's is no firmware.
+    return withRealFirmware(Object.values(this._hass.devices).find((dev) => this._api.registryMatches(dev.identifiers, target)) || null);
   }
 
   /** Device header info for the exploded view. Manufacturer, model,

@@ -370,3 +370,16 @@ describe("Zigbee2MQTT backend with its integration", () => {
     expect(calls[1]).toMatchObject({ type: "zigbee_network_manager/watch_removed", bindings: [{ sourceIeee: PLUG, sourceEndpoint: 1, clusterIds: [6], isGroup: false, targetIeee: COORD, targetEndpoint: 1 }] });
   });
 });
+
+describe("Zigbee2MQTT's own version in place of a device's firmware", () => {
+  it("is not taken as the device's firmware", async () => {
+    const { isPlaceholderFirmware, withRealFirmware } = await import("../src/constants.js");
+    expect(isPlaceholderFirmware("Zigbee2MQTT 2.14.4")).toBe(true);
+    expect(isPlaceholderFirmware("0x00001007")).toBe(false);
+    expect(isPlaceholderFirmware(null)).toBe(false);
+    expect(withRealFirmware({ id: "a", sw_version: "Zigbee2MQTT 2.14.4" }).sw_version).toBe(null);
+    const real = { id: "b", sw_version: "1.0.7" };
+    expect(withRealFirmware(real)).toBe(real);
+    expect(withRealFirmware(null)).toBe(null);
+  });
+});

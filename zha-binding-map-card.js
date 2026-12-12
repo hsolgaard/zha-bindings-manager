@@ -21,7 +21,7 @@
  * zha_toolkit MUST be installed (via HACS) and working for bind/unbind/scan
  * to function. See README.md for details.
  *
- * Version: 1.18.6
+ * Version: 1.19.0
  *
  * Copyright (C) 2026 Hans Solgaard
  * SPDX-License-Identifier: AGPL-3.0-only
@@ -116,7 +116,7 @@
     const has = systemsPresent(hass);
     return has.zha && has.zigbee2mqtt;
   }
-  var CARD_VERSION = "1.18.6";
+  var CARD_VERSION = "1.19.0";
   var BUILD_TAG = true ? "" : "";
   var GUIDE_URL = ZIGBEE_SYSTEM === "zigbee2mqtt" ? "https://lab.solgaard.uk/zigbee-network-manager/" : "https://lab.solgaard.uk/zha-bindings-manager/";
   var CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
@@ -787,8 +787,8 @@
   }
   function timesTypical(row) {
     if (!row || row.typical == null || row.typical <= 0) return "";
-    const x = row.now / row.typical;
-    return x >= 2 ? `\xD7${Math.round(x)}` : "";
+    const x2 = row.now / row.typical;
+    return x2 >= 2 ? `\xD7${Math.round(x2)}` : "";
   }
   function interestingCounters(snapshot) {
     return (snapshot && snapshot.coordinator_counters || []).filter((c) => c && Number(c.value) > 0).sort((a, b) => b.value - a.value);
@@ -1618,17 +1618,17 @@
     const mfr = fc & 4 ? 2 : 0;
     return { global: (fc & 3) === 0, command: bytes[2 + mfr], payload: bytes.slice(3 + mfr) };
   }
-  function readValue(type, b, i) {
+  function readValue(type, b, i2) {
     const u = (n) => {
       let v = 0;
-      for (let k = n - 1; k >= 0; k--) v = v * 256 + b[i + k];
-      return [v, i + n];
+      for (let k = n - 1; k >= 0; k--) v = v * 256 + b[i2 + k];
+      return [v, i2 + n];
     };
     if (type === 66 || type === 65) {
-      const len = b[i];
-      if (len === 255) return [null, i + 1];
-      const str = String.fromCharCode(...b.slice(i + 1, i + 1 + len)).replace(/\0+$/, "");
-      return [str, i + 1 + len];
+      const len = b[i2];
+      if (len === 255) return [null, i2 + 1];
+      const str = String.fromCharCode(...b.slice(i2 + 1, i2 + 1 + len)).replace(/\0+$/, "");
+      return [str, i2 + 1 + len];
     }
     const sizes = { 8: 1, 16: 1, 24: 1, 32: 1, 48: 1, 9: 2, 25: 2, 33: 2, 49: 2, 34: 3, 35: 4, 27: 4, 40: 1, 41: 2, 43: 4 };
     if (sizes[type]) return u(sizes[type]);
@@ -1754,14 +1754,14 @@
       const ieee = z2mToIeee(e.ieee_address);
       const reg = this._registryEntry(ieee);
       const def = e.definition || {};
-      const named = e.friendly_name && e.friendly_name !== e.ieee_address ? e.friendly_name : null;
+      const named2 = e.friendly_name && e.friendly_name !== e.ieee_address ? e.friendly_name : null;
       return {
         ieee,
         nwk: e.network_address,
         manufacturer: e.manufacturer || def.vendor || "",
         model: e.model_id || def.model || "",
-        name: reg && (reg.name_by_user || reg.name) || named || e.ieee_address,
-        user_given_name: reg && reg.name_by_user || named,
+        name: reg && (reg.name_by_user || reg.name) || named2 || e.ieee_address,
+        user_given_name: reg && reg.name_by_user || named2,
         device_type: e.type,
         power_source: e.power_source || (e.type === "Coordinator" ? "Mains (single phase)" : ""),
         area_id: reg && reg.area_id || null,
@@ -2084,9 +2084,9 @@
         }
         const [complete, ...rest] = f.payload;
         let last = -1;
-        for (let i = 0; i + size <= rest.length; i += size) {
-          const id = rest[i] | rest[i + 1] << 8;
-          out.push(extended ? { id, access: rest[i + 3] } : { id });
+        for (let i2 = 0; i2 + size <= rest.length; i2 += size) {
+          const id = rest[i2] | rest[i2 + 1] << 8;
+          out.push(extended ? { id, access: rest[i2 + 3] } : { id });
           last = id;
         }
         if (complete === 1 || last < 0) break;
@@ -2099,16 +2099,16 @@
       const values = {};
       if (!f || f.command !== 1) return values;
       const b = f.payload;
-      let i = 0;
-      while (i + 3 <= b.length) {
-        const id = b[i] | b[i + 1] << 8;
-        const status = b[i + 2];
-        i += 3;
+      let i2 = 0;
+      while (i2 + 3 <= b.length) {
+        const id = b[i2] | b[i2 + 1] << 8;
+        const status = b[i2 + 2];
+        i2 += 3;
         if (status !== 0) continue;
-        const type = b[i++];
-        const [v, next] = readValue(type, b, i);
+        const type = b[i2++];
+        const [v, next] = readValue(type, b, i2);
         if (v !== void 0) values[id] = v;
-        i = next;
+        i2 = next;
       }
       return values;
     }
@@ -2130,7 +2130,7 @@
       }
       const own = await this.fetchClusters(ieee).catch(() => []);
       const ownName = (cid2) => {
-        const c = own.find((x) => x.id === cid2 && !/^0x/.test(x.name));
+        const c = own.find((x2) => x2.id === cid2 && !/^0x/.test(x2.name));
         return c ? c.name : this._nameOf(cid2);
       };
       for (const ep of eps) {
@@ -2691,7 +2691,7 @@
       });
     });
     return [...groups.entries()].map(([clusterId, g]) => {
-      const items = [...g.items].map(([k, name]) => ({ name, firmwareDependent: fwDependent.has(k) })).sort((x, y) => String(x.name).localeCompare(String(y.name)));
+      const items = [...g.items].map(([k, name]) => ({ name, firmwareDependent: fwDependent.has(k) })).sort((x2, y) => String(x2.name).localeCompare(String(y.name)));
       const label = capabilityOutcomePhrase(clusterId, g.clusterName, manufacturer);
       return {
         clusterId,
@@ -2937,16 +2937,16 @@
     const segsB = String(b).split(/[^0-9a-zA-Z]+/).filter(Boolean);
     if (!segsA.length || !segsB.length) return null;
     const len = Math.max(segsA.length, segsB.length);
-    for (let i = 0; i < len; i++) {
-      const x = segsA[i];
-      const y = segsB[i];
-      if (x === void 0) return -1;
+    for (let i2 = 0; i2 < len; i2++) {
+      const x2 = segsA[i2];
+      const y = segsB[i2];
+      if (x2 === void 0) return -1;
       if (y === void 0) return 1;
-      const nx = /^[0-9]+$/.test(x) ? Number(x) : null;
+      const nx = /^[0-9]+$/.test(x2) ? Number(x2) : null;
       const ny = /^[0-9]+$/.test(y) ? Number(y) : null;
       if (nx !== null && ny !== null) {
         if (nx !== ny) return nx < ny ? -1 : 1;
-      } else if (x !== y) {
+      } else if (x2 !== y) {
         return null;
       }
     }
@@ -3025,14 +3025,14 @@
   }
   function questionsFor(q, deviceType, use, { firmwareChanged = false } = {}) {
     return (q && q.questions || []).filter(
-      (x) => (x.types || []).includes(deviceType) && (!x.uses || !use || use === "other" || x.uses.includes(use)) && (!x.after_firmware_change || firmwareChanged)
+      (x2) => (x2.types || []).includes(deviceType) && (!x2.uses || !use || use === "other" || x2.uses.includes(use)) && (!x2.after_firmware_change || firmwareChanged)
     );
   }
   function formQuestions(q, deviceType, use, { firmwareChanged = false, battery = null, limit = 8 } = {}) {
     let list2 = questionsFor(q, deviceType, use, { firmwareChanged });
-    if (battery === false) list2 = list2.filter((x) => x.topic !== "battery");
-    const specific = list2.filter((x) => x.uses);
-    const general = list2.filter((x) => !x.uses);
+    if (battery === false) list2 = list2.filter((x2) => x2.topic !== "battery");
+    const specific = list2.filter((x2) => x2.uses);
+    const general = list2.filter((x2) => !x2.uses);
     const ordered = [...specific, ...general];
     return { main: ordered.slice(0, limit), more: ordered.slice(limit) };
   }
@@ -3048,7 +3048,7 @@
   }
   function buildRecord(q, device, firmware, draft, cardVersion, nowIso = (/* @__PURE__ */ new Date()).toISOString()) {
     const max = q && q.free_text_max || 280;
-    const applicable = new Set(questionsFor(q, draft.deviceType, draft.use, { firmwareChanged: !!draft.firmwareChanged }).map((x) => x.id));
+    const applicable = new Set(questionsFor(q, draft.deviceType, draft.use, { firmwareChanged: !!draft.firmwareChanged }).map((x2) => x2.id));
     const answers = {};
     const other = {};
     for (const [qid, aid] of Object.entries(draft.answers || {})) {
@@ -3127,14 +3127,14 @@
     const allUses = Object.values(q && q.use && q.use.answers_by_type || {}).flat();
     return Object.entries(fwEntry.by_use || {}).sort((a, b) => b[1].count - a[1].count).map(([use, u]) => {
       const ratingCount = Object.values(u.ratings || {}).reduce((a, b) => a + b, 0);
-      const questions = (q && q.questions || []).filter((x) => u.answers && u.answers[x.id]).map((x) => {
-        const counts = Object.entries(u.answers[x.id]).sort((a, b) => b[1] - a[1]);
+      const questions = (q && q.questions || []).filter((x2) => u.answers && u.answers[x2.id]).map((x2) => {
+        const counts = Object.entries(u.answers[x2.id]).sort((a, b) => b[1] - a[1]);
         const n = counts.reduce((a, [, c]) => a + c, 0);
         return {
-          id: x.id,
-          text: x.text,
+          id: x2.id,
+          text: x2.text,
           n,
-          answers: counts.map(([aid, c]) => ({ label: aid === "other" ? (x.other_label || "Other").replace(/\s*\(tell us\)/i, "") : labelOf(x.answers, aid), count: c }))
+          answers: counts.map(([aid, c]) => ({ label: aid === "other" ? (x2.other_label || "Other").replace(/\s*\(tell us\)/i, "") : labelOf(x2.answers, aid), count: c }))
         };
       });
       return {
@@ -3150,7 +3150,7 @@
     });
   }
   function answerCountsText(question) {
-    return question.answers.map((a, i) => i === 0 ? `${a.count} of ${question.n}: ${a.label}` : `${a.count}: ${a.label}`).join(" \xB7 ");
+    return question.answers.map((a, i2) => i2 === 0 ? `${a.count} of ${question.n}: ${a.label}` : `${a.count}: ${a.label}`).join(" \xB7 ");
   }
   var TTL = 6 * 60 * 60 * 1e3;
   var _memory = {};
@@ -3239,11 +3239,11 @@
     failed: "\u274C failed"
   };
   function defaultSelection(plan) {
-    return new Set((plan && plan.items || []).filter((i) => i.ok !== false && i.new_ep != null).map((i) => i.id));
+    return new Set((plan && plan.items || []).filter((i2) => i2.ok !== false && i2.new_ep != null).map((i2) => i2.id));
   }
   function runSummary(results) {
     const v = Object.values(results || {});
-    const n = (s) => v.filter((x) => x === s).length;
+    const n = (s) => v.filter((x2) => x2 === s).length;
     const parts = [];
     if (n("confirmed") + n("added")) parts.push(`${n("confirmed") + n("added")} copied and confirmed`);
     if (n("waiting")) parts.push(`${n("waiting")} waiting for a button press on a battery device (they go on automatically when it wakes up)`);
@@ -3696,16 +3696,659 @@
     }
   };
 
+  // node_modules/fflate/esm/browser.js
+  var u8 = Uint8Array;
+  var u16 = Uint16Array;
+  var i32 = Int32Array;
+  var fleb = new u8([
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    1,
+    1,
+    1,
+    2,
+    2,
+    2,
+    2,
+    3,
+    3,
+    3,
+    3,
+    4,
+    4,
+    4,
+    4,
+    5,
+    5,
+    5,
+    5,
+    0,
+    /* unused */
+    0,
+    0,
+    /* impossible */
+    0
+  ]);
+  var fdeb = new u8([
+    0,
+    0,
+    0,
+    0,
+    1,
+    1,
+    2,
+    2,
+    3,
+    3,
+    4,
+    4,
+    5,
+    5,
+    6,
+    6,
+    7,
+    7,
+    8,
+    8,
+    9,
+    9,
+    10,
+    10,
+    11,
+    11,
+    12,
+    12,
+    13,
+    13,
+    /* unused */
+    0,
+    0
+  ]);
+  var clim = new u8([16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]);
+  var freb = function(eb, start) {
+    var b = new u16(31);
+    for (var i2 = 0; i2 < 31; ++i2) {
+      b[i2] = start += 1 << eb[i2 - 1];
+    }
+    var r = new i32(b[30]);
+    for (var i2 = 1; i2 < 30; ++i2) {
+      for (var j = b[i2]; j < b[i2 + 1]; ++j) {
+        r[j] = j - b[i2] << 5 | i2;
+      }
+    }
+    return { b, r };
+  };
+  var _a = freb(fleb, 2);
+  var fl = _a.b;
+  var revfl = _a.r;
+  fl[28] = 258, revfl[258] = 28;
+  var _b = freb(fdeb, 0);
+  var fd = _b.b;
+  var revfd = _b.r;
+  var rev = new u16(32768);
+  for (i = 0; i < 32768; ++i) {
+    x = (i & 43690) >> 1 | (i & 21845) << 1;
+    x = (x & 52428) >> 2 | (x & 13107) << 2;
+    x = (x & 61680) >> 4 | (x & 3855) << 4;
+    rev[i] = ((x & 65280) >> 8 | (x & 255) << 8) >> 1;
+  }
+  var x;
+  var i;
+  var hMap = (function(cd, mb, r) {
+    var s = cd.length;
+    var i2 = 0;
+    var l = new u16(mb);
+    for (; i2 < s; ++i2) {
+      if (cd[i2])
+        ++l[cd[i2] - 1];
+    }
+    var le = new u16(mb);
+    for (i2 = 1; i2 < mb; ++i2) {
+      le[i2] = le[i2 - 1] + l[i2 - 1] << 1;
+    }
+    var co;
+    if (r) {
+      co = new u16(1 << mb);
+      var rvb = 15 - mb;
+      for (i2 = 0; i2 < s; ++i2) {
+        if (cd[i2]) {
+          var sv = i2 << 4 | cd[i2];
+          var r_1 = mb - cd[i2];
+          var v = le[cd[i2] - 1]++ << r_1;
+          for (var m = v | (1 << r_1) - 1; v <= m; ++v) {
+            co[rev[v] >> rvb] = sv;
+          }
+        }
+      }
+    } else {
+      co = new u16(s);
+      for (i2 = 0; i2 < s; ++i2) {
+        if (cd[i2]) {
+          co[i2] = rev[le[cd[i2] - 1]++] >> 15 - cd[i2];
+        }
+      }
+    }
+    return co;
+  });
+  var flt = new u8(288);
+  for (i = 0; i < 144; ++i)
+    flt[i] = 8;
+  var i;
+  for (i = 144; i < 256; ++i)
+    flt[i] = 9;
+  var i;
+  for (i = 256; i < 280; ++i)
+    flt[i] = 7;
+  var i;
+  for (i = 280; i < 288; ++i)
+    flt[i] = 8;
+  var i;
+  var fdt = new u8(32);
+  for (i = 0; i < 32; ++i)
+    fdt[i] = 5;
+  var i;
+  var flm = /* @__PURE__ */ hMap(flt, 9, 0);
+  var fdm = /* @__PURE__ */ hMap(fdt, 5, 0);
+  var shft = function(p) {
+    return (p + 7) / 8 | 0;
+  };
+  var slc = function(v, s, e) {
+    if (s == null || s < 0)
+      s = 0;
+    if (e == null || e > v.length)
+      e = v.length;
+    return new u8(v.subarray(s, e));
+  };
+  var wbits = function(d, p, v) {
+    v <<= p & 7;
+    var o = p / 8 | 0;
+    d[o] |= v;
+    d[o + 1] |= v >> 8;
+  };
+  var wbits16 = function(d, p, v) {
+    v <<= p & 7;
+    var o = p / 8 | 0;
+    d[o] |= v;
+    d[o + 1] |= v >> 8;
+    d[o + 2] |= v >> 16;
+  };
+  var hTree = function(d, mb) {
+    var t = [];
+    for (var i2 = 0; i2 < d.length; ++i2) {
+      if (d[i2])
+        t.push({ s: i2, f: d[i2] });
+    }
+    var s = t.length;
+    var t2 = t.slice();
+    if (s <= 1) {
+      var c = s && t[0].s;
+      var v = new u8(c + 1);
+      v[c] = 1;
+      return { t: v, l: 1 };
+    }
+    t.sort(function(a, b) {
+      return a.f - b.f;
+    });
+    t.push({ s: -1, f: 25001 });
+    var l = t[0], r = t[1], i0 = 0, i1 = 1, i22 = 2;
+    t[0] = { s: -1, f: l.f + r.f, l, r };
+    while (i1 != s - 1) {
+      l = t[t[i0].f < t[i22].f ? i0++ : i22++];
+      r = t[i0 != i1 && t[i0].f < t[i22].f ? i0++ : i22++];
+      t[i1++] = { s: -1, f: l.f + r.f, l, r };
+    }
+    var maxSym = t2[0].s;
+    for (var i2 = 1; i2 < s; ++i2) {
+      if (t2[i2].s > maxSym)
+        maxSym = t2[i2].s;
+    }
+    var tr = new u16(maxSym + 1);
+    var mbt = ln(t[i1 - 1], tr, 0);
+    if (mbt > mb) {
+      var i2 = 0, dt = 0;
+      var lft = mbt - mb, cst = 1 << lft;
+      t2.sort(function(a, b) {
+        return tr[b.s] - tr[a.s] || a.f - b.f;
+      });
+      for (; i2 < s; ++i2) {
+        var i2_1 = t2[i2].s;
+        if (tr[i2_1] > mb) {
+          dt += cst - (1 << mbt - tr[i2_1]);
+          tr[i2_1] = mb;
+        } else
+          break;
+      }
+      dt >>= lft;
+      while (dt > 0) {
+        var i2_2 = t2[i2].s;
+        if (tr[i2_2] < mb)
+          dt -= 1 << mb - tr[i2_2]++ - 1;
+        else
+          ++i2;
+      }
+      for (; i2 >= 0 && dt; --i2) {
+        var i2_3 = t2[i2].s;
+        if (tr[i2_3] == mb) {
+          --tr[i2_3];
+          ++dt;
+        }
+      }
+      mbt = mb;
+    }
+    return { t: new u8(tr), l: mbt };
+  };
+  var ln = function(n, l, d) {
+    return n.s == -1 ? Math.max(ln(n.l, l, d + 1), ln(n.r, l, d + 1)) : l[n.s] = d;
+  };
+  var lc = function(c) {
+    var s = c.length;
+    while (s && !c[--s])
+      ;
+    var cl = new u16(++s);
+    var cli = 0, cln = c[0], cls = 1;
+    var w = function(v) {
+      cl[cli++] = v;
+    };
+    for (var i2 = 1; i2 <= s; ++i2) {
+      if (c[i2] == cln && i2 != s)
+        ++cls;
+      else {
+        if (!cln && cls > 2) {
+          for (; cls > 138; cls -= 138)
+            w(32754);
+          if (cls > 2) {
+            w(cls > 10 ? cls - 11 << 5 | 28690 : cls - 3 << 5 | 12305);
+            cls = 0;
+          }
+        } else if (cls > 3) {
+          w(cln), --cls;
+          for (; cls > 6; cls -= 6)
+            w(8304);
+          if (cls > 2)
+            w(cls - 3 << 5 | 8208), cls = 0;
+        }
+        while (cls--)
+          w(cln);
+        cls = 1;
+        cln = c[i2];
+      }
+    }
+    return { c: cl.subarray(0, cli), n: s };
+  };
+  var clen = function(cf, cl) {
+    var l = 0;
+    for (var i2 = 0; i2 < cl.length; ++i2)
+      l += cf[i2] * cl[i2];
+    return l;
+  };
+  var wfblk = function(out, pos, dat) {
+    var s = dat.length;
+    var o = shft(pos + 2);
+    out[o] = s;
+    out[o + 1] = s >> 8;
+    out[o + 2] = out[o] ^ 255;
+    out[o + 3] = out[o + 1] ^ 255;
+    for (var i2 = 0; i2 < s; ++i2)
+      out[o + i2 + 4] = dat[i2];
+    return (o + 4 + s) * 8;
+  };
+  var wblk = function(dat, out, final, syms, lf, df, eb, li, bs, bl, p) {
+    wbits(out, p++, final);
+    ++lf[256];
+    var _a2 = hTree(lf, 15), dlt = _a2.t, mlb = _a2.l;
+    var _b2 = hTree(df, 15), ddt = _b2.t, mdb = _b2.l;
+    var _c = lc(dlt), lclt = _c.c, nlc = _c.n;
+    var _d = lc(ddt), lcdt = _d.c, ndc = _d.n;
+    var lcfreq = new u16(19);
+    for (var i2 = 0; i2 < lclt.length; ++i2)
+      ++lcfreq[lclt[i2] & 31];
+    for (var i2 = 0; i2 < lcdt.length; ++i2)
+      ++lcfreq[lcdt[i2] & 31];
+    var _e = hTree(lcfreq, 7), lct = _e.t, mlcb = _e.l;
+    var nlcc = 19;
+    for (; nlcc > 4 && !lct[clim[nlcc - 1]]; --nlcc)
+      ;
+    var flen = bl + 5 << 3;
+    var ftlen = clen(lf, flt) + clen(df, fdt) + eb;
+    var dtlen = clen(lf, dlt) + clen(df, ddt) + eb + 14 + 3 * nlcc + clen(lcfreq, lct) + 2 * lcfreq[16] + 3 * lcfreq[17] + 7 * lcfreq[18];
+    if (bs >= 0 && flen <= ftlen && flen <= dtlen)
+      return wfblk(out, p, dat.subarray(bs, bs + bl));
+    var lm, ll, dm, dl;
+    wbits(out, p, 1 + (dtlen < ftlen)), p += 2;
+    if (dtlen < ftlen) {
+      lm = hMap(dlt, mlb, 0), ll = dlt, dm = hMap(ddt, mdb, 0), dl = ddt;
+      var llm = hMap(lct, mlcb, 0);
+      wbits(out, p, nlc - 257);
+      wbits(out, p + 5, ndc - 1);
+      wbits(out, p + 10, nlcc - 4);
+      p += 14;
+      for (var i2 = 0; i2 < nlcc; ++i2)
+        wbits(out, p + 3 * i2, lct[clim[i2]]);
+      p += 3 * nlcc;
+      var lcts = [lclt, lcdt];
+      for (var it = 0; it < 2; ++it) {
+        var clct = lcts[it];
+        for (var i2 = 0; i2 < clct.length; ++i2) {
+          var len = clct[i2] & 31;
+          wbits(out, p, llm[len]), p += lct[len];
+          if (len > 15)
+            wbits(out, p, clct[i2] >> 5 & 127), p += clct[i2] >> 12;
+        }
+      }
+    } else {
+      lm = flm, ll = flt, dm = fdm, dl = fdt;
+    }
+    for (var i2 = 0; i2 < li; ++i2) {
+      var sym = syms[i2];
+      if (sym > 255) {
+        var len = sym >> 18 & 31;
+        wbits16(out, p, lm[len + 257]), p += ll[len + 257];
+        if (len > 7)
+          wbits(out, p, sym >> 23 & 31), p += fleb[len];
+        var dst = sym & 31;
+        wbits16(out, p, dm[dst]), p += dl[dst];
+        if (dst > 3)
+          wbits16(out, p, sym >> 5 & 8191), p += fdeb[dst];
+      } else {
+        wbits16(out, p, lm[sym]), p += ll[sym];
+      }
+    }
+    wbits16(out, p, lm[256]);
+    return p + ll[256];
+  };
+  var deo = /* @__PURE__ */ new i32([65540, 131080, 131088, 131104, 262176, 1048704, 1048832, 2114560, 2117632]);
+  var et = /* @__PURE__ */ new u8(0);
+  var dflt = function(dat, lvl, plvl, pre, post, st) {
+    var s = st.z == null ? dat.length : st.z;
+    var o = new u8(pre + s + 5 * (1 + Math.ceil(s / 7e3)) + post);
+    var w = o.subarray(pre, o.length - post);
+    var lst = st.l;
+    var pos = (st.r || 0) & 7, wi = st.w || 0;
+    if (lvl) {
+      if (pos)
+        w[0] = st.r >> 3;
+      var opt = deo[lvl - 1];
+      var n = opt >> 13, c = opt & 8191;
+      var msk_1 = (1 << plvl) - 1;
+      var prev = st.p || new u16(32768), head = st.h || new u16(msk_1 + 1);
+      var bs1_1 = Math.ceil(plvl / 3), bs2_1 = 2 * bs1_1;
+      var hsh = function(i3) {
+        return (dat[i3] ^ dat[i3 + 1] << bs1_1 ^ dat[i3 + 2] << bs2_1) & msk_1;
+      };
+      var syms = new i32(25e3);
+      var lf = new u16(288), df = new u16(32);
+      var lc_1 = 0, eb = 0, i2 = st.i || 0, li = 0, bs = wi;
+      for (; i2 + 2 < s; ++i2) {
+        var hv = hsh(i2);
+        var imod = i2 & 32767, pimod = head[hv];
+        prev[imod] = pimod;
+        head[hv] = imod;
+        if (wi <= i2) {
+          var rem = s - i2;
+          if ((lc_1 > 7e3 || li > 24576) && (rem > 423 || !lst)) {
+            pos = wblk(dat, w, 0, syms, lf, df, eb, li, bs, i2 - bs, pos);
+            li = lc_1 = eb = 0, bs = i2;
+            for (var j = 0; j < 286; ++j)
+              lf[j] = 0;
+            for (var j = 0; j < 30; ++j)
+              df[j] = 0;
+          }
+          var l = 2, d = 0, ch_1 = c, dif = imod - pimod & 32767;
+          if (rem > 2 && hv == hsh(i2 - dif)) {
+            var maxn = Math.min(n, rem) - 1;
+            var maxd = Math.min(32767, i2);
+            var ml = Math.min(258, rem);
+            while (dif <= maxd && --ch_1 && imod != pimod) {
+              if (dat[i2 + l] == dat[i2 + l - dif]) {
+                var nl = 0;
+                for (; nl < ml && dat[i2 + nl] == dat[i2 + nl - dif]; ++nl)
+                  ;
+                if (nl > l) {
+                  l = nl, d = dif;
+                  if (nl > maxn)
+                    break;
+                  var mmd = Math.min(dif, nl - 2);
+                  var md = 0;
+                  for (var j = 0; j < mmd; ++j) {
+                    var ti = i2 - dif + j & 32767;
+                    var pti = prev[ti];
+                    var cd = ti - pti & 32767;
+                    if (cd > md)
+                      md = cd, pimod = ti;
+                  }
+                }
+              }
+              imod = pimod, pimod = prev[imod];
+              dif += imod - pimod & 32767;
+            }
+          }
+          if (d) {
+            syms[li++] = 268435456 | revfl[l] << 18 | revfd[d];
+            var lin = revfl[l] & 31, din = revfd[d] & 31;
+            eb += fleb[lin] + fdeb[din];
+            ++lf[257 + lin];
+            ++df[din];
+            wi = i2 + l;
+            ++lc_1;
+          } else {
+            syms[li++] = dat[i2];
+            ++lf[dat[i2]];
+          }
+        }
+      }
+      for (i2 = Math.max(i2, wi); i2 < s; ++i2) {
+        syms[li++] = dat[i2];
+        ++lf[dat[i2]];
+      }
+      pos = wblk(dat, w, lst, syms, lf, df, eb, li, bs, i2 - bs, pos);
+      if (!lst) {
+        st.r = pos & 7 | w[pos / 8 | 0] << 3;
+        pos -= 7;
+        st.h = head, st.p = prev, st.i = i2;
+      }
+    } else {
+      var z = Math.max(s, wi + lst);
+      for (var i2 = wi; i2 < z; i2 += 65535) {
+        var e = i2 + 65535;
+        if (e >= s) {
+          w[pos / 8 | 0] = lst;
+          e = s;
+        }
+        pos = wfblk(w, pos + 1, dat.subarray(i2, e));
+      }
+      st.i = s;
+    }
+    return slc(o, 0, pre + shft(pos) + post);
+  };
+  var dopt = function(dat, opt, pre, post, st) {
+    if (!st) {
+      st = { l: 1 };
+      if (opt.dictionary) {
+        var dict = opt.dictionary.subarray(-32768);
+        var newDat = new u8(dict.length + dat.length);
+        newDat.set(dict);
+        newDat.set(dat, dict.length);
+        dat = newDat;
+        st.w = dict.length;
+      }
+    }
+    return dflt(dat, opt.level == null ? 6 : opt.level, opt.mem == null ? st.l ? Math.ceil(Math.max(8, Math.min(13, Math.log(dat.length))) * 1.5) : 20 : 12 + opt.mem, pre, post, st);
+  };
+  function deflateSync(data, opts) {
+    return dopt(data, opts || {}, 0, 0);
+  }
+  var te = typeof TextEncoder != "undefined" && /* @__PURE__ */ new TextEncoder();
+  var td = typeof TextDecoder != "undefined" && /* @__PURE__ */ new TextDecoder();
+  var tds = 0;
+  try {
+    td.decode(et, { stream: true });
+    tds = 1;
+  } catch (e) {
+  }
+  function strToU8(str, latin1) {
+    if (latin1) {
+      var ar_1 = new u8(str.length);
+      for (var i2 = 0; i2 < str.length; ++i2)
+        ar_1[i2] = str.charCodeAt(i2);
+      return ar_1;
+    }
+    if (te)
+      return te.encode(str);
+    var l = str.length;
+    var ar = new u8(str.length + (str.length >> 1));
+    var ai = 0;
+    var w = function(v) {
+      ar[ai++] = v;
+    };
+    for (var i2 = 0; i2 < l; ++i2) {
+      if (ai + 5 > ar.length) {
+        var n = new u8(ai + 8 + (l - i2 << 1));
+        n.set(ar);
+        ar = n;
+      }
+      var c = str.charCodeAt(i2);
+      if (c < 128 || latin1)
+        w(c);
+      else if (c < 2048)
+        w(192 | c >> 6), w(128 | c & 63);
+      else if (c > 55295 && c < 57344)
+        c = 65536 + ((c & 1023) << 10) | str.charCodeAt(++i2) & 1023, w(240 | c >> 18), w(128 | c >> 12 & 63), w(128 | c >> 6 & 63), w(128 | c & 63);
+      else
+        w(224 | c >> 12), w(128 | c >> 6 & 63), w(128 | c & 63);
+    }
+    return slc(ar, 0, ai);
+  }
+
+  // src/share-payload.js
+  var URL_LIMIT = 6e3;
+  var ENCODED_FENCE = "zcd-deflate";
+  var CHECK_PAGE = "https://zigbee.solgaard.uk/check.html";
+  var NEVER_INCLUDED = "device, room or area names, IEEE or network addresses, entity IDs, or anything that identifies your home";
+  function encodeRecord(record) {
+    const bytes = deflateSync(strToU8(JSON.stringify(record)), { level: 9 });
+    let bin = "";
+    for (let i2 = 0; i2 < bytes.length; i2 += 32768) bin += String.fromCharCode.apply(null, bytes.subarray(i2, i2 + 32768));
+    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+  var plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+  var named = (m) => [m && m.manufacturer, m && m.model].filter(Boolean).join(" ") || "Unknown device";
+  function shareSummary(record) {
+    const r = record || {};
+    const items = [];
+    if (r.kind === "network_report") {
+      const n = r.network || {};
+      const devices = (r.devices || []).length;
+      const changed = (r.devices || []).filter((d) => d.address_changes).length;
+      items.push(
+        `${plural(devices, "device")} (${plural(n.routers || 0, "router")}, ${plural(n.end_devices || 0, "end device")}): make, model, firmware, power source and role. Devices are numbered d1, d2\u2026 instead of named.`
+      );
+      items.push(`${plural(changed, "device")} with address changes, as hours since recording started (no dates or times of day).`);
+      items.push(`${plural((r.pairs || []).length, "remote and light pair")} with press counts, and ${plural((r.misses || []).length, "missed press", "missed presses")}.`);
+      if (r.period && r.period.days) items.push(`Recorded over ${r.period.days} days.`);
+    } else if (r.kind === "binding_report") {
+      const b = r.bindings || [];
+      const count = (w) => b.filter((x2) => x2.works === w).length;
+      const answers = [
+        count("yes") && `${count("yes")} work`,
+        count("some") && `${count("some")} some of the time`,
+        count("no") && `${count("no")} don't work`,
+        count("not_sure") && `${count("not_sure")} not sure`,
+        b.filter((x2) => x2.withdrawn).length && `${b.filter((x2) => x2.withdrawn).length} to remove`
+      ].filter(Boolean);
+      items.push(`${plural(b.length, "binding")}: the make, model and firmware at each end, the endpoints and clusters, and whether the device accepted it.`);
+      if (answers.length) items.push(`Your answers on whether they work: ${answers.join(", ")}.`);
+      if (b.some((x2) => [x2.source, x2.target].some((e) => e && (e.quirk || (e.settings || []).length))))
+        items.push("Each device's setup: the quirk loaded for it and which Configuration settings it has, by the integration's own names.");
+      if (b.some((x2) => x2.seen)) items.push("Press counts from lost-binding watching, where they were recorded.");
+    } else if (r.endpoints) {
+      const id = r.identity || {};
+      const fw2 = id.sw_build_id || id.registry_firmware;
+      const scanned = r.endpoints.filter((e) => e.scanned).length;
+      items.push(`${named(r)}${fw2 ? `, firmware ${fw2}` : ""}.`);
+      items.push(
+        scanned === r.endpoints.length ? `${plural(r.endpoints.length, "endpoint")} with the clusters, commands and attributes the device supports.` : `${plural(r.endpoints.length, "endpoint")}: ${scanned} with the commands checked, the rest with the clusters the device declares.`
+      );
+      if (r.device) items.push("Its role (router or end device), power source, manufacturer code and the quirk in use.");
+      const ob = r.observed || {};
+      if (ob.bindings)
+        items.push(`Its binding table, summarised: ${plural(ob.bindings.count || 0, "binding")}, the kind of target and the models it's bound to (never which device).`);
+      if (ob.update_server) items.push("Where it gets firmware updates from: the coordinator, or another device's model.");
+    } else {
+      items.push("The details shown in full below.");
+    }
+    if (r.environment)
+      items.push(
+        `Your setup: ${r.environment.system === "zigbee2mqtt" ? "Zigbee2MQTT" : "Home Assistant"} and card versions, and the coordinator's model and firmware.`
+      );
+    if (r.installation_id) items.push("An installation ID: a random code made once for this Home Assistant, so submissions from the same home can be grouped. It doesn't identify you.");
+    return { items, never: NEVER_INCLUDED };
+  }
+  function issueRequest({ title, labels, record, intro = `Shared from ${PRODUCT.name}.` }) {
+    const base = `https://github.com/${CAPABILITY_DB_REPO}/issues/new?title=${encodeURIComponent(title)}${labels ? `&labels=${encodeURIComponent(labels)}` : ""}`;
+    const pretty = "```json\n" + JSON.stringify(record, null, 2) + "\n```";
+    const summary = shareSummary(record);
+    const withBody = (text2) => `${base}&body=${encodeURIComponent(text2)}`;
+    const plain = withBody(`${intro}
+
+\`\`\`json
+${JSON.stringify(record)}
+\`\`\``);
+    if (plain.length <= URL_LIMIT) return { url: plain, tooLong: false, encoded: false, body: pretty, pretty, summary };
+    const text = `${intro}
+
+**What's in it**
+${summary.items.map((i2) => `- ${i2}`).join("\n")}
+
+**Never included:** ${summary.never}.
+
+The data below is compressed so it fits in a link. It's exactly what was reviewed before sharing, and decodes back to plain JSON: ${CHECK_PAGE}
+
+\`\`\`` + ENCODED_FENCE + "\n" + encodeRecord(record) + "\n```";
+    const packed = withBody(text);
+    if (packed.length <= URL_LIMIT) return { url: packed, tooLong: false, encoded: true, body: pretty, pretty, summary };
+    return {
+      url: withBody(`${intro} Paste the copied JSON below this line:
+
+`),
+      tooLong: true,
+      encoded: false,
+      body: pretty,
+      pretty,
+      summary
+    };
+  }
+  function shareReviewHtml(req, { open = false } = {}) {
+    const s = req.summary || shareSummary(null);
+    const note = req.encoded ? `This is exactly what will be shared. To fit in a GitHub link, it's compressed before it's sent: on GitHub it shows as a block of letters and numbers, and the database unpacks it back to exactly this. You can check it yourself at <a href="${CHECK_PAGE}" target="_blank" rel="noopener">zigbee.solgaard.uk/check.html</a>.` : req.tooLong ? "This is exactly what will be shared. It's too big to fill in the issue for you, so it's copied for you to paste." : "This is exactly what will be shared, as it will appear in the GitHub issue.";
+    return `<div class="share-review">
+    <strong>What's shared</strong>
+    <ul class="share-review-items">${s.items.map((i2) => `<li>${escapeHtml(i2)}</li>`).join("")}</ul>
+    <p class="share-review-never"><strong>Never included:</strong> ${escapeHtml(s.never)}.</p>
+    <details class="share-review-full"${open ? " open" : ""}><summary>Show full data</summary>
+      <p class="hint">${note}</p>
+      <textarea class="ep-cmd-share-json" readonly rows="10">${escapeHtml(req.pretty || "")}</textarea>
+      <button class="btn btn-small share-full-copy" type="button">Copy</button>
+    </details>
+  </div>`;
+  }
+
   // src/evidence.js
   var HOUR = 36e5;
-  function changedDevices(res, nameOf = (i) => i) {
+  function changedDevices(res, nameOf = (i2) => i2) {
     return Object.entries(res && res.addresses || {}).filter(([, h]) => Array.isArray(h) && h.length > 1).map(([ieee, h]) => ({ ieee: normIeee(ieee), name: nameOf(ieee), history: h, changes: h.length - 1 })).sort((a, b) => b.changes - a.changes || String(a.name).localeCompare(String(b.name)));
   }
   function historyLines(history) {
-    return (history || []).map((e, i) => {
+    return (history || []).map((e, i2) => {
       const d = new Date(e.from);
       const when = isNaN(d) ? "" : d.toLocaleString(void 0, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-      const how = i === 0 ? "first seen" : e.seen === "joined" ? "announced by the device" : `seen in ${PRODUCT.system}'s device list`;
+      const how = i2 === 0 ? "first seen" : e.seen === "joined" ? "announced by the device" : `seen in ${PRODUCT.system}'s device list`;
       return { nwk: e.nwk, when, how };
     });
   }
@@ -3733,7 +4376,7 @@
     const since = Date.parse(res && res.since || "") || nowMs;
     const list2 = [...devices || []].sort((a, b) => roleOf(a).localeCompare(roleOf(b)) || String(a.model || "").localeCompare(String(b.model || "")));
     const ids2 = /* @__PURE__ */ new Map();
-    list2.forEach((d, i) => ids2.set(normIeee(d.ieee), `d${i + 1}`));
+    list2.forEach((d, i2) => ids2.set(normIeee(d.ieee), `d${i2 + 1}`));
     const hist = res && res.addresses || {};
     const hours = (iso) => Math.round((Date.parse(iso) - since) / HOUR * 10) / 10;
     const coord = list2.find((d) => roleOf(d) === "coordinator") || {};
@@ -3795,22 +4438,7 @@
   function reportIssue(record) {
     const changed = record.devices.filter((d) => d.address_changes).length;
     const title = `[Network Report] ${record.devices.length} devices, ${changed} with address changes`;
-    const body = "```json\n" + JSON.stringify(record, null, 2) + "\n```";
-    const compact = `Shared from ${PRODUCT.name} (anonymised).
-
-\`\`\`json
-` + JSON.stringify(record) + "\n```";
-    const base = `https://github.com/${CAPABILITY_DB_REPO}/issues/new?title=${encodeURIComponent(title)}&labels=${encodeURIComponent("network-report")}`;
-    const full = `${base}&body=${encodeURIComponent(compact)}`;
-    const tooLong = full.length > 6e3;
-    return {
-      title,
-      body,
-      tooLong,
-      url: tooLong ? `${base}&body=${encodeURIComponent(`Shared from ${PRODUCT.name} (anonymised). Paste the copied JSON below this line:
-
-`)}` : full
-    };
+    return { title, ...issueRequest({ title, labels: "network-report", record, intro: `Shared from ${PRODUCT.name} (anonymised).` }) };
   }
 
   // src/lost.js
@@ -3902,7 +4530,7 @@
   function putBackDone(results) {
     return Object.entries(results || {}).filter(([, r]) => putBackStatus(r) === "put_back").map(([ieee]) => ieee);
   }
-  function putBackMessage(results, nameOf = (i) => i) {
+  function putBackMessage(results, nameOf = (i2) => i2) {
     const by = { put_back: [], still_missing: [], waiting: [], nothing: [] };
     for (const [ieee, r] of Object.entries(results || {})) (by[putBackStatus(r)] || by.nothing).push(nameOf(ieee));
     const parts = [];
@@ -4086,7 +4714,7 @@
         return { level: "info", text: "ZHA isn't available." };
     }
   }
-  function claimantsText(claimants, nameOf = (i) => i) {
+  function claimantsText(claimants, nameOf = (i2) => i2) {
     const list2 = claimants || [];
     if (!list2.length) return "";
     const names = list2.map((c) => nameOf(c.ieee) || c.ieee);
@@ -4163,10 +4791,10 @@
     const order = [];
     for (const id of saved.order) if (typeof id === "string" && BY_ID.has(id) && !order.includes(id)) order.push(id);
     const savedHidden = new Set((Array.isArray(saved.hidden) ? saved.hidden : []).filter((id) => BY_ID.has(id)));
-    DEVICE_COLUMNS.forEach((c, i) => {
+    DEVICE_COLUMNS.forEach((c, i2) => {
       if (order.includes(c.id)) return;
       let at = 0;
-      for (let j = i - 1; j >= 0; j--) {
+      for (let j = i2 - 1; j >= 0; j--) {
         const k = order.indexOf(DEVICE_COLUMNS[j].id);
         if (k >= 0) {
           at = k + 1;
@@ -4199,7 +4827,7 @@
   function moveColumnBefore(layout, id, beforeId) {
     const l = normaliseColumns(layout);
     if (id === "name" || id === beforeId || !BY_ID.has(id)) return l;
-    const rest = l.order.filter((x) => x !== "name" && x !== id);
+    const rest = l.order.filter((x2) => x2 !== "name" && x2 !== id);
     const at = beforeId == null ? rest.length : rest.indexOf(beforeId);
     rest.splice(at < 0 ? rest.length : at, 0, id);
     return { order: ["name", ...rest], hidden: l.hidden };
@@ -5106,7 +5734,7 @@
     }
     return out;
   }
-  var plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  var plural2 = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   var list = (names) => names.join(", ");
   function groupSupportSummary(res, clusterLabel3, groupName) {
     if (!res.total) {
@@ -5123,7 +5751,7 @@
     if (!res.unsupported.length) {
       return {
         level: "ok",
-        text: `${res.supported.length === res.total ? res.total === 1 ? "The device" : `All ${res.total} devices` : plural(res.supported.length, "device", "devices")} in ${groupName} support${res.supported.length === 1 ? "s" : ""} ${clusterLabel3}.${unknownNote}`
+        text: `${res.supported.length === res.total ? res.total === 1 ? "The device" : `All ${res.total} devices` : plural2(res.supported.length, "device", "devices")} in ${groupName} support${res.supported.length === 1 ? "s" : ""} ${clusterLabel3}.${unknownNote}`
       };
     }
     if (!res.supported.length) {
@@ -5365,7 +5993,7 @@
     return `${base} lights`;
   }
   function undoPlan(items, { createdGroup = false, groupId = null } = {}) {
-    const unbind = (items || []).filter((i) => !i.existedBefore && i.outcome !== "failed");
+    const unbind = (items || []).filter((i2) => !i2.existedBefore && i2.outcome !== "failed");
     return { unbind, deleteGroup: !!createdGroup && groupId != null, empty: !unbind.length && !(createdGroup && groupId != null) };
   }
   function undoSummary(outcomes, { groupDeleted = null, groupName = "" } = {}) {
@@ -6034,6 +6662,14 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
   border:1px solid var(--divider-color, #ccc); border-radius:6px; padding:6px; resize:vertical;
 }
 .ep-cmd-share-actions { display:flex; gap:6px; flex-wrap:wrap; margin-top:6px; }
+.share-review { border:1px solid var(--divider-color, #ccc); border-radius:8px; padding:8px 10px; margin:8px 0; font-size:0.9em; }
+.share-review-items { margin:4px 0 6px; padding-left:18px; }
+.share-review-items li { margin:2px 0; }
+.share-review-never { margin:4px 0; }
+.share-review-full > summary { cursor:pointer; color: var(--primary-color); margin-top:4px; }
+.share-review-full .ep-cmd-share-json { margin:4px 0; }
+.bs-scan-what { margin-top:4px; font-size:0.9em; }
+.bs-scan-what > summary { cursor:pointer; color: var(--primary-color); }
 .ep-control-select { width:100%; }
 
 /* Capability Explorer tab */
@@ -6192,7 +6828,7 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
   var hex3 = (id) => `0x${Number(id).toString(16).padStart(4, "0")}`;
   function randomId2() {
     const a = new Uint8Array(8);
-    (globalThis.crypto || {}).getRandomValues ? globalThis.crypto.getRandomValues(a) : a.forEach((_, i) => a[i] = Math.floor(Math.random() * 256));
+    (globalThis.crypto || {}).getRandomValues ? globalThis.crypto.getRandomValues(a) : a.forEach((_, i2) => a[i2] = Math.floor(Math.random() * 256));
     return [...a].map((b) => b.toString(16).padStart(2, "0")).join("");
   }
   function bindingUnits(bindings, { classify, coordinatorIeee = null, isRemoved = () => false }) {
@@ -6219,7 +6855,7 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
       const u = units.get(key);
       if (!u.clusters.includes(Number(b.clusterId))) u.clusters.push(Number(b.clusterId));
     }
-    for (const u of units.values()) u.clusters.sort((x, y) => x - y);
+    for (const u of units.values()) u.clusters.sort((x2, y) => x2 - y);
     return [...units.values()];
   }
   function memoryKey(unit, sourceFw, targetFw) {
@@ -6292,9 +6928,9 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
   }
   function answerSummary(items, answers) {
     const n = { yes: 0, some: 0, no: 0, not_sure: 0, withdrawn: 0, refused: 0 };
-    for (const i of items) {
-      if (i.accepted === "refused") n.refused++;
-      else if (answers.get(i.mkey) in n) n[answers.get(i.mkey)]++;
+    for (const i2 of items) {
+      if (i2.accepted === "refused") n.refused++;
+      else if (answers.get(i2.mkey) in n) n[answers.get(i2.mkey)]++;
     }
     return n;
   }
@@ -6553,16 +7189,16 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
         }
         const attrsA = ca.attributes_confirmed || [];
         if (attrsA.length) {
-          const ids2 = new Set(attrsA.map((x) => Number(x.id)));
-          const added = (cb.attributes_confirmed || []).filter((x) => !ids2.has(Number(x.id)) && Number(x.id) < 65520);
+          const ids2 = new Set(attrsA.map((x2) => Number(x2.id)));
+          const added = (cb.attributes_confirmed || []).filter((x2) => !ids2.has(Number(x2.id)) && Number(x2.id) < 65520);
           if (added.length) {
             const label = isMaker(key) ? "Maker's own settings" : clusterLabel2(b, key, nameFor);
-            const nameOf = (x) => {
-              const n = x.resolved_name || x.name;
+            const nameOf = (x2) => {
+              const n = x2.resolved_name || x2.name;
               return n && !/^(0x)?[0-9a-f]+$/i.test(n) ? n.replace(/_/g, " ") : null;
             };
-            const named = added.filter((x) => nameOf(x));
-            const unnamed = added.filter((x) => !nameOf(x));
+            const named2 = added.filter((x2) => nameOf(x2));
+            const unnamed = added.filter((x2) => !nameOf(x2));
             const line = (list3, words, technical) => ({
               kind: "attribute",
               change: "added",
@@ -6572,8 +7208,8 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
               technical,
               text: `${label}: ${list3.length} new setting${list3.length === 1 ? "" : "s"} or reading${list3.length === 1 ? "" : "s"} (${words.join(", ")})`
             });
-            if (named.length) out.push(line(named, named.map(nameOf), false));
-            if (unnamed.length) out.push(line(unnamed, unnamed.map((x) => `setting ${hex43(x.id)}`), true));
+            if (named2.length) out.push(line(named2, named2.map(nameOf), false));
+            if (unnamed.length) out.push(line(unnamed, unnamed.map((x2) => `setting ${hex43(x2.id)}`), true));
           }
         }
       }
@@ -6591,13 +7227,13 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
     }
     const list2 = [...merged.values()].map((f) => {
       if (f.kind === "endpoint" || allEps.size < 2) return f;
-      const eps = [...new Set(f.endpoints)].sort((x, y) => x - y);
+      const eps = [...new Set(f.endpoints)].sort((x2, y) => x2 - y);
       const shared = [...allEps].filter((e) => A.has(e) && B.has(e));
       const label = eps.length === shared.length && eps.length > 1 ? "every endpoint" : eps.length === 1 ? `endpoint ${eps[0]}` : `endpoints ${eps.slice(0, -1).join(", ")} and ${eps[eps.length - 1]}`;
       return { ...f, text: `${f.text} (${label})` };
     });
     const rank = (f) => f.bad ? 0 : f.kind === "endpoint" ? 1 : f.kind === "command" ? 2 : f.kind === "cluster" ? 3 : 4;
-    return list2.sort((x, y) => rank(x) - rank(y) || x.endpoint - y.endpoint);
+    return list2.sort((x2, y) => rank(x2) - rank(y) || x2.endpoint - y.endpoint);
   }
   function cap(s) {
     return s ? s[0].toUpperCase() + s.slice(1) : s;
@@ -6710,10 +7346,10 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
   }
   var dotted = (s) => typeof s === "string" && /^\d+(\.\d+)+$/.test(s);
   function cmpDotted(a, b) {
-    const x = a.split(".").map(Number);
+    const x2 = a.split(".").map(Number);
     const y = b.split(".").map(Number);
-    for (let i = 0; i < Math.max(x.length, y.length); i++) {
-      const d = (x[i] || 0) - (y[i] || 0);
+    for (let i2 = 0; i2 < Math.max(x2.length, y.length); i2++) {
+      const d = (x2[i2] || 0) - (y[i2] || 0);
       if (d) return d < 0 ? -1 : 1;
     }
     return 0;
@@ -6861,19 +7497,19 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
     if (sends || !clusters) return { ...op, method: "group" };
     return removeAndRestoreOp(binding, bindings);
   }
-  var targetKeyOf = (x) => x.isGroup ? `g:${Number(x.groupId)}` : `d:${normIeee(x.targetIeee || x.ieee)}:${x.targetEndpoint != null ? Number(x.targetEndpoint) : x.endpoint != null ? Number(x.endpoint) : 1}`;
+  var targetKeyOf = (x2) => x2.isGroup ? `g:${Number(x2.groupId)}` : `d:${normIeee(x2.targetIeee || x2.ieee)}:${x2.targetEndpoint != null ? Number(x2.targetEndpoint) : x2.endpoint != null ? Number(x2.endpoint) : 1}`;
   function removeAndRestoreOp(binding, bindings, alsoRemoving = []) {
     const op = { sourceIeee: normIeee(binding.sourceIeee), endpoint: Number(binding.sourceEndpoint), clusterId: Number(binding.clusterId) };
     const gone = new Set([binding, ...alsoRemoving].map(targetKeyOf));
     const seen = /* @__PURE__ */ new Set();
     const restore = [];
-    for (const x of bindings || []) {
-      if (!x || normIeee(x.sourceIeee) !== op.sourceIeee || Number(x.sourceEndpoint) !== op.endpoint || Number(x.clusterId) !== op.clusterId) continue;
-      const key = targetKeyOf(x);
+    for (const x2 of bindings || []) {
+      if (!x2 || normIeee(x2.sourceIeee) !== op.sourceIeee || Number(x2.sourceEndpoint) !== op.endpoint || Number(x2.clusterId) !== op.clusterId) continue;
+      const key = targetKeyOf(x2);
       if (gone.has(key) || seen.has(key)) continue;
       seen.add(key);
       restore.push(
-        x.isGroup ? { isGroup: true, groupId: Number(x.groupId) } : { isGroup: false, ieee: normIeee(x.targetIeee), endpoint: x.targetEndpoint != null ? Number(x.targetEndpoint) : 1 }
+        x2.isGroup ? { isGroup: true, groupId: Number(x2.groupId) } : { isGroup: false, ieee: normIeee(x2.targetIeee), endpoint: x2.targetEndpoint != null ? Number(x2.targetEndpoint) : 1 }
       );
     }
     return { ...op, method: "remove", restore };
@@ -7001,8 +7637,8 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
       if (m.size < 2) continue;
       const ieees = [...m.keys()].sort((a, b) => a === coord ? -1 : b === coord ? 1 : a.localeCompare(b));
       const seenBy = {};
-      for (const i of ieees) seenBy[i] = [...m.get(i)].filter((x) => x !== "zha").sort();
-      const notInZha = ieees.filter((i) => !known.has(i));
+      for (const i2 of ieees) seenBy[i2] = [...m.get(i2)].filter((x2) => x2 !== "zha").sort();
+      const notInZha = ieees.filter((i2) => !known.has(i2));
       out.push({ nwk, ieees, coordinator: nwk === 0, seenBy, notInZha });
     }
     return out.sort((a, b) => a.nwk - b.nwk);
@@ -7015,7 +7651,7 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
     return t === "Router" || t === "Coordinator";
   }
   function ieeeToNwk(mesh, ieee) {
-    for (const [n, i] of mesh.nwkToIeee.entries()) if (i === ieee) return n;
+    for (const [n, i2] of mesh.nwkToIeee.entries()) if (i2 === ieee) return n;
     return null;
   }
   function routePath(mesh, sourceIeee, targetIeee) {
@@ -7042,7 +7678,7 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
     }
     const targetParent = !mesh.snapshot[target] && mesh.parentOf.get(target) ? mesh.parentOf.get(target).parent : null;
     const visited = /* @__PURE__ */ new Set([current]);
-    for (let i = 0; i < MAX_HOPS; i++) {
+    for (let i2 = 0; i2 < MAX_HOPS; i2++) {
       if (current === target) return { status: "ok", hops, note: null };
       if (targetParent && current === targetParent) {
         hop(current, target);
@@ -7115,34 +7751,34 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
       }
     }
     for (const list2 of byRouter.values()) {
-      list2.sort((x, y) => y.lqi - x.lqi);
+      list2.sort((x2, y) => y.lqi - x2.lqi);
       list2.slice(0, perRouter).forEach((l) => keep.add(l));
     }
     return [...keep];
   }
   function weakestLinks(mesh, limit = 10) {
-    return [...mesh.links.values()].filter((l) => typeof l.lqi === "number").sort((x, y) => x.lqi - y.lqi).slice(0, limit);
+    return [...mesh.links.values()].filter((l) => typeof l.lqi === "number").sort((x2, y) => x2.lqi - y.lqi).slice(0, limit);
   }
-  function conflictSourceText(c, suspects, nameOf = (i) => i) {
+  function conflictSourceText(c, suspects, nameOf = (i2) => i2) {
     const parts = [];
     const seenBy = c.seenBy || {};
-    const unknown = (suspects || []).filter((i) => (c.notInZha || []).includes(i));
-    for (const i of unknown) {
-      const by = seenBy[i] || [];
+    const unknown = (suspects || []).filter((i2) => (c.notInZha || []).includes(i2));
+    for (const i2 of unknown) {
+      const by = seenBy[i2] || [];
       parts.push(
-        ` ${nameOf(i)} isn't a device in ZHA: it's in the neighbour list of ${by.map(nameOf).join(", ") || "a router"}, so it's near ${by.length === 1 ? "that router" : "those routers"}. The first six digits of its address identify the manufacturer.`
+        ` ${nameOf(i2)} isn't a device in ZHA: it's in the neighbour list of ${by.map(nameOf).join(", ") || "a router"}, so it's near ${by.length === 1 ? "that router" : "those routers"}. The first six digits of its address identify the manufacturer.`
       );
     }
-    if (unknown.length && unknown.every((i) => (seenBy[i] || []).length <= 1)) {
+    if (unknown.length && unknown.every((i2) => (seenBy[i2] || []).length <= 1)) {
       parts.push(" Only one router lists it, so it may be an old entry: scan again to confirm before you unplug anything.");
     }
     return parts.join("");
   }
-  function meshSuggestions(mesh, { thr = LQI_RECOMMENDED, areaOf = () => "", nameOf = (i) => i, routers = [] } = {}) {
+  function meshSuggestions(mesh, { thr = LQI_RECOMMENDED, areaOf = () => "", nameOf = (i2) => i2, routers = [] } = {}) {
     const out = [];
     for (const c of mesh.conflicts || []) {
       const hex5 = `0x${c.nwk.toString(16).padStart(4, "0")}`;
-      const others = c.coordinator ? c.ieees.filter((i) => mesh.typeOf.get(i) !== "Coordinator") : c.ieees;
+      const others = c.coordinator ? c.ieees.filter((i2) => mesh.typeOf.get(i2) !== "Coordinator") : c.ieees;
       out.push({
         kind: c.coordinator ? "coordinator_address" : "address_conflict",
         level: "error",
@@ -7234,7 +7870,7 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
       }
     }
     const order = { error: 0, warning: 1, info: 2 };
-    return out.sort((x, y) => order[x.level] - order[y.level]);
+    return out.sort((x2, y) => order[x2.level] - order[y.level]);
   }
   function routeToCoordinator(mesh, sourceIeee, coordinatorIeee) {
     const coord = normIeee(coordinatorIeee || "");
@@ -7251,8 +7887,8 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
   function routersOnPath(mesh, path) {
     const out = [];
     for (const h of path && path.hops || []) {
-      for (const i of [h.from, h.to]) {
-        if (isRouterLike(mesh, i) && mesh.typeOf.get(i) !== "Coordinator" && !out.includes(i)) out.push(i);
+      for (const i2 of [h.from, h.to]) {
+        if (isRouterLike(mesh, i2) && mesh.typeOf.get(i2) !== "Coordinator" && !out.includes(i2)) out.push(i2);
       }
     }
     return out;
@@ -7269,7 +7905,7 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
     const gap = S * 0.06;
     const band = S * 0.07;
     const panels = {};
-    let x = 0;
+    let x2 = 0;
     let y = 0;
     let maxW = 0;
     let maxH = 0;
@@ -7277,11 +7913,11 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
       if (!(f && f.w > 0 && f.h > 0)) continue;
       const w = stacked ? S : f.w * S / f.h;
       const h = stacked ? f.h * S / f.w : S;
-      panels[f.id] = { x, y: y + band, w, h, name: f.name, titleY: y + band * 0.7 };
-      maxW = Math.max(maxW, x + w);
+      panels[f.id] = { x: x2, y: y + band, w, h, name: f.name, titleY: y + band * 0.7 };
+      maxW = Math.max(maxW, x2 + w);
       maxH = Math.max(maxH, y + band + h);
       if (stacked) y += band + h + gap;
-      else x += w + gap;
+      else x2 += w + gap;
     }
     return { w: Math.round(maxW) || S, h: Math.round(maxH) || S, panels };
   }
@@ -7772,10 +8408,10 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
         writes.push(haStorage.setHistory(this._config.id, localHistory));
       }
       const backendItems = await Promise.all(SYNCED_ITEM_KEYS.map((key) => haStorage.getItem(this._config.id, key)));
-      SYNCED_ITEM_KEYS.forEach((key, i) => {
-        const backendHasIt = backendItems[i] !== null && backendItems[i] !== void 0;
-        const localHasIt = localItems[i] !== null && localItems[i] !== void 0;
-        if (!backendHasIt && localHasIt) writes.push(haStorage.setItem(this._config.id, key, localItems[i]));
+      SYNCED_ITEM_KEYS.forEach((key, i2) => {
+        const backendHasIt = backendItems[i2] !== null && backendItems[i2] !== void 0;
+        const localHasIt = localItems[i2] !== null && localItems[i2] !== void 0;
+        if (!backendHasIt && localHasIt) writes.push(haStorage.setItem(this._config.id, key, localItems[i2]));
       });
       await Promise.all(writes);
       await haStorage.flush();
@@ -8314,9 +8950,9 @@ Cancel \u2014 keep using this browser only`
     async _lostPutBack(ieee) {
       const res = await this._lostAction(ieee ? "Put back" : "Put all back", () => this._api.watchPutBack(ieee));
       if (!res) return;
-      const nameOf = (i) => {
-        const d = this._devices.find((x) => normIeee(x.ieee) === normIeee(i));
-        return d ? this._deviceLabel(d) : i;
+      const nameOf = (i2) => {
+        const d = this._devices.find((x2) => normIeee(x2.ieee) === normIeee(i2));
+        return d ? this._deviceLabel(d) : i2;
       };
       const m = putBackMessage(res.results, nameOf);
       this._setStatus(m.level, m.text, 0);
@@ -8332,7 +8968,7 @@ Cancel \u2014 keep using this browser only`
       const vals = Object.values(res && res.results || res || {});
       const asleep = vals.filter((v) => v === "no_answer").length;
       const lost = lostSummary(this._lost).total;
-      const changed = Object.entries(res && res.results || {}).filter(([, v]) => v === "lost").map(([i]) => i);
+      const changed = Object.entries(res && res.results || {}).filter(([, v]) => v === "lost").map(([i2]) => i2);
       if (changed.length) this._scanBindings(changed, { tries: 1 });
       this._setStatus(
         lost ? "warning" : "success",
@@ -8413,7 +9049,7 @@ Cancel \u2014 keep using this browser only`
       this._qa("#lost-banner .lost-dev-link").forEach(
         (a) => a.addEventListener("click", (e) => {
           e.preventDefault();
-          const d = this._devices.find((x) => normIeee(x.ieee) === a.dataset.ieee);
+          const d = this._devices.find((x2) => normIeee(x2.ieee) === a.dataset.ieee);
           if (d) this._openDeviceDrawer(d);
         })
       );
@@ -8579,7 +9215,7 @@ Cancel \u2014 keep using this browser only`
         el.innerHTML = "";
         return;
       }
-      const nameOf = (i) => this._ieeeLabel(i, { plain: true });
+      const nameOf = (i2) => this._ieeeLabel(i2, { plain: true });
       const checkBtn = prog ? `<span class="muted">Checking ${prog.done} of ${prog.total}\u2026</span><button class="btn btn-small" id="btn-ota-stop">Stop</button>` : `<button class="btn btn-small btn-primary" id="btn-ota-check-all" title="Reads where each mains device gets its firmware updates, one at a time. Battery devices are skipped.">Check update servers</button>`;
       const parts = [];
       if (list2.length) parts.push(`${list2.length} device${list2.length === 1 ? " claims" : "s claim"} to be a firmware update server`);
@@ -8609,13 +9245,13 @@ Cancel \u2014 keep using this browser only`
         });
       this._qa("#ota-banner [data-ota-claimant]").forEach(
         (b) => b.addEventListener("click", () => {
-          const d = this._devices.find((x) => normIeee(x.ieee) === normIeee(b.dataset.otaClaimant));
+          const d = this._devices.find((x2) => normIeee(x2.ieee) === normIeee(b.dataset.otaClaimant));
           if (d) this._openDeviceDrawer(d);
         })
       );
     }
     _nameIfKnown(ieee) {
-      const d = this._devices.find((x) => normIeee(x.ieee) === normIeee(ieee || ""));
+      const d = this._devices.find((x2) => normIeee(x2.ieee) === normIeee(ieee || ""));
       return d ? this._deviceLabel(d) : null;
     }
     async _otaCheck(ieee) {
@@ -8645,7 +9281,7 @@ Cancel \u2014 keep using this browser only`
       let line = `<span class="muted">not checked yet.</span>`;
       if (busy) line = `<span class="muted">checking\u2026</span>`;
       else if (res) {
-        const t = updateServerText(res, (i) => this._nameIfKnown(i));
+        const t = updateServerText(res, (i2) => this._nameIfKnown(i2));
         line = `<span class="ota-${escapeHtml(t.level)}">${escapeHtml(t.text)}</span>${t.server && this._nameIfKnown(t.server) ? ` <a href="#" class="src-link" data-ota-open="${escapeHtml(t.server)}">Open it</a>` : ""}${res.at ? ` <span class="muted">(checked ${escapeHtml(sinceText(res.at))})</span>` : ""}`;
       }
       return `<div class="drawer-section drawer-ota">
@@ -8938,7 +9574,7 @@ Cancel \u2014 keep using this browser only`
       const STATE = { differs: "differs", same: "same", not_on_device: "not on this device", not_read: "couldn't read" };
       const missingEps = [...new Set(p.rows.filter((r) => r.state === "not_on_device").map((r) => r.saved_endpoint))];
       const tgtDev = this._devices.find((d) => normIeee(d.ieee) === s.targetIeee);
-      const tgtEps = [...new Set((this._clusterCache.get(s.targetIeee) || []).map((x) => Number(x.endpoint_id)))].filter((e) => e > 0 && e < 240).sort((a, b) => a - b);
+      const tgtEps = [...new Set((this._clusterCache.get(s.targetIeee) || []).map((x2) => Number(x2.endpoint_id)))].filter((e) => e > 0 && e < 240).sort((a, b) => a - b);
       const epMap = s.mode === "apply" && missingEps.length && tgtEps.length ? `<p class="hint">${missingEps.length === 1 ? "Endpoint" : "Endpoints"} ${escapeHtml(missingEps.join(", "))} of the backup ${missingEps.length === 1 ? "doesn't" : "don't"} exist on ${escapeHtml(target)}. To use ${missingEps.length === 1 ? "it" : "them"} anyway, choose an endpoint on ${escapeHtml(target)}: ${missingEps.map(
         (e) => `endpoint ${e} \u2192 <select data-settings-epmap="${e}"><option value="">(skip)</option>${tgtEps.map((t) => `<option value="${t}" ${s.endpointMap[e] === t ? "selected" : ""}>${t}</option>`).join("")}</select>`
       ).join(" ")}</p>` : "";
@@ -9004,8 +9640,8 @@ Cancel \u2014 keep using this browser only`
      *  "setup" when it was shared before quirks and settings were recorded,
      *  "copy" when 1.18.2 shared it (its copy to the clipboard could fail when
      *  the report was too long, so it may never have reached GitHub). */
-    _bsReshareReason(i) {
-      const sh = i.shared;
+    _bsReshareReason(i2) {
+      const sh = i2.shared;
       if (!sh || sh.works === "withdrawn") return null;
       if ((sh.v || 1) < SHARE_VERSION) return "setup";
       if (!sh.r && !this._bs.copyCheckDone) return "copy";
@@ -9019,7 +9655,7 @@ Cancel \u2014 keep using this browser only`
      *  the version Home Assistant holds. */
     _fwOfIeee(ieee) {
       const reg = this._haDeviceRegistryEntry(ieee);
-      const d = this._devices.find((x) => normIeee(x.ieee) === normIeee(ieee));
+      const d = this._devices.find((x2) => normIeee(x2.ieee) === normIeee(ieee));
       return { sw_build_id: d ? this._fwScanBuildName(d) : null, registry_sw_version: reg && reg.sw_version || null };
     }
     _bsFwKey(f) {
@@ -9027,7 +9663,7 @@ Cancel \u2014 keep using this browser only`
     }
     /** Every control binding to another device or group, as a shareable item. */
     _bsItems() {
-      const devOf = (ieee) => this._devices.find((x) => normIeee(x.ieee) === normIeee(ieee)) || null;
+      const devOf = (ieee) => this._devices.find((x2) => normIeee(x2.ieee) === normIeee(ieee)) || null;
       const units = bindingUnits(this._rawBindings(), {
         classify: (b) => this._classifyBinding(b),
         coordinatorIeee: this._coordinatorIeee(),
@@ -9060,15 +9696,15 @@ Cancel \u2014 keep using this browser only`
       return items;
     }
     _bsUnshared(items = this._bsItems()) {
-      return items.filter((i) => !i.shared);
+      return items.filter((i2) => !i2.shared);
     }
     /** A group's member devices (not the coordinator), with firmware. */
     _bsGroupDevices(groupId) {
-      return this._groupMembers(groupId).filter((m) => !m.isCoordinator).map((m) => this._devices.find((x) => normIeee(x.ieee) === normIeee(m.ieee))).filter(Boolean).map((d) => ({ device: d, fw: this._fwOfIeee(d.ieee) }));
+      return this._groupMembers(groupId).filter((m) => !m.isCoordinator).map((m) => this._devices.find((x2) => normIeee(x2.ieee) === normIeee(m.ieee))).filter(Boolean).map((d) => ({ device: d, fw: this._fwOfIeee(d.ieee) }));
     }
     /** A bind the device answered and didn't store: evidence it refuses it. */
     _bsRecordRefused(p) {
-      const devOf = (ieee) => this._devices.find((x) => normIeee(x.ieee) === normIeee(ieee)) || null;
+      const devOf = (ieee) => this._devices.find((x2) => normIeee(x2.ieee) === normIeee(ieee)) || null;
       const source = devOf(p.sourceIeee);
       if (!source || !p.target) return;
       const t = p.target;
@@ -9110,9 +9746,9 @@ Cancel \u2014 keep using this browser only`
       const showB = n > 0 && !(snoozed && n <= sn.count);
       const showM = m > 0 && !(snoozed && m <= (sn.miss || 0));
       if (!showB && !showM) {
-        const older = all.filter((i) => this._bsReshareReason(i) === "setup").length;
+        const older = all.filter((i2) => this._bsReshareReason(i2) === "setup").length;
         const later = this._bs.reshareLater;
-        const copyRisk = all.filter((i) => this._bsReshareReason(i) === "copy").length;
+        const copyRisk = all.filter((i2) => this._bsReshareReason(i2) === "copy").length;
         if (copyRisk && !(older && !(later && later.count >= older))) {
           el.innerHTML = `<div class="stale-row">
           <span>\u{1F517} <strong>${copyRisk} binding${copyRisk === 1 ? "" : "s"} you shared with version 1.18.2 may not have reached GitHub.</strong>
@@ -9151,7 +9787,7 @@ Cancel \u2014 keep using this browser only`
         el.innerHTML = "";
         return;
       }
-      const refused = unshared.filter((i) => i.accepted === "refused").length;
+      const refused = unshared.filter((i2) => i2.accepted === "refused").length;
       const bText = `${n} binding${n === 1 ? "" : "s"} you haven't shared yet${refused ? ` (${refused} a device refused)` : ""}`;
       const mText = `${m} of your devices ${m === 1 ? "has" : "have"} a model or firmware the community database doesn't have yet`;
       const lead = n && m ? `You have ${bText}, and ${mText}.` : n ? `You have ${bText}.` : `${mText.charAt(0).toUpperCase()}${mText.slice(1)}.`;
@@ -9164,7 +9800,7 @@ Cancel \u2014 keep using this browser only`
       </div>`;
       el.style.display = "";
       if (n) this._q("#btn-bshare-open").addEventListener("click", () => this._openBindingShare({}));
-      if (m) this._q("#btn-bshare-scan").addEventListener("click", () => this._openDbScan(missing.map((x) => x.device.ieee)));
+      if (m) this._q("#btn-bshare-scan").addEventListener("click", () => this._openDbScan(missing.map((x2) => x2.device.ieee)));
       this._q("#btn-bshare-later").addEventListener("click", () => {
         this._bs.snooze = { until: Date.now() + 30 * 864e5, count: n, miss: m };
         this._saveBindingShares();
@@ -9177,7 +9813,7 @@ Cancel \u2014 keep using this browser only`
       if (this._classifyBinding(b) !== "control") return "";
       const target = b.isGroup ? `g${Number(b.groupId)}` : `${normIeee(b.targetIeee)}:${Number(b.targetEndpoint)}`;
       const key = `${normIeee(b.sourceIeee)}|${Number(b.sourceEndpoint)}|${target}`;
-      if (!this._bsRowCache) this._bsRowCache = new Map(this._bsItems().filter((i) => i.accepted === "accepted").map((i) => [i.unit.key, i]));
+      if (!this._bsRowCache) this._bsRowCache = new Map(this._bsItems().filter((i2) => i2.accepted === "accepted").map((i2) => [i2.unit.key, i2]));
       const item = this._bsRowCache.get(key);
       if (!item) return "";
       if (!item.shared)
@@ -9189,10 +9825,10 @@ Cancel \u2014 keep using this browser only`
     _bsDrawerHtml(d) {
       const ieee = normIeee(d.ieee);
       const mine = this._bsItems().filter(
-        (i) => i.unit.sourceIeee === ieee || i.unit.targetIeee === ieee || (i.members || []).some((m) => m.device && normIeee(m.device.ieee) === ieee)
+        (i2) => i2.unit.sourceIeee === ieee || i2.unit.targetIeee === ieee || (i2.members || []).some((m) => m.device && normIeee(m.device.ieee) === ieee)
       );
       if (!mine.length) return "";
-      const unshared = mine.filter((i) => !i.shared).length;
+      const unshared = mine.filter((i2) => !i2.shared).length;
       return `<div class="drawer-section">
       <div class="drawer-section-title">Binding results</div>
       <p>${unshared ? `${unshared} of ${mine.length} binding${mine.length === 1 ? "" : "s"} involving it ${unshared === 1 ? "hasn't" : "haven't"} been shared.` : `All ${mine.length} binding${mine.length === 1 ? "" : "s"} involving it ${mine.length === 1 ? "has" : "have"} been shared. Thanks!`} Sharing tells the next person with these models whether binding them works.</p>
@@ -9203,9 +9839,9 @@ Cancel \u2014 keep using this browser only`
     _bsExplorerLineHtml(device) {
       if (!device || !device.ieee) return "";
       const ieee = normIeee(device.ieee);
-      const mine = this._bsItems().filter((i) => i.unit.sourceIeee === ieee || i.unit.targetIeee === ieee);
+      const mine = this._bsItems().filter((i2) => i2.unit.sourceIeee === ieee || i2.unit.targetIeee === ieee);
       if (!mine.length) return "";
-      const unshared = mine.filter((i) => !i.shared).length;
+      const unshared = mine.filter((i2) => !i2.shared).length;
       return `<div class="capexp-bshare-line">\u{1F517} ${mine.length} binding${mine.length === 1 ? "" : "s"} on your network${unshared ? `, ${unshared} not shared yet` : ", all shared"}. <button class="btn btn-small" data-bshare-ieee="${escapeHtml(device.ieee)}">${unshared ? "Share binding results\u2026" : "Update\u2026"}</button></div>`;
     }
     _bsBindButtons(scope) {
@@ -9229,23 +9865,23 @@ Cancel \u2014 keep using this browser only`
     _openBindingShare({ keys = null, ieee = null, works = null, how = "existing", includeShared = false, reshare = false } = {}) {
       this._closeDrawer();
       const all = this._bsItems();
-      let items = all.filter((i) => {
-        if (keys) return keys.has(i.unit.key);
+      let items = all.filter((i2) => {
+        if (keys) return keys.has(i2.unit.key);
         if (ieee)
-          return i.unit.sourceIeee === ieee || i.unit.targetIeee === ieee || (i.members || []).some((m) => m.device && normIeee(m.device.ieee) === ieee);
-        if (reshare) return !!this._bsReshareReason(i);
-        return !i.shared;
+          return i2.unit.sourceIeee === ieee || i2.unit.targetIeee === ieee || (i2.members || []).some((m) => m.device && normIeee(m.device.ieee) === ieee);
+        if (reshare) return !!this._bsReshareReason(i2);
+        return !i2.shared;
       });
-      if (!includeShared && !keys && !reshare) items = items.filter((i) => !i.shared);
+      if (!includeShared && !keys && !reshare) items = items.filter((i2) => !i2.shared);
       const answers = /* @__PURE__ */ new Map();
       const include = /* @__PURE__ */ new Map();
-      items.forEach((i) => {
-        const earlier = i.shared && i.shared.works && i.shared.works !== "withdrawn" ? i.shared.works : null;
+      items.forEach((i2) => {
+        const earlier = i2.shared && i2.shared.works && i2.shared.works !== "withdrawn" ? i2.shared.works : null;
         const a = works || earlier;
-        if (a) answers.set(i.mkey, a);
-        include.set(i.mkey, reshare ? !!this._bsReshareReason(i) : !i.shared || !!keys);
+        if (a) answers.set(i2.mkey, a);
+        include.set(i2.mkey, reshare ? !!this._bsReshareReason(i2) : !i2.shared || !!keys);
       });
-      const reshareWhy = reshare && items.some((i) => this._bsReshareReason(i) === "setup") ? "setup" : reshare ? "copy" : null;
+      const reshareWhy = reshare && items.some((i2) => this._bsReshareReason(i2) === "setup") ? "setup" : reshare ? "copy" : null;
       this._bsDraft = { items, answers, include, how, step: "pick", reshare: reshareWhy };
       this._q("#dialog-title").textContent = "Share binding results";
       const panel = this._q(".dialog-panel");
@@ -9260,24 +9896,24 @@ Cancel \u2014 keep using this browser only`
     _bsRefreshPick() {
       const dr = this._bsDraft;
       if (!dr || dr.step !== "pick") return;
-      for (const i of dr.items) {
-        if (i.accepted === "refused") continue;
-        const a = dr.answers.get(i.mkey);
-        const sel = [...this._qa("#dialog-body [data-bs-works]")].find((x) => x.dataset.bsWorks === i.mkey);
+      for (const i2 of dr.items) {
+        if (i2.accepted === "refused") continue;
+        const a = dr.answers.get(i2.mkey);
+        const sel = [...this._qa("#dialog-body [data-bs-works]")].find((x2) => x2.dataset.bsWorks === i2.mkey);
         if (sel) {
-          const needs = dr.include.get(i.mkey) && !a;
+          const needs = dr.include.get(i2.mkey) && !a;
           sel.className = `bshare-ans bshare-ans-${a || "none"}${needs ? " bshare-needs" : ""}`;
         }
-        const oddEl = [...this._qa("#dialog-body [data-bs-odd]")].find((x) => x.dataset.bsOdd === i.mkey);
+        const oddEl = [...this._qa("#dialog-body [data-bs-odd]")].find((x2) => x2.dataset.bsOdd === i2.mkey);
         if (oddEl) {
-          const selfBound = !!(i.target && i.source && normIeee(i.target.ieee) === normIeee(i.source.ieee));
-          const odd = contradiction(i.seen, a, selfBound);
+          const selfBound = !!(i2.target && i2.source && normIeee(i2.target.ieee) === normIeee(i2.source.ieee));
+          const odd = contradiction(i2.seen, a, selfBound);
           oddEl.hidden = !odd;
           oddEl.textContent = odd ? `\u26A0 ${odd}` : "";
         }
       }
       const n = [...dr.include.values()].filter(Boolean).length;
-      const missing = dr.items.filter((i) => dr.include.get(i.mkey) && i.accepted !== "refused" && !dr.answers.get(i.mkey)).length;
+      const missing = dr.items.filter((i2) => dr.include.get(i2.mkey) && i2.accepted !== "refused" && !dr.answers.get(i2.mkey)).length;
       const line = this._q("#bshare-missing");
       if (line) {
         line.hidden = !missing;
@@ -9289,9 +9925,9 @@ Cancel \u2014 keep using this browser only`
         next.textContent = `Review ${n} binding${n === 1 ? "" : "s"}\u2026`;
       }
     }
-    _bsTargetLabel(i) {
-      if (i.unit.mode === "group") return `${this._groupName(i.unit.groupId)} (group of ${(i.members || []).length})`;
-      return i.target ? `${this._deviceLabel(i.target)} (ep ${i.unit.targetEndpoint})` : "?";
+    _bsTargetLabel(i2) {
+      if (i2.unit.mode === "group") return `${this._groupName(i2.unit.groupId)} (group of ${(i2.members || []).length})`;
+      return i2.target ? `${this._deviceLabel(i2.target)} (ep ${i2.unit.targetEndpoint})` : "?";
     }
     _renderBindingShare() {
       const body = this._q("#dialog-body");
@@ -9306,36 +9942,36 @@ Cancel \u2014 keep using this browser only`
       if (dr.step === "review") return this._renderBindingShareReview();
       const modelOf = (d) => [d && d.manufacturer, d && d.model].filter(Boolean).join(" ") || "Unknown model";
       const groups = /* @__PURE__ */ new Map();
-      for (const i of dr.items) {
-        const k = `${modelOf(i.source)} \xB7 ${this._bsFwKey(i.sourceFw)}`;
+      for (const i2 of dr.items) {
+        const k = `${modelOf(i2.source)} \xB7 ${this._bsFwKey(i2.sourceFw)}`;
         if (!groups.has(k)) groups.set(k, []);
-        groups.get(k).push(i);
+        groups.get(k).push(i2);
       }
-      const options = (i) => {
-        const a = dr.answers.get(i.mkey);
-        const list2 = i.shared ? [...WORKS, "withdrawn"] : WORKS;
+      const options = (i2) => {
+        const a = dr.answers.get(i2.mkey);
+        const list2 = i2.shared ? [...WORKS, "withdrawn"] : WORKS;
         return `<option value=""${a ? "" : " selected"} disabled>Choose\u2026</option>` + list2.map((w) => `<option value="${w}"${a === w ? " selected" : ""}>${escapeHtml(w === "withdrawn" ? "Remove my earlier report" : WORKS_TEXT[w])}</option>`).join("");
       };
       const rows = [...groups.entries()].map(
         ([title, list2]) => `<div class="bshare-group"><div class="drawer-section-title">${escapeHtml(title)}</div>
-        <table class="detail-table bshare-table"><thead><tr><th></th><th>Binding</th><th></th><th>Does it work?</th></tr></thead><tbody>${list2.map((i) => {
-          const seen = i.seen && i.seen.presses ? `<div class="hint">Lost-binding watching: it followed ${i.seen.followed} of ${i.seen.presses} press${i.seen.presses === 1 ? "" : "es"}.</div>` : "";
-          const selfBound = !!(i.target && i.source && normIeee(i.target.ieee) === normIeee(i.source.ieee));
-          const odd = i.accepted === "refused" ? null : contradiction(i.seen, dr.answers.get(i.mkey), selfBound);
-          const oddHtml = `<div class="bshare-odd" data-bs-odd="${escapeHtml(i.mkey)}"${odd ? "" : " hidden"}>${odd ? `\u26A0 ${escapeHtml(odd)}` : ""}</div>`;
-          const needs = i.accepted !== "refused" && dr.include.get(i.mkey) && !dr.answers.get(i.mkey);
-          const evidence = i.accepted === "refused" ? `<span class="bs-tag bs-refused" title="A bind through this card: the device answered and didn't store it">Refused by the device</span>` : `<span class="bs-tag bs-accepted" title="It's in the device's own binding table">Accepted by the device</span>`;
+        <table class="detail-table bshare-table"><thead><tr><th></th><th>Binding</th><th></th><th>Does it work?</th></tr></thead><tbody>${list2.map((i2) => {
+          const seen = i2.seen && i2.seen.presses ? `<div class="hint">Lost-binding watching: it followed ${i2.seen.followed} of ${i2.seen.presses} press${i2.seen.presses === 1 ? "" : "es"}.</div>` : "";
+          const selfBound = !!(i2.target && i2.source && normIeee(i2.target.ieee) === normIeee(i2.source.ieee));
+          const odd = i2.accepted === "refused" ? null : contradiction(i2.seen, dr.answers.get(i2.mkey), selfBound);
+          const oddHtml = `<div class="bshare-odd" data-bs-odd="${escapeHtml(i2.mkey)}"${odd ? "" : " hidden"}>${odd ? `\u26A0 ${escapeHtml(odd)}` : ""}</div>`;
+          const needs = i2.accepted !== "refused" && dr.include.get(i2.mkey) && !dr.answers.get(i2.mkey);
+          const evidence = i2.accepted === "refused" ? `<span class="bs-tag bs-refused" title="A bind through this card: the device answered and didn't store it">Refused by the device</span>` : `<span class="bs-tag bs-accepted" title="It's in the device's own binding table">Accepted by the device</span>`;
           return `<tr>
-              <td><input type="checkbox" data-bs-inc="${escapeHtml(i.mkey)}"${dr.include.get(i.mkey) ? " checked" : ""}></td>
-              <td><strong>${escapeHtml(this._deviceLabel(i.source))}</strong> <span class="muted">(ep ${i.unit.sourceEndpoint})</span> \u2192 ${escapeHtml(this._bsTargetLabel(i))}
-                <div class="muted">${escapeHtml(i.unit.clusters.map((c) => clusterName(c)).join(", "))}${i.target ? ` \xB7 ${escapeHtml(modelOf(i.target))}` : ""}${i.shared ? ` \xB7 shared before (${escapeHtml(WORKS_TEXT[i.shared.works] || "")})` : ""}</div>${seen}${oddHtml}</td>
+              <td><input type="checkbox" data-bs-inc="${escapeHtml(i2.mkey)}"${dr.include.get(i2.mkey) ? " checked" : ""}></td>
+              <td><strong>${escapeHtml(this._deviceLabel(i2.source))}</strong> <span class="muted">(ep ${i2.unit.sourceEndpoint})</span> \u2192 ${escapeHtml(this._bsTargetLabel(i2))}
+                <div class="muted">${escapeHtml(i2.unit.clusters.map((c) => clusterName(c)).join(", "))}${i2.target ? ` \xB7 ${escapeHtml(modelOf(i2.target))}` : ""}${i2.shared ? ` \xB7 shared before (${escapeHtml(WORKS_TEXT[i2.shared.works] || "")})` : ""}</div>${seen}${oddHtml}</td>
               <td>${evidence}</td>
-              <td>${i.accepted === "refused" ? "" : `<select aria-label="Does it work?" data-bs-works="${escapeHtml(i.mkey)}" class="bshare-ans bshare-ans-${escapeHtml(dr.answers.get(i.mkey) || "none")}${needs ? " bshare-needs" : ""}">${options(i)}</select>`}</td>
+              <td>${i2.accepted === "refused" ? "" : `<select aria-label="Does it work?" data-bs-works="${escapeHtml(i2.mkey)}" class="bshare-ans bshare-ans-${escapeHtml(dr.answers.get(i2.mkey) || "none")}${needs ? " bshare-needs" : ""}">${options(i2)}</select>`}</td>
             </tr>`;
         }).join("")}</tbody></table></div>`
       ).join("");
       const n = [...dr.include.values()].filter(Boolean).length;
-      const missing = dr.items.filter((i) => dr.include.get(i.mkey) && i.accepted !== "refused" && !dr.answers.get(i.mkey)).length;
+      const missing = dr.items.filter((i2) => dr.include.get(i2.mkey) && i2.accepted !== "refused" && !dr.answers.get(i2.mkey)).length;
       body.innerHTML = `<div class="flow">
       ${dr.reshare === "copy" ? `<div class="flow-result flow-result-info"><strong>Sharing again:</strong> version 1.18.2 could fail to copy a long report, so it may never have reached GitHub.
         Your earlier answers are filled in. Sharing again replaces them: nothing is counted twice.</div>` : dr.reshare ? `<div class="flow-result flow-result-info"><strong>Why we're asking again:</strong> ${PRODUCT.name} now records each device's setup with a binding
@@ -9367,7 +10003,7 @@ Cancel \u2014 keep using this browser only`
       );
       this._q("#bshare-cancel").addEventListener("click", () => this._closeDialog());
       const setAll = (on) => {
-        dr.items.forEach((i) => dr.include.set(i.mkey, on));
+        dr.items.forEach((i2) => dr.include.set(i2.mkey, on));
         this._renderBindingShare();
       };
       this._q("#bshare-all").addEventListener("click", () => setAll(true));
@@ -9375,7 +10011,7 @@ Cancel \u2014 keep using this browser only`
       this._q("#bshare-next").addEventListener("click", async (ev) => {
         ev.target.disabled = true;
         ev.target.textContent = "Reading device settings\u2026";
-        await this._bsLoadRegistry(dr.items.filter((i) => dr.include.get(i.mkey)));
+        await this._bsLoadRegistry(dr.items.filter((i2) => dr.include.get(i2.mkey)));
         if (this._bsDraft !== dr) return;
         dr.step = "review";
         this._renderBindingShare();
@@ -9390,8 +10026,8 @@ Cancel \u2014 keep using this browser only`
       if (!dr || !this._hass) return;
       const reg = this._hass.entities || {};
       const ids2 = /* @__PURE__ */ new Set();
-      for (const i of items)
-        for (const d of [i.source, i.target, ...(i.members || []).map((m) => m.device)])
+      for (const i2 of items)
+        for (const d of [i2.source, i2.target, ...(i2.members || []).map((m) => m.device)])
           for (const e of d && d.entities || []) {
             const r = e && reg[e.entity_id];
             if (r && r.entity_category === "config" && /^(switch|select)\./.test(e.entity_id)) ids2.add(e.entity_id);
@@ -9414,8 +10050,8 @@ Cancel \u2014 keep using this browser only`
       dr.findingNotInDb = true;
       const coord = normIeee(this._coordinatorIeee && this._coordinatorIeee() || "");
       const devs = /* @__PURE__ */ new Map();
-      for (const i of chosen)
-        for (const d of [i.source, i.target, ...(i.members || []).map((m) => m.device)])
+      for (const i2 of chosen)
+        for (const d of [i2.source, i2.target, ...(i2.members || []).map((m) => m.device)])
           if (d && d.ieee && normIeee(d.ieee) !== coord && !devs.has(normIeee(d.ieee))) devs.set(normIeee(d.ieee), d);
       let missing = [];
       try {
@@ -9477,8 +10113,8 @@ Cancel \u2014 keep using this browser only`
     _openDbScan(ieees) {
       const want = new Set((ieees || []).map(normIeee));
       const missing = this._dbMissing();
-      const reasons = new Map(missing.map((x) => [normIeee(x.device.ieee), x.reason]));
-      const devices = (ieees || []).map((i) => this._devices.find((x) => normIeee(x.ieee) === normIeee(i))).filter(Boolean);
+      const reasons = new Map(missing.map((x2) => [normIeee(x2.device.ieee), x2.reason]));
+      const devices = (ieees || []).map((i2) => this._devices.find((x2) => normIeee(x2.ieee) === normIeee(i2))).filter(Boolean);
       if (!devices.length) return;
       for (const d of devices) {
         if (reasons.has(normIeee(d.ieee))) continue;
@@ -9548,11 +10184,13 @@ Cancel \u2014 keep using this browser only`
         const copy = r.tooLong ? `<button class="btn btn-small${st.copied ? "" : " btn-primary"}" data-bs-scan-copy="${key}">${st.copied ? "Copied \u2713" : "1. Copy scan"}</button> ` : "";
         const open = `<a class="btn btn-small${!r.tooLong || st.copied ? " btn-primary" : ""}" data-bs-scan-share="${key}" href="${escapeHtml(r.url)}" target="_blank" rel="noopener">${r.tooLong ? "2. Open GitHub issue" : "Share scan"}</a>`;
         const opened = st.shared ? ` <span class="bs-tag bs-shared">Opened on GitHub \u2713</span>` : "";
-        return `${label} ${r.declaredOnly ? `<span class="muted small">(endpoints only: it didn't answer the command checks)</span> ` : ""}${copy}${open}${opened}${st.copyFailed ? `<div class="hint bshare-copy-failed">Your browser didn't allow the copy: select the text in the box and copy it.</div><textarea class="bshare-done-json" readonly rows="6">${escapeHtml(
+        const review = `<details class="bs-scan-what"><summary>What's shared</summary>${shareReviewHtml(r)}</details>`;
+        return `${label} ${r.declaredOnly ? `<span class="muted small">(endpoints only: it didn't answer the command checks)</span> ` : ""}${copy}${open}${opened}${review}${st.copyFailed ? `<div class="hint bshare-copy-failed">Your browser didn't allow the copy: select the text in the box and copy it.</div><textarea class="bshare-done-json" readonly rows="6">${escapeHtml(
           r.body
         )}</textarea>` : ""}`;
       };
       const bindRow = (li, st) => {
+        this._wireShareCopies(li);
         const b = li.querySelector("[data-bs-scan-copy]");
         if (b)
           b.addEventListener("click", async () => {
@@ -9622,21 +10260,21 @@ Cancel \u2014 keep using this browser only`
     _renderBindingShareReview() {
       const dr = this._bsDraft;
       const body = this._q("#dialog-body");
-      const chosen = dr.items.filter((i) => dr.include.get(i.mkey));
+      const chosen = dr.items.filter((i2) => dr.include.get(i2.mkey));
       const setupOf = (d) => deviceSetup(d, {
         registry: this._hass && this._hass.entities || {},
         states: this._hass && this._hass.states || {},
         entries: dr.registryEntries || {},
         devices: this._hass && this._hass.devices || {}
       });
-      const reportItems = chosen.map((i) => ({
-        ...i,
-        reportId: i.shared && i.shared.id || dr.ids && dr.ids.get(i.mkey) || randomId2(),
-        works: dr.answers.get(i.mkey),
+      const reportItems = chosen.map((i2) => ({
+        ...i2,
+        reportId: i2.shared && i2.shared.id || dr.ids && dr.ids.get(i2.mkey) || randomId2(),
+        works: dr.answers.get(i2.mkey),
         how: dr.how,
-        sourceSetup: setupOf(i.source),
-        targetSetup: i.target ? setupOf(i.target) : null,
-        members: (i.members || []).map((m) => ({ ...m, setup: setupOf(m.device) }))
+        sourceSetup: setupOf(i2.source),
+        targetSetup: i2.target ? setupOf(i2.target) : null,
+        members: (i2.members || []).map((m) => ({ ...m, setup: setupOf(m.device) }))
       }));
       const sum = answerSummary(chosen, dr.answers);
       const chip = (cls, text) => `<span class="bshare-chip bshare-ans-${cls}">${escapeHtml(text)}</span>`;
@@ -9648,41 +10286,33 @@ Cancel \u2014 keep using this browser only`
         sum.withdrawn && chip("withdrawn", `${sum.withdrawn} to remove`),
         sum.refused && chip("no", `${sum.refused} refused by the device`)
       ].filter(Boolean);
-      const notWorking = chosen.filter((i) => ["no", "some"].includes(dr.answers.get(i.mkey)));
+      const notWorking = chosen.filter((i2) => ["no", "some"].includes(dr.answers.get(i2.mkey)));
       const odd = chosen.filter(
-        (i) => i.accepted !== "refused" && contradiction(i.seen, dr.answers.get(i.mkey), !!(i.target && i.source && normIeee(i.target.ieee) === normIeee(i.source.ieee)))
+        (i2) => i2.accepted !== "refused" && contradiction(i2.seen, dr.answers.get(i2.mkey), !!(i2.target && i2.source && normIeee(i2.target.ieee) === normIeee(i2.source.ieee)))
       );
-      const summaryHtml = `<div class="bshare-summary"><strong>${chosen.length} binding${chosen.length === 1 ? "" : "s"}:</strong> ${sumParts.join(" ")}${notWorking.length ? `<div class="hint">Not working, or only some of the time: ${notWorking.map((i) => `${escapeHtml(this._deviceLabel(i.source))} \u2192 ${escapeHtml(this._bsTargetLabel(i))} ${chip(dr.answers.get(i.mkey), WORKS_TEXT[dr.answers.get(i.mkey)])}`).join("; ")}. Go back if any of these is a mistake.</div>` : ""}${odd.length ? `<div class="bshare-odd">\u26A0 ${odd.length} answer${odd.length === 1 ? " doesn't" : "s don't"} match what lost-binding watching saw. Go back to check.</div>` : ""}</div>`;
-      dr.ids = new Map(reportItems.map((i) => [i.mkey, i.reportId]));
+      const summaryHtml = `<div class="bshare-summary"><strong>${chosen.length} binding${chosen.length === 1 ? "" : "s"}:</strong> ${sumParts.join(" ")}${notWorking.length ? `<div class="hint">Not working, or only some of the time: ${notWorking.map((i2) => `${escapeHtml(this._deviceLabel(i2.source))} \u2192 ${escapeHtml(this._bsTargetLabel(i2))} ${chip(dr.answers.get(i2.mkey), WORKS_TEXT[dr.answers.get(i2.mkey)])}`).join("; ")}. Go back if any of these is a mistake.</div>` : ""}${odd.length ? `<div class="bshare-odd">\u26A0 ${odd.length} answer${odd.length === 1 ? " doesn't" : "s don't"} match what lost-binding watching saw. Go back to check.</div>` : ""}</div>`;
+      dr.ids = new Map(reportItems.map((i2) => [i2.mkey, i2.reportId]));
       const record = buildBindingReport(reportItems, { context: this._submissionContext(), cardVersion: CARD_VERSION });
-      const models = new Set(chosen.map((i) => `${i.source.manufacturer}/${i.source.model}`)).size;
+      const models = new Set(chosen.map((i2) => `${i2.source.manufacturer}/${i2.source.model}`)).size;
       const title = `[Binding Report] ${chosen.length} binding${chosen.length === 1 ? "" : "s"} on ${models} model${models === 1 ? "" : "s"}`;
-      const pretty = "```json\n" + JSON.stringify(record, null, 2) + "\n```";
-      const compact = `Shared from ${PRODUCT.name}.
-
-\`\`\`json
-` + JSON.stringify(record) + "\n```";
-      const base = `https://github.com/${CAPABILITY_DB_REPO}/issues/new?title=${encodeURIComponent(title)}&labels=${encodeURIComponent("binding-report")}`;
-      const full = `${base}&body=${encodeURIComponent(compact)}`;
-      const tooLong = full.length > 6e3;
-      const url = tooLong ? `${base}&body=${encodeURIComponent(`Shared from ${PRODUCT.name}. Paste the copied JSON below this line:
-
-`)}` : full;
+      const req = issueRequest({ title, labels: "binding-report", record });
+      const { pretty, url, tooLong } = req;
       body.innerHTML = `<div class="flow">
       <p>This is exactly what would be shared with the community <a href="https://github.com/${CAPABILITY_DB_REPO}" target="_blank" rel="noopener">zigbee-capabilities</a> database.
         Nothing is sent until you press <em>Submit new issue</em> on GitHub. It's public once the database merges it.</p>
       ${summaryHtml}
       ${this._bsScanOfferHtml()}
-      <details><summary>Exactly what will be shared</summary><textarea class="ep-cmd-share-json" readonly rows="12">${escapeHtml(pretty)}</textarea></details>
+      ${shareReviewHtml(req)}
       ${tooLong ? `<p class="hint"><strong>Two steps:</strong> it's too long to fill in the issue for you, so copy it first, then open the issue and paste it in.</p>` : ""}
       <div class="dialog-actions">
         ${tooLong ? `<button class="btn btn-primary" id="bshare-copy">1. Copy report</button>` : ""}
         <a class="btn${tooLong ? "" : " btn-primary"}" id="bshare-open" href="${escapeHtml(url)}" target="_blank" rel="noopener">${tooLong ? "2. Open GitHub issue" : "Open GitHub issue"}</a>
         <button class="btn" id="bshare-back">Back</button>
       </div>
-      <p class="hint bshare-copy-failed" id="bshare-copy-failed" hidden>Your browser didn't allow the copy. Open <em>Exactly what will be shared</em> above,
+      <p class="hint bshare-copy-failed" id="bshare-copy-failed" hidden>Your browser didn't allow the copy. Open <em>Show full data</em> above,
         click in the box, select all and copy, then open the issue.</p>
     </div>`;
+      this._wireShareCopies();
       let copied = false;
       const copyBtn = this._q("#bshare-copy");
       if (copyBtn)
@@ -9692,7 +10322,7 @@ Cancel \u2014 keep using this browser only`
           const fail = this._q("#bshare-copy-failed");
           if (fail) fail.hidden = copied;
           if (!copied) {
-            const det = this._q("#dialog-body details");
+            const det = this._q("#dialog-body .share-review-full");
             if (det) det.open = true;
           }
           const open = this._q("#bshare-open");
@@ -9701,9 +10331,9 @@ Cancel \u2014 keep using this browser only`
       this._q("#bshare-open").addEventListener("click", async () => {
         if (tooLong && !copied) await this._copyShareText(pretty);
         const now = Date.now();
-        for (const i of reportItems) {
-          if (i.accepted === "refused") this._bs.refused = this._bs.refused.filter((r) => r.mkey !== i.mkey);
-          else this._bs.shared[i.mkey] = { id: i.reportId, works: i.works, at: now, v: SHARE_VERSION, r: 1 };
+        for (const i2 of reportItems) {
+          if (i2.accepted === "refused") this._bs.refused = this._bs.refused.filter((r) => r.mkey !== i2.mkey);
+          else this._bs.shared[i2.mkey] = { id: i2.reportId, works: i2.works, at: now, v: SHARE_VERSION, r: 1 };
         }
         this._bs.snooze = null;
         this._saveBindingShares();
@@ -9742,7 +10372,7 @@ Cancel \u2014 keep using this browser only`
       if (this._drawerIeee) this._renderDrawer();
     }
     _evidenceName(ieee) {
-      const d = this._devices.find((x) => normIeee(x.ieee) === normIeee(ieee));
+      const d = this._devices.find((x2) => normIeee(x2.ieee) === normIeee(ieee));
       return d ? this._deviceLabel(d) : this._evidence && this._evidence.names && this._evidence.names[ieee] || ieee;
     }
     _drawerAddressFact(d) {
@@ -9755,7 +10385,7 @@ Cancel \u2014 keep using this browser only`
     _renderEvidenceBanner() {
       const el = this._q("#evidence-banner");
       if (!el) return;
-      const sum = this._evidenceEnabled && this._evidence ? noticeSummary(this._evidence, (i) => this._evidenceName(i)) : null;
+      const sum = this._evidenceEnabled && this._evidence ? noticeSummary(this._evidence, (i2) => this._evidenceName(i2)) : null;
       let dismissed = null;
       try {
         dismissed = localStorage.getItem("zbm-evidence-dismissed");
@@ -9950,7 +10580,7 @@ Cancel \u2014 keep using this browser only`
             ([other, b]) => other !== ieee && b && b.key === a.key && b.info && b.info.available && b.info.installedInt === a.info.installedInt
           );
           if (!twin) continue;
-          const d2 = this._devices.find((x) => normIeee(x.ieee) === twin[0]);
+          const d2 = this._devices.find((x2) => normIeee(x2.ieee) === twin[0]);
           a.updateExists = { latest: twin[1].info.latest, latestName: twin[1].names && twin[1].names.to, via: d2 ? this._deviceLabel(d2) : twin[0], viaIeee: twin[0] };
           a.tag = { text: "Not offered yet", level: "info" };
         }
@@ -10031,11 +10661,11 @@ Cancel \u2014 keep using this browser only`
       const out = [];
       for (const [ieee, a] of this._fw || []) {
         if (!a || !a.info || !a.info.available) continue;
-        const d = this._devices.find((x) => normIeee(x.ieee) === ieee);
+        const d = this._devices.find((x2) => normIeee(x2.ieee) === ieee);
         if (!d) continue;
         out.push({ d, a, rank: { warn: 0, good: 1, info: 2 }[a.tag && a.tag.level || "info"] });
       }
-      return out.sort((x, y) => x.rank - y.rank || this._deviceLabel(x.d).localeCompare(this._deviceLabel(y.d)));
+      return out.sort((x2, y) => x2.rank - y.rank || this._deviceLabel(x2.d).localeCompare(this._deviceLabel(y.d)));
     }
     _fwVersionText(v, name = null) {
       if (v == null) return "?";
@@ -10047,7 +10677,7 @@ Cancel \u2014 keep using this browser only`
       const el = this._q("#firmware-banner");
       if (!el) return;
       const list2 = this._fwOffered();
-      const key = list2.map((x) => `${normIeee(x.d.ieee)}@${x.a.info.latest}`).join(",");
+      const key = list2.map((x2) => `${normIeee(x2.d.ieee)}@${x2.a.info.latest}`).join(",");
       let dismissed = null;
       try {
         dismissed = localStorage.getItem("zbm-firmware-dismissed");
@@ -10058,11 +10688,11 @@ Cancel \u2014 keep using this browser only`
         el.innerHTML = "";
         return;
       }
-      const known = list2.filter((x) => x.a.scannedBoth);
-      const firsts = list2.filter((x) => x.a.status === "unknown-new").length;
+      const known = list2.filter((x2) => x2.a.scannedBoth);
+      const firsts = list2.filter((x2) => x2.a.status === "unknown-new").length;
       const shown = list2.slice(0, 4);
       const items = shown.map(
-        (x) => `<a href="#" class="fw-banner-dev" data-fw-ieee="${escapeHtml(x.d.ieee)}">${escapeHtml(this._deviceLabel(x.d))}</a>${x.a.tag ? ` <span class="fw-tag fw-${escapeHtml(x.a.tag.level)}">${escapeHtml(x.a.tag.text)}</span>` : ""}`
+        (x2) => `<a href="#" class="fw-banner-dev" data-fw-ieee="${escapeHtml(x2.d.ieee)}">${escapeHtml(this._deviceLabel(x2.d))}</a>${x2.a.tag ? ` <span class="fw-tag fw-${escapeHtml(x2.a.tag.level)}">${escapeHtml(x2.a.tag.text)}</span>` : ""}`
       ).join(", ");
       const more = list2.length > shown.length ? ` and ${list2.length - shown.length} more` : "";
       const lead = `<strong>Firmware update${list2.length === 1 ? "" : "s"} for ${list2.length} device${list2.length === 1 ? "" : "s"}</strong>`;
@@ -10076,7 +10706,7 @@ Cancel \u2014 keep using this browser only`
       this._qa("#firmware-banner .fw-banner-dev").forEach(
         (a) => a.addEventListener("click", (e) => {
           e.preventDefault();
-          const d = this._devices.find((x) => x.ieee === a.dataset.fwIeee);
+          const d = this._devices.find((x2) => x2.ieee === a.dataset.fwIeee);
           if (d) this._openDeviceDrawer(d);
         })
       );
@@ -10084,7 +10714,7 @@ Cancel \u2014 keep using this browser only`
       if (show)
         show.addEventListener("click", () => {
           if (!this._deviceColumns) this._deviceColumns = defaultColumns();
-          if (this._deviceColumns.hidden.includes("update")) this._deviceColumns = { ...this._deviceColumns, hidden: this._deviceColumns.hidden.filter((i) => i !== "update") };
+          if (this._deviceColumns.hidden.includes("update")) this._deviceColumns = { ...this._deviceColumns, hidden: this._deviceColumns.hidden.filter((i2) => i2 !== "update") };
           this._devicesSort = { key: "update", dir: 1 };
           this._switchView("devices");
         });
@@ -10261,18 +10891,17 @@ Cancel \u2014 keep using this browser only`
         });
         const issue = reportIssue(record);
         body.innerHTML = `<div class="flow">
-        <p>This is exactly what would be shared with the community
-          <a href="https://github.com/${CAPABILITY_DB_REPO}" target="_blank" rel="noopener">zigbee-capabilities</a> database: every device's
-          make, model, firmware, power source and role (the coordinator too), how often its network address changed, and the presses
-          that didn't reach a light. Devices are numbered d1, d2\u2026: <strong>no addresses, names, areas or times of day.</strong></p>
-        <p class="hint">Nothing is sent until you press <em>Submit new issue</em> on GitHub. It's public once the database merges it.</p>
-        <textarea class="ep-cmd-share-json" readonly rows="12">${escapeHtml(issue.body)}</textarea>
+        <p>This report is for the community
+          <a href="https://github.com/${CAPABILITY_DB_REPO}" target="_blank" rel="noopener">zigbee-capabilities</a> database.
+          Nothing is sent until you press <em>Submit new issue</em> on GitHub. It's public once the database merges it.</p>
+        ${shareReviewHtml(issue)}
         <div class="dialog-actions">
           <a class="btn btn-primary" id="evidence-open" href="${escapeHtml(issue.url)}" target="_blank" rel="noopener">${issue.tooLong ? "Copy and open GitHub issue" : "Open GitHub issue"}</a>
           <button class="btn" id="evidence-back">Back</button>
         </div>
         ${issue.tooLong ? `<p class="hint">It's too long to fill in the issue for you: the button copies it, so paste it into the new issue.</p>` : ""}
       </div>`;
+        this._wireShareCopies();
         const open = this._q("#evidence-open");
         if (open)
           open.addEventListener("click", async () => {
@@ -10286,7 +10915,7 @@ Cancel \u2014 keep using this browser only`
           });
         return;
       }
-      const changed = changedDevices(res, (i) => this._evidenceName(i));
+      const changed = changedDevices(res, (i2) => this._evidenceName(i2));
       const changedHtml = changed.length ? `<table class="detail-table">${changed.map(
         (c) => `<tr><td><strong>${escapeHtml(c.name)}</strong><br><span class="muted">${c.changes} change${c.changes === 1 ? "" : "s"}</span></td><td>${historyLines(
           c.history
@@ -10328,7 +10957,7 @@ Cancel \u2014 keep using this browser only`
     }
     _replaceOldDevice() {
       const r = this._replace;
-      const d = this._devices.find((x) => normIeee(x.ieee) === r.oldIeee);
+      const d = this._devices.find((x2) => normIeee(x2.ieee) === r.oldIeee);
       return d || { ieee: r.oldIeee, name: this._ieeeLabel(r.oldIeee, { plain: true }), gone: true };
     }
     _replaceTypeOf(d) {
@@ -10350,14 +10979,14 @@ Cancel \u2014 keep using this browser only`
       let html = "";
       if (r.step === "old") {
         html = `<p>Which device did you replace? These no longer exist in ${PRODUCT.system}, but other devices still have bindings to them.</p>
-        <div class="flow-targets">${r.deadTargets.map((i) => `<label class="flow-target"><input type="radio" name="replace-old" value="${escapeHtml(i)}"> ${escapeHtml(this._ieeeLabel(i, { plain: true }))} <span class="muted">${escapeHtml(i)}</span></label>`).join("")}</div>
+        <div class="flow-targets">${r.deadTargets.map((i2) => `<label class="flow-target"><input type="radio" name="replace-old" value="${escapeHtml(i2)}"> ${escapeHtml(this._ieeeLabel(i2, { plain: true }))} <span class="muted">${escapeHtml(i2)}</span></label>`).join("")}</div>
         <div class="dialog-actions"><button class="btn btn-primary" id="replace-next" disabled>Next</button><button class="btn" id="replace-cancel">Cancel</button></div>`;
       } else if (r.step === "pick") {
         const old = this._replaceOldDevice();
-        const cands = replacementCandidates(this._devices.filter((x) => !this._isRemovedDevice(x.ieee)), old, {
+        const cands = replacementCandidates(this._devices.filter((x2) => !this._isRemovedDevice(x2.ieee)), old, {
           coordinatorIeee: this._coordinatorIeee(),
-          typeOf: (x) => this._replaceTypeOf(x),
-          nameOf: (x) => this._deviceLabel(x)
+          typeOf: (x2) => this._replaceTypeOf(x2),
+          nameOf: (x2) => this._deviceLabel(x2)
         });
         html = `<p>Replacing <strong>${escapeHtml(old.gone ? old.name : this._deviceLabel(old))}</strong>${old.gone ? ` <span class="muted">(no longer in ${PRODUCT.system}: its bindings come from saved scans)</span>` : ""}. Pair the new device first, then choose it here.</p>
         <input type="search" id="replace-filter" placeholder="Filter devices" value="${escapeHtml(r.filter || "")}">
@@ -10385,16 +11014,16 @@ Cancel \u2014 keep using this browser only`
       const p = r.plan;
       const v = VERDICT[p.verdict] || VERDICT.unknown;
       const oldD = this._replaceOldDevice();
-      const newD = this._devices.find((x) => normIeee(x.ieee) === r.newIeee) || { ieee: r.newIeee };
-      const inClusters = [...new Set(p.items.filter((i) => i.role === "in").flatMap((i) => i.clusters))].filter((c) => c !== 4);
+      const newD = this._devices.find((x2) => normIeee(x2.ieee) === r.newIeee) || { ieee: r.newIeee };
+      const inClusters = [...new Set(p.items.filter((i2) => i2.role === "in").flatMap((i2) => i2.clusters))].filter((c) => c !== 4);
       const gaps = this._capExpIndex ? commandGaps(this._capExpIndex, oldD, newD, inClusters) : { gaps: [], unknown: true };
       const gapHtml = gaps.gaps.length ? `<div class="flow-callout flow-result-warning">From the community database: ${gaps.gaps.map((g) => `${escapeHtml(clusterName(g.clusterId))}: the old model accepts ${escapeHtml(g.missing.join(", "))}; the new one was checked and doesn't`).join(". ")}. Those commands from your remotes won't work on it.</div>` : gaps.unknown ? `<p class="hint">Only clusters were checked: one of the models has no command check in the community database yet. Sharing a scan of it helps.</p>` : `<p class="hint">The community database confirms the new model accepts the same commands.</p>`;
       const groupsOf = (kind, title, empty) => {
-        const items = p.items.filter((i) => i.kind === kind);
+        const items = p.items.filter((i2) => i2.kind === kind);
         if (!items.length) return `<div class="drawer-section-title">${title}</div><p class="muted">${empty}</p>`;
-        return `<div class="drawer-section-title">${title}</div>${items.map((i) => {
-          const epSel = p.new_endpoints.length > 1 && i.old_ep != null ? ` <label class="muted">new ep <select data-epmap="${i.old_ep}">${p.new_endpoints.map((ep) => `<option value="${ep}" ${ep === i.new_ep ? "selected" : ""}>${ep}</option>`).join("")}</select></label>` : i.new_ep != null ? ` <span class="muted">\u2192 new ep ${i.new_ep}</span>` : "";
-          return `<label class="flow-target"><input type="checkbox" data-item="${i.id}" ${r.selected.has(i.id) ? "checked" : ""} ${i.ok === false ? "disabled" : ""}> <span>${escapeHtml(i.text)}${epSel}${i.reason ? `<br><span class="health-warning">${escapeHtml(i.reason)}</span>` : ""}</span></label>`;
+        return `<div class="drawer-section-title">${title}</div>${items.map((i2) => {
+          const epSel = p.new_endpoints.length > 1 && i2.old_ep != null ? ` <label class="muted">new ep <select data-epmap="${i2.old_ep}">${p.new_endpoints.map((ep) => `<option value="${ep}" ${ep === i2.new_ep ? "selected" : ""}>${ep}</option>`).join("")}</select></label>` : i2.new_ep != null ? ` <span class="muted">\u2192 new ep ${i2.new_ep}</span>` : "";
+          return `<label class="flow-target"><input type="checkbox" data-item="${i2.id}" ${r.selected.has(i2.id) ? "checked" : ""} ${i2.ok === false ? "disabled" : ""}> <span>${escapeHtml(i2.text)}${epSel}${i2.reason ? `<br><span class="health-warning">${escapeHtml(i2.reason)}</span>` : ""}</span></label>`;
         }).join("")}`;
       };
       return `<div class="flow-callout flow-result-${v.level}"><strong>${v.icon} ${escapeHtml(v.text)}</strong></div>
@@ -10415,13 +11044,13 @@ Cancel \u2014 keep using this browser only`
       const r = this._replace;
       const p = r.plan;
       const sum = runSummary(r.results);
-      const rows = p.items.filter((i) => r.results[i.id]).map((i) => `<li>${escapeHtml(i.text)}: <strong>${escapeHtml(RESULT_LABEL[r.results[i.id]] || r.results[i.id])}</strong></li>`).join("");
+      const rows = p.items.filter((i2) => r.results[i2.id]).map((i2) => `<li>${escapeHtml(i2.text)}: <strong>${escapeHtml(RESULT_LABEL[r.results[i2.id]] || r.results[i2.id])}</strong></li>`).join("");
       const old = this._replaceOldDevice();
-      const hasSources = p.items.some((i) => i.kind === "controlled_by");
-      const groups = p.items.filter((i) => i.kind === "group");
+      const hasSources = p.items.some((i2) => i2.kind === "controlled_by");
+      const groups = p.items.filter((i2) => i2.kind === "group");
       if (r.cleaned) {
         return `<div class="flow-callout flow-result-success">${escapeHtml(r.cleaned)}</div>
-        <p>Now press each remote that controls the new device${p.items.some((i) => i.kind === "controls") ? ", and the new remote itself" : ""}, and check the lights respond.</p>
+        <p>Now press each remote that controls the new device${p.items.some((i2) => i2.kind === "controls") ? ", and the new remote itself" : ""}, and check the lights respond.</p>
         ${this._replaceSettingsHtml(old)}
         <div class="dialog-actions"><button class="btn btn-primary" id="replace-close">Done</button></div>`;
       }
@@ -10473,9 +11102,9 @@ Cancel \u2014 keep using this browser only`
       this._renderReplace();
       r.results = {};
       try {
-        const res = await this._api.replaceRun(r.plan.plan_id, ids2.filter((id) => (r.plan.items.find((i) => i.id === id) || {}).kind !== "group"));
+        const res = await this._api.replaceRun(r.plan.plan_id, ids2.filter((id) => (r.plan.items.find((i2) => i2.id === id) || {}).kind !== "group"));
         Object.assign(r.results, res.results || {});
-        for (const item of r.plan.items.filter((i) => i.kind === "group" && r.selected.has(i.id))) {
+        for (const item of r.plan.items.filter((i2) => i2.kind === "group" && r.selected.has(i2.id))) {
           r.progress = `Adding it to group ${item.group_id}\u2026`;
           this._renderReplace();
           try {
@@ -10508,7 +11137,7 @@ Cancel \u2014 keep using this browser only`
         const res = await this._api.replaceCleanup(r.plan.plan_id, unbindOld);
         if (unbindOld) done.push(`removed the old bindings on ${res.unbound.length} device${res.unbound.length === 1 ? "" : "s"}${res.failed.length ? ` (${res.failed.length} didn't answer)` : ""}`);
         if (leaveGroups) {
-          for (const item of r.plan.items.filter((i) => i.kind === "group")) {
+          for (const item of r.plan.items.filter((i2) => i2.kind === "group")) {
             await this._api.removeGroupMembers(item.group_id, [{ ieee: old.ieee, endpoint: item.old_ep }]).catch(() => {
             });
           }
@@ -10681,7 +11310,7 @@ Cancel \u2014 keep using this browser only`
       const by = /* @__PURE__ */ new Map();
       for (const [ieee, c] of this._dbCov) {
         if (c.shared || c.status !== "no-model" && c.status !== "not-shared") continue;
-        const d = this._devices.find((x) => normIeee(x.ieee) === ieee);
+        const d = this._devices.find((x2) => normIeee(x2.ieee) === ieee);
         if (!d) continue;
         const k = c.status === "no-model" ? c.key : `${c.key}|${c.fw}`;
         const cur = by.get(k);
@@ -10831,7 +11460,7 @@ Cancel \u2014 keep using this browser only`
         body = this._answersFormHtml(q, d, fw2, draft, mine, unlocked);
       } else if (!unlocked) {
         const type = detectDeviceType(this._clusterCache.get(d.ieee), d.power_source);
-        const preview = questionsFor(q, type, null).slice(0, 3).map((x) => `<li><strong>${escapeHtml(x.text)}</strong> <span class="muted">${escapeHtml(x.answers.map((a) => a.label).join(" \xB7 "))}</span></li>`).join("");
+        const preview = questionsFor(q, type, null).slice(0, 3).map((x2) => `<li><strong>${escapeHtml(x2.text)}</strong> <span class="muted">${escapeHtml(x2.answers.map((a) => a.label).join(" \xB7 "))}</span></li>`).join("");
         body = `<div class="answers-locked">
           <p>Things a scan can't show: whether it stays connected, what a press really sends, whether it keeps its settings after a power cut.
             Answering takes about a minute and helps the next person with this model.</p>
@@ -10859,7 +11488,7 @@ Cancel \u2014 keep using this browser only`
       const lines = summaryLines(q, community.here);
       const html = lines.map((u) => {
         const rating = u.rating != null ? `<span class="answers-rating">\u2605 ${u.rating.toFixed(1)} <span class="muted">from ${u.ratingCount}</span></span>` : u.ratingCount ? `<span class="muted">${u.ratingCount} rating${u.ratingCount === 1 ? "" : "s"} (average shown from 3)</span>` : "";
-        const qs = u.questions.slice(0, 8).map((x) => `<li><span>${escapeHtml(x.text)}</span> <span class="muted">${escapeHtml(answerCountsText(x))}</span></li>`).join("");
+        const qs = u.questions.slice(0, 8).map((x2) => `<li><span>${escapeHtml(x2.text)}</span> <span class="muted">${escapeHtml(answerCountsText(x2))}</span></li>`).join("");
         const tips = u.tips.length ? `<ul class="answers-tips">${u.tips.map((t) => `<li>\u201C${escapeHtml(t.text)}\u201D</li>`).join("")}</ul>` : "";
         return `<details class="answers-use" ${lines.length === 1 ? "open" : ""}><summary><strong>${escapeHtml(u.useLabel)}</strong>
             <span class="muted">${u.count} ${u.count === 1 ? "person" : "people"}</span> ${rating}</summary>
@@ -10879,14 +11508,14 @@ Cancel \u2014 keep using this browser only`
       const useOptions = [...uses, { id: "other", label: "Something else\u2026" }];
       const battery = /battery/i.test(String(d.power_source || "")) ? true : /mains/i.test(String(d.power_source || "")) ? false : null;
       const { main, more } = draft.use ? formQuestions(q, draft.deviceType, draft.use, { firmwareChanged, battery }) : { main: [], more: [] };
-      const qRow = (x) => {
-        const opts = [...x.answers, ...x.allow_other ? [{ id: "other", label: x.other_label || "Other\u2026" }] : []];
-        const v = draft.answers[x.id] || "";
-        return `<label class="answers-q"><span>${escapeHtml(x.text)}${x.help ? ` <span class="muted">${escapeHtml(x.help)}</span>` : ""}</span>
-          ${sel(`q:${x.id}`, opts, v)}
-          ${v === "other" ? otherBox(x.id, (draft.other || {})[x.id], "Tell us (no names or addresses)") : ""}</label>`;
+      const qRow = (x2) => {
+        const opts = [...x2.answers, ...x2.allow_other ? [{ id: "other", label: x2.other_label || "Other\u2026" }] : []];
+        const v = draft.answers[x2.id] || "";
+        return `<label class="answers-q"><span>${escapeHtml(x2.text)}${x2.help ? ` <span class="muted">${escapeHtml(x2.help)}</span>` : ""}</span>
+          ${sel(`q:${x2.id}`, opts, v)}
+          ${v === "other" ? otherBox(x2.id, (draft.other || {})[x2.id], "Tell us (no names or addresses)") : ""}</label>`;
       };
-      const moreAnswered = more.some((x) => draft.answers[x.id]);
+      const moreAnswered = more.some((x2) => draft.answers[x2.id]);
       const qHtml = main.map(qRow).join("") + (more.length ? `<details class="answers-more" ${moreAnswered || this._answersMoreOpen ? "open" : ""}><summary>More questions (${more.length})</summary>${more.map(qRow).join("")}</details>` : "");
       const ratingOpts = Object.entries(q.rating.labels).map(([n, l]) => ({ id: n, label: `${"\u2605".repeat(Number(n))} ${l}` }));
       const ctx = (q.context || []).map((c) => `<label class="answers-q"><span>${escapeHtml(c.text)}</span>${sel(`ctx:${c.id}`, c.answers, (draft.context || {})[c.id] || "")}</label>`).join("");
@@ -11033,7 +11662,7 @@ Cancel \u2014 keep using this browser only`
     /** Side panel (1.12.0): the device was removed from ZHA and paired again. */
     _drawerRepairedHtml(d) {
       if (!this._watchEnabled) return "";
-      const r = repairedDevices(this._lost).find((x) => x.ieee === normIeee(d.ieee));
+      const r = repairedDevices(this._lost).find((x2) => x2.ieee === normIeee(d.ieee));
       if (!r) return "";
       const busy = this._restoreBusy === r.ieee;
       return `<div class="drawer-section drawer-problems drawer-repaired">
@@ -11167,7 +11796,7 @@ Cancel \u2014 keep using this browser only`
         window.history.replaceState(window.history.state, "", url);
       } catch (e) {
       }
-      const d = this._devices.find((x) => normIeee(x.ieee) === ieee);
+      const d = this._devices.find((x2) => normIeee(x2.ieee) === ieee);
       if (!d) {
         this._setStatus("error", `The linked device (${ieee}) isn't in ${PRODUCT.system} any more.`);
         return;
@@ -11269,7 +11898,7 @@ Cancel \u2014 keep using this browser only`
       const src = `${this._ieeeLabel(p.sourceIeee, { plain: true })} (ep ${escapeHtml(String(p.sourceEndpoint))})`;
       let dst;
       if (p.target.isGroup) {
-        const g = this._groups.find((x) => x.group_id === p.target.groupId);
+        const g = this._groups.find((x2) => x2.group_id === p.target.groupId);
         dst = g ? `group ${g.name}` : `group ${p.target.groupId}`;
       } else {
         dst = `${this._ieeeLabel(p.target.ieee, { plain: true })}${p.target.endpoint != null ? ` (ep ${p.target.endpoint})` : ""}`;
@@ -11516,8 +12145,8 @@ Cancel \u2014 keep using this browser only`
         this._renderGraphEdges();
       };
       const batchSize = Math.max(1, this._scanBatchSize || DEFAULT_SCAN_BATCH_SIZE);
-      for (let i = 0; i < targets.length; i += batchSize) {
-        const batch = targets.slice(i, i + batchSize);
+      for (let i2 = 0; i2 < targets.length; i2 += batchSize) {
+        const batch = targets.slice(i2, i2 + batchSize);
         await Promise.all(batch.map(scanOne));
       }
       this._scanState.running = false;
@@ -11741,7 +12370,7 @@ Cancel \u2014 keep using this browser only`
       fetchZ2mModels().then((map) => {
         this._z2mModels = map;
         if (this._explodedDeviceIeee && this._q("#dialog") && this._q("#dialog").classList.contains("open")) {
-          const d = this._devices.find((x) => x.ieee === this._explodedDeviceIeee);
+          const d = this._devices.find((x2) => x2.ieee === this._explodedDeviceIeee);
           if (d) this._renderExplodedView(d);
         }
         if (this._q("#capexp-body")) this._renderCapExpBody();
@@ -11758,9 +12387,9 @@ Cancel \u2014 keep using this browser only`
       const width = 64, height = 92, pad = 6;
       const gangW = (width - pad * (n + 1)) / n;
       let rects = "";
-      for (let i = 0; i < n; i++) {
-        const x = pad + i * (gangW + pad);
-        rects += `<rect x="${x.toFixed(1)}" y="${pad}" width="${gangW.toFixed(1)}" height="${height - pad * 2}" rx="3" class="ep-shape-gang"/>`;
+      for (let i2 = 0; i2 < n; i2++) {
+        const x2 = pad + i2 * (gangW + pad);
+        rects += `<rect x="${x2.toFixed(1)}" y="${pad}" width="${gangW.toFixed(1)}" height="${height - pad * 2}" rx="3" class="ep-shape-gang"/>`;
       }
       return `<svg viewBox="0 0 ${width} ${height}" width="64" height="92" class="ep-shape-svg" aria-hidden="true">
       <rect x="1" y="1" width="${width - 2}" height="${height - 2}" rx="8" class="ep-shape-plate"/>
@@ -11901,12 +12530,12 @@ Cancel \u2014 keep using this browser only`
     /** A ZHA group's members as {ieee, endpoint, name, isCoordinator}, from
      *  zha/groups (already loaded into this._groups). */
     _groupMembers(groupId) {
-      const g = (this._groups || []).find((x) => Number(x.group_id) === Number(groupId));
+      const g = (this._groups || []).find((x2) => Number(x2.group_id) === Number(groupId));
       if (!g) return [];
       const coord = normIeee(this._coordinatorIeee() || "");
       return (g.members || []).filter((m) => m.device && m.device.ieee).map((m) => {
         const ieee = normIeee(m.device.ieee);
-        const d = this._devices.find((x) => normIeee(x.ieee) === ieee);
+        const d = this._devices.find((x2) => normIeee(x2.ieee) === ieee);
         return {
           ieee: d ? d.ieee : ieee,
           endpoint: m.endpoint_id,
@@ -11924,7 +12553,7 @@ Cancel \u2014 keep using this browser only`
       });
     }
     _groupName(groupId) {
-      const g = (this._groups || []).find((x) => Number(x.group_id) === Number(groupId));
+      const g = (this._groups || []).find((x2) => Number(x2.group_id) === Number(groupId));
       return g ? g.name : `group ${groupId}`;
     }
     /** Health for every currently-scanned binding, keyed by binding id. Computed
@@ -12470,7 +13099,7 @@ Cancel \u2014 keep using this browser only`
     _clusterNameFor(id, ieee) {
       const n = Number(id);
       if (n < 64512) return clusterName(n);
-      const d = ieee ? this._devices.find((x) => normIeee(x.ieee) === normIeee(ieee)) : null;
+      const d = ieee ? this._devices.find((x2) => normIeee(x2.ieee) === normIeee(ieee)) : null;
       const vendor = d && MANUFACTURER_SPECIFIC_CLUSTER_NAMES[String(d.manufacturer || "").trim().toLowerCase()];
       if (vendor && vendor[n]) return vendor[n];
       const own = d && (this._clusterCache.get(d.ieee) || []).find((c) => c.id === n && c.name && !/^0x/i.test(c.name));
@@ -12555,14 +13184,14 @@ Cancel \u2014 keep using this browser only`
       const cx = 600, cy = 420;
       const withoutSaved = nodes.filter((n) => !this._positions[n.key]);
       const perRing = 14;
-      withoutSaved.forEach((n, i) => {
+      withoutSaved.forEach((n, i2) => {
         if (n.isCoordinator) {
           this._positions[n.key] = this._positions[n.key] || { x: cx, y: cy };
           return;
         }
-        const ring = Math.floor(i / perRing) + 1;
-        const idxInRing = i % perRing;
-        const count = Math.min(perRing, withoutSaved.length - Math.floor(i / perRing) * perRing);
+        const ring = Math.floor(i2 / perRing) + 1;
+        const idxInRing = i2 % perRing;
+        const count = Math.min(perRing, withoutSaved.length - Math.floor(i2 / perRing) * perRing);
         const angle = 2 * Math.PI * idxInRing / Math.max(count, 1);
         const radius = 150 * ring;
         this._positions[n.key] = {
@@ -12610,7 +13239,7 @@ Cancel \u2014 keep using this browser only`
      *  IEEE if the card never saw it. `plain` leaves off the marker, for
      *  sentences that already say it was removed. */
     _ieeeLabel(ieee, { plain = false } = {}) {
-      const d = this._devices.find((x) => x.ieee === normIeee(ieee));
+      const d = this._devices.find((x2) => x2.ieee === normIeee(ieee));
       if (d) return this._deviceLabel(d);
       const k = this._knownDeviceInfo(ieee);
       if (k && k.name) return plain ? k.name : `${k.name} (removed)`;
@@ -12619,7 +13248,7 @@ Cancel \u2014 keep using this browser only`
     /** Same idea as _targetDeviceLabel() but for a Zigbee group referenced by
      *  id (a binding's or membership's group target). */
     _groupLabel(groupId) {
-      const g = this._groups.find((x) => x.group_id === groupId);
+      const g = this._groups.find((x2) => x2.group_id === groupId);
       return g ? g.name || `Group ${groupId}` : `Group ${groupId}`;
     }
     _renderGraph() {
@@ -12796,7 +13425,7 @@ Cancel \u2014 keep using this browser only`
             line.appendChild(title);
             line.addEventListener("click", (ev) => {
               ev.stopPropagation();
-              const d = this._devices.find((x) => normIeee(x.ieee) === dev.ieee);
+              const d = this._devices.find((x2) => normIeee(x2.ieee) === dev.ieee);
               if (d) this._openDeviceDrawer(d);
             });
             this._edgesLayer.appendChild(line);
@@ -12843,7 +13472,7 @@ Cancel \u2014 keep using this browser only`
         if (banner) banner.style.display = "none";
         return;
       }
-      const nameOf = (i) => this._ieeeLabel(i, { plain: true });
+      const nameOf = (i2) => this._ieeeLabel(i2, { plain: true });
       const show = (html) => {
         if (!banner) return;
         banner.style.display = "";
@@ -12869,7 +13498,7 @@ Cancel \u2014 keep using this browser only`
       const visible = new Set((this._graphNodes || []).map((n) => n.key));
       const hidden = /* @__PURE__ */ new Set();
       const layer = this._svgEl("g", { class: "map-route-layer" });
-      path.hops.forEach((h, i) => {
+      path.hops.forEach((h, i2) => {
         const a = this._nodeKey(h.from);
         const b = this._nodeKey(h.to);
         [a, b].forEach((k, j) => {
@@ -12881,7 +13510,7 @@ Cancel \u2014 keep using this browser only`
         const line = this._svgEl("path", { class: `map-route-hop map-route-${level}`, "data-from": a, "data-to": b, fill: "none", "marker-end": "url(#route-arrow)" });
         line.style.stroke = this._lqiColor(level);
         const t = this._svgEl("title");
-        t.textContent = `Hop ${i + 1}: ${nameOf(h.from)} \u2192 ${nameOf(h.to)}, ${typeof h.lqi === "number" ? `${level} (LQI ${h.lqi})` : "link quality not reported"}`;
+        t.textContent = `Hop ${i2 + 1}: ${nameOf(h.from)} \u2192 ${nameOf(h.to)}, ${typeof h.lqi === "number" ? `${level} (LQI ${h.lqi})` : "link quality not reported"}`;
         line.appendChild(t);
         layer.appendChild(line);
         const label = this._svgEl("text", { class: "map-route-lqi", "data-from": a, "data-to": b, "text-anchor": "middle" });
@@ -12899,7 +13528,7 @@ Cancel \u2014 keep using this browser only`
       this._updateMapRoutePositions();
       const chain = path.hops.length ? `${escapeHtml(nameOf(path.hops[0].from))}${path.hops.map((h) => ` \u2192 ${this._lqiChip(h.lqi)} ${escapeHtml(nameOf(h.to))}`).join("")}` : "";
       const verdict = v.level === "good" ? "Likely path looks good." : v.level === "weak" ? `Weak link: ${escapeHtml(nameOf(v.weakest.from))} to ${escapeHtml(nameOf(v.weakest.to))} (LQI ${v.weakest.lqi}).` : v.level === "none" ? `No route found. ${escapeHtml(path.note || "")}` : `Partly known. ${escapeHtml(path.note || "Some link qualities weren't reported.")}`;
-      const hiddenNote = hidden.size ? ` <span class="muted">Not on the Map with the current filters: ${[...hidden].map((i) => escapeHtml(nameOf(i))).join(", ")} (tick Routers or End devices to see every hop).</span>` : "";
+      const hiddenNote = hidden.size ? ` <span class="muted">Not on the Map with the current filters: ${[...hidden].map((i2) => escapeHtml(nameOf(i2))).join(", ")} (tick Routers or End devices to see every hop).</span>` : "";
       show(`${title}: ${chain ? `${chain}. ` : ""}${verdict}${hiddenNote} <span class="muted">A prediction from the scan ${escapeHtml(this._meshAgeText() || "")}.</span>`);
     }
     _updateMapRoutePositions() {
@@ -13259,7 +13888,7 @@ Cancel \u2014 keep using this browser only`
       this._flow.selected = new Set([...this._flow.selected].filter((k) => valid.has(k)));
     }
     _flowSelectGroup(groupId) {
-      const g = this._groups.find((x) => Number(x.group_id) === Number(groupId));
+      const g = this._groups.find((x2) => Number(x2.group_id) === Number(groupId));
       this._flow.startGroupId = g ? Number(g.group_id) : null;
       if (!g) return;
       const valid = new Set((this._flow.candidates || []).map(targetKey));
@@ -13328,7 +13957,7 @@ Cancel \u2014 keep using this browser only`
       if (!f) return "";
       const targets = this._flowTargets();
       if (f.groupChoice === "existing") {
-        const g = f.startGroupId != null ? this._groups.find((x) => Number(x.group_id) === f.startGroupId) : null;
+        const g = f.startGroupId != null ? this._groups.find((x2) => Number(x2.group_id) === f.startGroupId) : null;
         if (!g) return "Pick a group: its devices are ticked below, and you can tick more to add them to it.";
         const add = missingMembers(g, targets);
         return add.length ? `${add.length} ticked device${add.length === 1 ? " isn't" : "s aren't"} in ${g.name} yet and will be added.` : `Uses ${g.name} as it is.`;
@@ -13394,7 +14023,7 @@ Cancel \u2014 keep using this browser only`
       const body = this._q("#dialog-body");
       const names = f.fromToolbar ? ["remote", "Choose remote", "pick", "Choose devices", "plan", "Review", "run", "Set up", "test", "Test", "done", "Result"] : ["pick", "Choose devices", "plan", "Review", "run", "Set up", "test", "Test", "done", "Result"];
       const stepList = [];
-      for (let i = 0; i < names.length; i += 2) stepList.push([names[i], `${i / 2 + 1}. ${names[i + 1]}`]);
+      for (let i2 = 0; i2 < names.length; i2 += 2) stepList.push([names[i2], `${i2 / 2 + 1}. ${names[i2 + 1]}`]);
       const steps = `<ol class="flow-steps">${stepList.map(([k, v]) => `<li class="${k === f.step || f.step === "stopped" && k === "run" ? "active" : ""}">${v}</li>`).join("")}</ol>`;
       let html = "";
       if (f.step === "remote") {
@@ -13422,7 +14051,7 @@ Cancel \u2014 keep using this browser only`
         const next = this._q("#flow-remote-next");
         if (next)
           next.addEventListener("click", () => {
-            const d = this._devices.find((x) => x.ieee === f.sourceIeee);
+            const d = this._devices.find((x2) => x2.ieee === f.sourceIeee);
             if (d) this._openGroupFlow(d, { fromToolbar: true, groupId: f.presetGroupId != null ? f.presetGroupId : null });
           });
         this._qa("#flow-cancel").forEach((b) => b.addEventListener("click", () => {
@@ -13616,7 +14245,7 @@ Cancel \u2014 keep using this browser only`
       const plan = undoPlan(f.items, { createdGroup: f.createdGroup, groupId: f.groupId });
       f.undo.state = "running";
       this._renderGroupFlow();
-      const before = plan.unbind.map((i) => this._bindingPresent(src.ieee, ep, i.clusterId, i.target));
+      const before = plan.unbind.map((i2) => this._bindingPresent(src.ieee, ep, i2.clusterId, i2.target));
       for (const item of plan.unbind) {
         try {
           if (item.target.isGroup) await this._api.unbindGroup(src.ieee, item.target.groupId, [item.clusterId], { endpoint: ep });
@@ -13630,7 +14259,7 @@ Cancel \u2014 keep using this browser only`
         const scan = await this._scanBindings([src.ieee], { tries: 1 });
         if (!this._flow || this._flow !== f) return;
         outcomes = plan.unbind.map(
-          (item, i) => this._settleChange("unbind", { sourceIeee: src.ieee, sourceEndpoint: ep, clusterId: item.clusterId, target: item.target }, scan, before[i]).outcome
+          (item, i2) => this._settleChange("unbind", { sourceIeee: src.ieee, sourceEndpoint: ep, clusterId: item.clusterId, target: item.target }, scan, before[i2]).outcome
         );
         const word = {
           confirmed: ["ok", "removed"],
@@ -13638,8 +14267,8 @@ Cancel \u2014 keep using this browser only`
           unconfirmed: ["warn", "removal not confirmed yet"],
           failed: ["fail", "still on the remote"]
         };
-        plan.unbind.forEach((item, i) => {
-          const [state, text] = word[outcomes[i]] || ["info", outcomes[i]];
+        plan.unbind.forEach((item, i2) => {
+          const [state, text] = word[outcomes[i2]] || ["info", outcomes[i2]];
           f.log.push({ state, text: `${item.label}: ${text}` });
         });
       }
@@ -13719,7 +14348,7 @@ Cancel \u2014 keep using this browser only`
       }));
       on("#flow-advanced", "click", () => {
         const src = this._flowSource();
-        const g = f.startGroupId != null ? this._groups.find((x) => Number(x.group_id) === f.startGroupId) : null;
+        const g = f.startGroupId != null ? this._groups.find((x2) => Number(x2.group_id) === f.startGroupId) : null;
         this._flow = null;
         this._closeDialog();
         this._jumpToAdvancedBind(src, g ? { kind: "group", group: g } : null);
@@ -13890,7 +14519,7 @@ Cancel \u2014 keep using this browser only`
       }
       await this._reloadDevices({ quiet: true });
       if (f.groupId == null && f.createdName) {
-        const g = [...this._groups].reverse().find((x) => x.name === f.createdName);
+        const g = [...this._groups].reverse().find((x2) => x2.name === f.createdName);
         f.groupId = g ? Number(g.group_id) : null;
       }
       const group = this._groups.find((g) => Number(g.group_id) === f.groupId);
@@ -13983,7 +14612,7 @@ Cancel \u2014 keep using this browser only`
         const [state, text] = word[item.outcome];
         f.log.push({ state, text: `${item.label}: ${text}` });
       });
-      const outcome = flowResult(f.items.map((i) => i.outcome), null);
+      const outcome = flowResult(f.items.map((i2) => i2.outcome), null);
       f.unconfirmed = outcome === "unconfirmed";
       if (outcome === "rejected") {
         f.result = "rejected";
@@ -14003,7 +14632,7 @@ Cancel \u2014 keep using this browser only`
     }
     async _flowAnswerTest(answer) {
       const f = this._flow;
-      const outcomes = f.items.map((i) => f.skippedCheck && answer !== "none" && i.outcome !== "failed" ? "confirmed" : i.outcome || "unconfirmed");
+      const outcomes = f.items.map((i2) => f.skippedCheck && answer !== "none" && i2.outcome !== "failed" ? "confirmed" : i2.outcome || "unconfirmed");
       if (f.skippedCheck && answer === "none" && flowResult(outcomes, answer) === "unconfirmed") {
         f.log.push({ state: "warn", text: "Button test: no devices responded, and the bindings aren't confirmed yet." });
         f.step = "run";
@@ -14156,17 +14785,17 @@ Cancel \u2014 keep using this browser only`
         if (normIeee(b.sourceIeee) === id && isReporting(b)) {
           if (normIeee(b.targetIeee || "") === coord) continue;
           const key = b.isGroup ? `g:${b.groupId}` : `d:${normIeee(b.targetIeee)}`;
-          const t = b.isGroup ? null : this._devices.find((x) => normIeee(x.ieee) === normIeee(b.targetIeee));
+          const t = b.isGroup ? null : this._devices.find((x2) => normIeee(x2.ieee) === normIeee(b.targetIeee));
           add(reportsTo, key, { name: b.isGroup ? this._groupName(b.groupId) : t ? this._deviceLabel(t) : b.targetIeee }, b.clusterId);
         } else if (normIeee(b.sourceIeee) === id) {
           if (b.isGroup) add(controls, `g:${b.groupId}`, { kind: "group", groupId: b.groupId, name: this._groupName(b.groupId) }, b.clusterId);
           else if (normIeee(b.targetIeee) === coord) coordinatorClusters++;
           else {
-            const t = this._devices.find((x) => normIeee(x.ieee) === normIeee(b.targetIeee));
+            const t = this._devices.find((x2) => normIeee(x2.ieee) === normIeee(b.targetIeee));
             add(controls, `d:${normIeee(b.targetIeee)}`, { kind: "device", ieee: b.targetIeee, name: t ? this._deviceLabel(t) : b.targetIeee, missing: !t }, b.clusterId);
           }
         } else if (!b.isGroup && normIeee(b.targetIeee) === id && !isReporting(b)) {
-          const src = this._devices.find((x) => normIeee(x.ieee) === normIeee(b.sourceIeee));
+          const src = this._devices.find((x2) => normIeee(x2.ieee) === normIeee(b.sourceIeee));
           add(controlledBy, `d:${normIeee(b.sourceIeee)}`, { kind: "device", ieee: b.sourceIeee, name: src ? this._deviceLabel(src) : b.sourceIeee, missing: !src }, b.clusterId);
         }
       }
@@ -14174,7 +14803,7 @@ Cancel \u2014 keep using this browser only`
       for (const g of memberOf) {
         for (const b of this._rawBindings()) {
           if (b.isGroup && Number(b.groupId) === Number(g.group_id) && normIeee(b.sourceIeee) !== id && !isReporting(b) && !isManufacturer(b)) {
-            const src = this._devices.find((x) => normIeee(x.ieee) === normIeee(b.sourceIeee));
+            const src = this._devices.find((x2) => normIeee(x2.ieee) === normIeee(b.sourceIeee));
             add(controlledBy, `d:${normIeee(b.sourceIeee)}`, { kind: "device", ieee: b.sourceIeee, name: src ? this._deviceLabel(src) : b.sourceIeee, missing: !src, via: g.name }, b.clusterId);
           }
         }
@@ -14227,7 +14856,7 @@ Cancel \u2014 keep using this browser only`
       const matches = index ? matchLocalDevices(devices, index) : [];
       const inDb = (d) => {
         if (!index) return null;
-        const m = matches.find((x) => x && x.device && normIeee(x.device.ieee) === normIeee(d.ieee));
+        const m = matches.find((x2) => x2 && x2.device && normIeee(x2.device.ieee) === normIeee(d.ieee));
         return m ? m.entries.length : 0;
       };
       const missing = index ? devices.filter((d) => (d.manufacturer || d.model) && inDb(d) === 0).length : null;
@@ -14275,7 +14904,7 @@ Cancel \u2014 keep using this browser only`
         });
       this._qa("#view-scanner [data-scanner-check]").forEach(
         (b) => b.addEventListener("click", () => {
-          const d = this._devices.find((x) => x.ieee === b.dataset.scannerCheck);
+          const d = this._devices.find((x2) => x2.ieee === b.dataset.scannerCheck);
           if (d) this._openDeviceExplodedView(d, { checkAll: true });
         })
       );
@@ -14307,7 +14936,7 @@ Cancel \u2014 keep using this browser only`
       return `In it <span class="muted">(${n} firmware observation${n === 1 ? "" : "s"})</span>`;
     }
     _renderDrawer() {
-      const d = this._devices.find((x) => normIeee(x.ieee) === normIeee(this._drawerIeee || ""));
+      const d = this._devices.find((x2) => normIeee(x2.ieee) === normIeee(this._drawerIeee || ""));
       const body = this._q("#drawer-body");
       if (!body) return;
       if (!d) {
@@ -14399,7 +15028,7 @@ Cancel \u2014 keep using this browser only`
       this._qa("#drawer-body .drawer-dev-link").forEach(
         (a) => a.addEventListener("click", (e) => {
           e.preventDefault();
-          this._openDeviceDrawer(this._devices.find((x) => x.ieee === a.dataset.ieee));
+          this._openDeviceDrawer(this._devices.find((x2) => x2.ieee === a.dataset.ieee));
         })
       );
       on("#drawer-control-lights", () => this._openGroupFlow(d));
@@ -14429,7 +15058,7 @@ Cancel \u2014 keep using this browser only`
       this._qa("#drawer-body [data-ota-open]").forEach(
         (a) => a.addEventListener("click", (e) => {
           e.preventDefault();
-          const other = this._devices.find((x) => normIeee(x.ieee) === normIeee(a.dataset.otaOpen));
+          const other = this._devices.find((x2) => normIeee(x2.ieee) === normIeee(a.dataset.otaOpen));
           if (other) this._openDeviceDrawer(other);
         })
       );
@@ -14640,7 +15269,7 @@ Cancel \u2014 keep using this browser only`
     }
     _meshAgeText() {
       const current = new Set(this._meshRouters().map((d) => normIeee(d.ieee)));
-      const times = Object.entries(this._meshSnapshot || {}).filter(([i]) => !current.size || current.has(normIeee(i))).map(([, e]) => e && typeof e.at === "string" ? Date.parse(e.at) : NaN).filter((t) => !Number.isNaN(t));
+      const times = Object.entries(this._meshSnapshot || {}).filter(([i2]) => !current.size || current.has(normIeee(i2))).map(([, e]) => e && typeof e.at === "string" ? Date.parse(e.at) : NaN).filter((t) => !Number.isNaN(t));
       if (!times.length) return null;
       return relTime(new Date(Math.min(...times)).toISOString());
     }
@@ -14661,12 +15290,12 @@ Cancel \u2014 keep using this browser only`
       if (floors.length) {
         for (const f of floors) {
           const plan = this._fpPlanFor(f.floor_id);
-          const n = routers.filter((i) => plan.positions && plan.positions[i] && this._deviceFloor(i) === f.floor_id).length;
+          const n = routers.filter((i2) => plan.positions && plan.positions[i2] && this._deviceFloor(i2) === f.floor_id).length;
           if (plan.imageUrl && n) options.push({ value: `plan:${f.floor_id}`, label: f.name, floor: f.floor_id });
         }
       } else {
         const plan = this._fpPlanFor(null);
-        const n = routers.filter((i) => plan.positions && plan.positions[i]).length;
+        const n = routers.filter((i2) => plan.positions && plan.positions[i2]).length;
         if (plan.imageUrl && n >= 2) options.push({ value: "plan:", label: "Floor plan", floor: null });
       }
       const floorOptions = options.filter((o) => o.floor);
@@ -14773,7 +15402,7 @@ Cancel \u2014 keep using this browser only`
         return;
       }
       const nameOf = (ieee) => {
-        const d = this._devices.find((x) => normIeee(x.ieee) === ieee);
+        const d = this._devices.find((x2) => normIeee(x2.ieee) === ieee);
         return d ? this._deviceLabel(d) : ieee;
       };
       const refresh = `<button class="btn btn-small" id="activity-refresh" ${this._activityLoading ? "disabled" : ""}>${this._activityLoading ? "Loading\u2026" : "Refresh"}</button>`;
@@ -14797,8 +15426,8 @@ Cancel \u2014 keep using this browser only`
         If the Network scan flags a device using 0x0000, unplug it, then reset and pair it again.${older}</li>`);
       }
       for (const r of chatty) {
-        const x = timesTypical(r);
-        alerts.push(`<li class="mesh-tip-error"><strong>${escapeHtml(nameOf(r.ieee))}</strong> is sending ${r.now} messages a minute${x ? ` (${x} its usual ${r.typical})` : ""}, mostly ${escapeHtml(clusterText(r))}.
+        const x2 = timesTypical(r);
+        alerts.push(`<li class="mesh-tip-error"><strong>${escapeHtml(nameOf(r.ieee))}</strong> is sending ${r.now} messages a minute${x2 ? ` (${x2} its usual ${r.typical})` : ""}, mostly ${escapeHtml(clusterText(r))}.
         A device this chatty can delay or drop other devices' messages. Check its reporting settings, or power it off for a minute to see if the network recovers.</li>`);
       }
       if (!snap.attached) {
@@ -14844,7 +15473,7 @@ Cancel \u2014 keep using this browser only`
       this._qa("[data-activity-ieee]").forEach(
         (a) => a.addEventListener("click", (e) => {
           e.preventDefault();
-          const d = this._devices.find((x) => normIeee(x.ieee) === a.dataset.activityIeee);
+          const d = this._devices.find((x2) => normIeee(x2.ieee) === a.dataset.activityIeee);
           if (d) this._openDeviceDrawer(d);
         })
       );
@@ -14853,7 +15482,7 @@ Cancel \u2014 keep using this browser only`
     _drawerActivityText(d) {
       if (!this._experimental || !this._activity) return null;
       const { rows } = activityRows(this._activity, { coordinatorIeee: this._coordinatorIeee() });
-      const r = rows.find((x) => x.ieee === normIeee(d.ieee));
+      const r = rows.find((x2) => x2.ieee === normIeee(d.ieee));
       if (!r) return "None in the last hour";
       return `${r.now} a minute now, ${r.hour} over the hour${r.chatty ? " (unusually high)" : ""}`;
     }
@@ -14873,7 +15502,7 @@ Cancel \u2014 keep using this browser only`
       const thr = this._lqiThr;
       const routers = this._meshRouters();
       const routerSet = new Set(routers.map((d) => normIeee(d.ieee)));
-      const read = Object.keys(this._meshSnapshot).filter((i) => routerSet.has(normIeee(i))).length;
+      const read = Object.keys(this._meshSnapshot).filter((i2) => routerSet.has(normIeee(i2))).length;
       const age = this._meshAgeText();
       const scanning = !!this._meshScanning;
       const intro = `<div class="mesh-intro">
@@ -14911,16 +15540,16 @@ Cancel \u2014 keep using this browser only`
         return;
       }
       const weakest = weakestLinks(mesh, 12).filter((l) => isRouterLike(mesh, l.a) || isRouterLike(mesh, l.b));
-      const nameOf = (i) => {
-        const d = this._devices.find((x) => normIeee(x.ieee) === i);
-        return d ? this._deviceLabel(d) : i;
+      const nameOf = (i2) => {
+        const d = this._devices.find((x2) => normIeee(x2.ieee) === i2);
+        return d ? this._deviceLabel(d) : i2;
       };
-      const areaOf = (i) => {
-        const d = this._devices.find((x) => normIeee(x.ieee) === i);
+      const areaOf = (i2) => {
+        const d = this._devices.find((x2) => normIeee(x2.ieee) === i2);
         return d && d.area_id ? this._areaName(d.area_id) : "";
       };
       const tips = meshSuggestions(mesh, { thr, nameOf, areaOf, routers: routers.map((d) => normIeee(d.ieee)) });
-      const failed = Object.entries(this._meshSnapshot).filter(([i, e]) => e && !e.ok && routerSet.has(normIeee(i)));
+      const failed = Object.entries(this._meshSnapshot).filter(([i2, e]) => e && !e.ok && routerSet.has(normIeee(i2)));
       el.innerHTML = `${intro}
       <div id="activity-section" class="activity-section"></div>
       <div class="mesh-layout">
@@ -14933,14 +15562,14 @@ Cancel \u2014 keep using this browser only`
           ${this._meshCoordRouteSectionHtml()}
           ${this._meshShowMode() === "routes" ? this._meshRoutesListHtml(mesh, nameOf) : ""}
           <div class="drawer-section-title">Suggestions</div>
-          ${tips.length ? `<ul class="mesh-tips">${tips.map((t, i) => `<li class="mesh-tip-${t.level}" data-tip="${i}">${escapeHtml(t.text)}</li>`).join("")}</ul>` : `<p class="muted">Nothing stands out.</p>`}
+          ${tips.length ? `<ul class="mesh-tips">${tips.map((t, i2) => `<li class="mesh-tip-${t.level}" data-tip="${i2}">${escapeHtml(t.text)}</li>`).join("")}</ul>` : `<p class="muted">Nothing stands out.</p>`}
           ${this._meshBetweenFloorsHtml(mesh, nameOf)}
           <div class="drawer-section-title">Weakest links</div>
           <table class="detail-table mesh-links">${weakest.map(
         (l) => `<tr data-link="${escapeHtml(l.a)}|${escapeHtml(l.b)}" class="${this._meshHighlight === `${l.a}|${l.b}` ? "active" : ""}"><td>${escapeHtml(nameOf(l.a))} \u2194 ${escapeHtml(nameOf(l.b))}</td><td>${this._lqiChip(l.lqi)}</td></tr>`
       ).join("")}</table>
           ${failed.length ? `<div class="drawer-section-title">Didn't answer</div><ul class="mesh-failed">${failed.map(
-        ([i, e]) => `<li><span>${escapeHtml(nameOf(i))}${e.error ? ` <span class="muted">(${escapeHtml(e.error)})</span>` : ""}</span> <button class="btn btn-small" data-mesh-read="${escapeHtml(i)}" ${this._meshReading ? "disabled" : ""}>Read again</button></li>`
+        ([i2, e]) => `<li><span>${escapeHtml(nameOf(i2))}${e.error ? ` <span class="muted">(${escapeHtml(e.error)})</span>` : ""}</span> <button class="btn btn-small" data-mesh-read="${escapeHtml(i2)}" ${this._meshReading ? "disabled" : ""}>Read again</button></li>`
       ).join("")}</ul>` : ""}
         </div>
       </div>`;
@@ -14963,14 +15592,14 @@ Cancel \u2014 keep using this browser only`
       this._meshUnitsUsed = k;
       const thr = this._lqiThr;
       const routerIeees = this._meshRouters().map((d) => normIeee(d.ieee));
-      const pos = (i) => this._meshPos(i, layout);
-      const nameOf = (i) => {
-        const d = this._devices.find((x) => normIeee(x.ieee) === i);
-        return d ? this._deviceLabel(d) : i;
+      const pos = (i2) => this._meshPos(i2, layout);
+      const nameOf = (i2) => {
+        const d = this._devices.find((x2) => normIeee(x2.ieee) === i2);
+        return d ? this._deviceLabel(d) : i2;
       };
-      const floorOf = (i) => layout.floors.length ? this._deviceFloor(i) : null;
+      const floorOf = (i2) => layout.floors.length ? this._deviceFloor(i2) : null;
       const levelOf = (fid) => {
-        const f = layout.floors.find((x) => x.floor_id === fid);
+        const f = layout.floors.find((x2) => x2.floor_id === fid);
         return f ? f.level ?? 0 : 0;
       };
       const heat = [];
@@ -15050,23 +15679,23 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
       if (this._meshShowBattery !== false) {
         for (const d of this._devices) {
           if (d.device_type !== "EndDevice") continue;
-          const i = normIeee(d.ieee);
-          const p = pos(i);
+          const i2 = normIeee(d.ieee);
+          const p = pos(i2);
           if (!p) continue;
-          const parent = mesh.parentOf.get(i);
+          const parent = mesh.parentOf.get(i2);
           const pp = parent ? pos(parent.parent) : null;
           const level = parent ? rateLqi(parent.lqi, thr) : "unknown";
           if (parent && pp && showMode !== "routes") {
             lines.push(
-              `<g class="mesh-link mesh-parent-link" data-link="${escapeHtml(i < parent.parent ? `${i}|${parent.parent}` : `${parent.parent}|${i}`)}"><line x1="${p.x}" y1="${p.y}" x2="${pp.x}" y2="${pp.y}" stroke="${this._lqiColor(level)}" style="--sw:${1.2 * k}" stroke-opacity="0.8" stroke-dasharray="${2 * k} ${2 * k}"/><line class="mesh-link-hit" x1="${p.x}" y1="${p.y}" x2="${pp.x}" y2="${pp.y}" style="--sw:${12 * k}"><title>${escapeHtml(
-                `${nameOf(i)} \u2192 parent ${nameOf(parent.parent)}: ${level}${typeof parent.lqi === "number" ? ` ${parent.lqi}` : ""}`
+              `<g class="mesh-link mesh-parent-link" data-link="${escapeHtml(i2 < parent.parent ? `${i2}|${parent.parent}` : `${parent.parent}|${i2}`)}"><line x1="${p.x}" y1="${p.y}" x2="${pp.x}" y2="${pp.y}" stroke="${this._lqiColor(level)}" style="--sw:${1.2 * k}" stroke-opacity="0.8" stroke-dasharray="${2 * k} ${2 * k}"/><line class="mesh-link-hit" x1="${p.x}" y1="${p.y}" x2="${pp.x}" y2="${pp.y}" style="--sw:${12 * k}"><title>${escapeHtml(
+                `${nameOf(i2)} \u2192 parent ${nameOf(parent.parent)}: ${level}${typeof parent.lqi === "number" ? ` ${parent.lqi}` : ""}`
               )}</title></line></g>`
             );
           }
-          const tip = parent ? `${nameOf(i)} (battery): parent ${nameOf(parent.parent)}, ${level}${typeof parent.lqi === "number" ? ` ${parent.lqi}` : ""}` : `${nameOf(i)} (battery): parent unknown. No router listed it as a child in the last scan; it may have been asleep or moved.`;
-          batteryNodes.push(`<g class="mesh-node mesh-battery ${parent ? "" : "orphan"}${onRoute.has(i) ? " on-route" : ""}" data-ieee="${escapeHtml(i)}" data-pri="${onRoute.has(i) ? 500 : 0}" transform="translate(${p.x},${p.y})"><g class="mesh-zs">${onRoute.has(i) ? `<circle r="${r0 * 1.2}" class="route-ring"/>` : ""}
+          const tip = parent ? `${nameOf(i2)} (battery): parent ${nameOf(parent.parent)}, ${level}${typeof parent.lqi === "number" ? ` ${parent.lqi}` : ""}` : `${nameOf(i2)} (battery): parent unknown. No router listed it as a child in the last scan; it may have been asleep or moved.`;
+          batteryNodes.push(`<g class="mesh-node mesh-battery ${parent ? "" : "orphan"}${onRoute.has(i2) ? " on-route" : ""}" data-ieee="${escapeHtml(i2)}" data-pri="${onRoute.has(i2) ? 500 : 0}" transform="translate(${p.x},${p.y})"><g class="mesh-zs">${onRoute.has(i2) ? `<circle r="${r0 * 1.2}" class="route-ring"/>` : ""}
           <circle r="${r0 * 0.5}" style="stroke:${this._lqiColor(level)}"/><title>${escapeHtml(tip)}</title>
-          <text class="mesh-label mesh-battery-label" y="${r0 * 0.5 + (sz.battery + 1) * k}" font-size="${sz.battery * k}" text-anchor="middle">${escapeHtml(nameOf(i))}</text>
+          <text class="mesh-label mesh-battery-label" y="${r0 * 0.5 + (sz.battery + 1) * k}" font-size="${sz.battery * k}" text-anchor="middle">${escapeHtml(nameOf(i2))}</text>
         </g></g>`);
         }
       }
@@ -15078,21 +15707,21 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
         placedLabels.push({ x: p.x, y });
         return y - p.y;
       };
-      const ordered = routerIeees.filter((i) => pos(i)).sort((a, b) => pos(a).y - pos(b).y || pos(a).x - pos(b).x);
-      for (const i of ordered) {
-        const p = pos(i);
+      const ordered = routerIeees.filter((i2) => pos(i2)).sort((a, b) => pos(a).y - pos(b).y || pos(a).x - pos(b).x);
+      for (const i2 of ordered) {
+        const p = pos(i2);
         if (!p) continue;
-        const d = this._devices.find((x) => normIeee(x.ieee) === i);
+        const d = this._devices.find((x2) => normIeee(x2.ieee) === i2);
         const isCoord = d && d.device_type === "Coordinator";
-        const kids = mesh.children.get(i) || 0;
-        const unread = !this._meshSnapshot[i] || !this._meshSnapshot[i].ok;
+        const kids = mesh.children.get(i2) || 0;
+        const unread = !this._meshSnapshot[i2] || !this._meshSnapshot[i2].ok;
         let up = [];
         let down = [];
         let sameFloorOk = 0;
         if (mode === "plan" && layout.floor) {
           for (const l of mesh.links.values()) {
-            if (l.a !== i && l.b !== i || typeof l.lqi !== "number") continue;
-            const other = l.a === i ? l.b : l.a;
+            if (l.a !== i2 && l.b !== i2 || typeof l.lqi !== "number") continue;
+            const other = l.a === i2 ? l.b : l.a;
             if (!isRouterLike(mesh, other)) continue;
             const of = floorOf(other);
             if (of && of !== layout.floor) {
@@ -15104,29 +15733,29 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
         const floorBadge = up.length || down.length ? `<text class="mesh-floor-badge" x="${-r0 * 1.15}" y="${-r0 * 0.6}" text-anchor="end" font-size="${(sz.label + 3) * k}">${up.length ? `\u2191${up.length}` : ""}${down.length ? `\u2193${down.length}` : ""}<title>${escapeHtml(
           [...up, ...down].join("\n")
         )}</title></text>` : "";
-        const degree = [...mesh.links.values()].filter((l) => l.a === i || l.b === i).length;
-        const pri = isCoord ? 1e3 : onRoute.has(i) ? 500 : 100 + degree;
-        nodes.push(`<g class="mesh-node${onRoute.has(i) ? " on-route" : ""}" data-ieee="${escapeHtml(i)}" data-pri="${pri}" transform="translate(${p.x},${p.y})"><g class="mesh-zs">
-        ${onRoute.has(i) ? `<circle r="${r0 * 1.7}" class="route-ring"/>` : ""}
-        ${viaCeiling ? `<circle r="${r0 * 1.6}" class="via-ceiling"><title>${escapeHtml(`${nameOf(i)}: no usable link on this floor, only to other floors`)}</title></circle>` : ""}
+        const degree = [...mesh.links.values()].filter((l) => l.a === i2 || l.b === i2).length;
+        const pri = isCoord ? 1e3 : onRoute.has(i2) ? 500 : 100 + degree;
+        nodes.push(`<g class="mesh-node${onRoute.has(i2) ? " on-route" : ""}" data-ieee="${escapeHtml(i2)}" data-pri="${pri}" transform="translate(${p.x},${p.y})"><g class="mesh-zs">
+        ${onRoute.has(i2) ? `<circle r="${r0 * 1.7}" class="route-ring"/>` : ""}
+        ${viaCeiling ? `<circle r="${r0 * 1.6}" class="via-ceiling"><title>${escapeHtml(`${nameOf(i2)}: no usable link on this floor, only to other floors`)}</title></circle>` : ""}
         ${isCoord ? `<rect x="${-r0}" y="${-r0}" width="${2 * r0}" height="${2 * r0}" rx="${r0 / 3}"/>` : `<circle r="${r0}" class="${unread ? "unread" : ""}"/>`}
         ${floorBadge}
         ${kids && this._meshShowBattery === false ? `<text class="mesh-kids" x="${r0 * 1.1}" y="${-r0 * 0.9}" font-size="${10 * k}">+${kids}</text>` : ""}
         ${unread ? `<title>${escapeHtml(
-          this._meshSnapshot[i] ? `${nameOf(i)}: didn't answer${this._meshSnapshot[i].error ? ` (${this._meshSnapshot[i].error})` : ""}. Open it to read it again.` : `${nameOf(i)}: not read yet. Open it to read it.`
+          this._meshSnapshot[i2] ? `${nameOf(i2)}: didn't answer${this._meshSnapshot[i2].error ? ` (${this._meshSnapshot[i2].error})` : ""}. Open it to read it again.` : `${nameOf(i2)}: not read yet. Open it to read it.`
         )}</title>` : ""}
-        <text class="mesh-label" y="${labelY(p)}" font-size="${sz.label * k}" text-anchor="middle">${escapeHtml(d ? this._deviceLabel(d) : i)}${unread ? " (not read)" : ""}</text>
+        <text class="mesh-label" y="${labelY(p)}" font-size="${sz.label * k}" text-anchor="middle">${escapeHtml(d ? this._deviceLabel(d) : i2)}${unread ? " (not read)" : ""}</text>
       </g></g>`);
       }
       const img = mode === "plan" ? `<image href="${escapeHtml(this._fpPlanFor(layout.floor).imageUrl)}" x="0" y="0" width="${W}" height="${H}" opacity="0.55"/>` : mode === "all" ? Object.values(allGeom.panels).map(
         (pn) => `<image href="${escapeHtml(pn.url)}" x="${pn.x}" y="${pn.y}" width="${pn.w}" height="${pn.h}" opacity="0.55" preserveAspectRatio="none"/><rect class="mesh-floor-panel" x="${pn.x}" y="${pn.y}" width="${pn.w}" height="${pn.h}" style="--sw:${1 * k}"/><text class="mesh-floor-title" x="${pn.x}" y="${pn.titleY}" font-size="${15 * k}">${escapeHtml(pn.name)}</text>`
       ).join("") : "";
       const grad = (lvl) => `<radialGradient id="mesh-heat-${lvl}"><stop offset="0" stop-color="${this._lqiColor(lvl)}" stop-opacity="0.32"/><stop offset="1" stop-color="${this._lqiColor(lvl)}" stop-opacity="0"/></radialGradient>`;
-      const missingIeees = routerIeees.filter((i) => !pos(i) && (!layout.floor || floorOf(i) === layout.floor || !floorOf(i)));
+      const missingIeees = routerIeees.filter((i2) => !pos(i2) && (!layout.floor || floorOf(i2) === layout.floor || !floorOf(i2)));
       const missing = missingIeees.length;
-      const missingNames = missingIeees.map((i) => {
-        const d = this._devices.find((x) => normIeee(x.ieee) === i);
-        return d ? this._deviceLabel(d) : i;
+      const missingNames = missingIeees.map((i2) => {
+        const d = this._devices.find((x2) => normIeee(x2.ieee) === i2);
+        return d ? this._deviceLabel(d) : i2;
       });
       this._meshViews = this._meshViews || {};
       if (!this._meshViews[vk]) this._meshViews[vk] = { x: 0, y: 0, w: W, h: H, full: { w: W, h: H } };
@@ -15213,14 +15842,14 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
       if (!html || !this._meshSnapshot) return html;
       const id = normIeee(d.ieee);
       const mesh = this._meshModel();
-      const c = mesh && (mesh.conflicts || []).find((x) => x.ieees.includes(id));
+      const c = mesh && (mesh.conflicts || []).find((x2) => x2.ieees.includes(id));
       if (!c) return html;
       const hex5 = `0x${c.nwk.toString(16).padStart(4, "0")}`;
-      const others = c.ieees.filter((i) => i !== id).map((i) => this._ieeeLabel(i, { plain: true }));
+      const others = c.ieees.filter((i2) => i2 !== id).map((i2) => this._ieeeLabel(i2, { plain: true }));
       const text = c.coordinator && d.device_type !== "Coordinator" ? `This device is using the coordinator's network address (${hex5}). That can flood or confuse the whole network. Unplug it, check whether the network recovers, then reset and pair it again.` : c.coordinator ? `Another device (${others.join(", ")}) is using this coordinator's network address (${hex5}).${conflictSourceText(
         c,
-        c.ieees.filter((i) => i !== id),
-        (i) => this._ieeeLabel(i, { plain: true })
+        c.ieees.filter((i2) => i2 !== id),
+        (i2) => this._ieeeLabel(i2, { plain: true })
       )}` : `Shares its network address (${hex5}) with ${others.join(", ")}.`;
       return html.replace('<div class="drawer-section-title">Network</div>', `<div class="drawer-section-title">Network</div><p class="mesh-tip-error">${escapeHtml(text)}</p>`);
     }
@@ -15276,10 +15905,10 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
       const mesh = this._meshModel();
       if (!mesh) return "";
       const coord = this._coordinatorIeee();
-      const nameOf = (i) => this._ieeeLabel(i, { plain: true });
+      const nameOf = (i2) => this._ieeeLabel(i2, { plain: true });
       const path = routeToCoordinator(mesh, ieee, coord);
       const v = pathVerdict(path, this._lqiThr);
-      const dev = this._devices.find((x) => normIeee(x.ieee) === normIeee(ieee));
+      const dev = this._devices.find((x2) => normIeee(x2.ieee) === normIeee(ieee));
       const isBattery = !!(dev && dev.device_type === "EndDevice");
       const chain = path.hops.length ? `<div class="route-chain">${escapeHtml(nameOf(path.hops[0].from))}${path.hops.map((h) => ` <span class="route-arrow">\u2192</span> ${this._lqiChip(h.lqi)} ${escapeHtml(nameOf(h.to))}`).join("")}</div>` : "";
       const verdict = v.level === "good" ? `<div class="route-verdict route-good">Likely route looks good: every hop is fair or better.</div>` : v.level === "weak" ? `<div class="route-verdict route-weak">Weakest hop: ${escapeHtml(nameOf(v.weakest.from))} to ${escapeHtml(nameOf(v.weakest.to))} (LQI ${v.weakest.lqi}). Messages on this hop may need retries or get lost; a router between them, or moving one of them, would help.</div>` : v.level === "none" ? `<div class="route-verdict route-none">No route found. ${escapeHtml(this._meshNoteText(path.note))}</div>` : `<div class="route-verdict route-unknown">Partly known. ${escapeHtml(this._meshNoteText(path.note) || "Some link qualities weren't reported.")}</div>`;
@@ -15291,8 +15920,8 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
       let layoutNote = "";
       if (where === "mesh" && path.hops.length) {
         const layout = this._meshLayout();
-        const pos = (i) => this._meshPos(i, layout);
-        const missing = [...new Set(path.hops.flatMap((h) => [h.from, h.to]).filter((i) => !pos(i)))];
+        const pos = (i2) => this._meshPos(i2, layout);
+        const missing = [...new Set(path.hops.flatMap((h) => [h.from, h.to]).filter((i2) => !pos(i2)))];
         if (missing.length) {
           const coordMissing = coord && missing.includes(normIeee(coord));
           layoutNote = `<p class="muted">Not on this layout, so ${missing.length === 1 ? "its hops aren't" : "their hops aren't"} drawn: ${escapeHtml(missing.map(nameOf).join(", "))}.${coordMissing ? " Place the coordinator on its floor's plan (Floor Plan tab) to see the last hop." : ""}${layout.mode === "plan" && this._haFloors().length > 1 ? " <strong>All floors</strong> under Layout shows routes between floors." : ""}</p>`;
@@ -15322,7 +15951,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
       if (this._meshReadingPath || this._meshScanning) return;
       this._meshReadingPath = true;
       try {
-        for (const i of ieees) await this._meshReadOne(i);
+        for (const i2 of ieees) await this._meshReadOne(i2);
       } finally {
         this._meshReadingPath = false;
         if (this._view === "mesh") this._renderMesh();
@@ -15350,7 +15979,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
       if (!l) return "";
       const ha = l.heard[l.a];
       const hb = l.heard[l.b];
-      const line = (x, y, v) => typeof v === "number" ? `<li>${escapeHtml(nameOf(x))} hears ${escapeHtml(nameOf(y))} at ${this._lqiChip(v)}</li>` : `<li class="muted">${escapeHtml(nameOf(x))} didn't report ${escapeHtml(nameOf(y))}</li>`;
+      const line = (x2, y, v) => typeof v === "number" ? `<li>${escapeHtml(nameOf(x2))} hears ${escapeHtml(nameOf(y))} at ${this._lqiChip(v)}</li>` : `<li class="muted">${escapeHtml(nameOf(x2))} didn't report ${escapeHtml(nameOf(y))}</li>`;
       const endA = !isRouterLike(mesh, l.a);
       const endB = !isRouterLike(mesh, l.b);
       if (endA !== endB) {
@@ -15409,22 +16038,22 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
     _meshDeclutter() {
       const svg = this._q("#view-mesh .mesh-svg");
       if (!svg) return;
-      const items = [...svg.querySelectorAll(".mesh-node")].map((g, n) => ({ g, t: g.querySelector(".mesh-label"), pri: Number(g.dataset.pri || 0), n })).filter((x) => x.t);
-      items.forEach((x) => x.t.classList.remove("mesh-label-hidden"));
+      const items = [...svg.querySelectorAll(".mesh-node")].map((g, n) => ({ g, t: g.querySelector(".mesh-label"), pri: Number(g.dataset.pri || 0), n })).filter((x2) => x2.t);
+      items.forEach((x2) => x2.t.classList.remove("mesh-label-hidden"));
       items.sort((a, b) => b.pri - a.pri || a.n - b.n);
-      const shapes = items.map((x) => {
-        const c = x.g.querySelector(":scope > .mesh-zs > circle:not(.route-ring):not(.via-ceiling), :scope > .mesh-zs > rect");
-        return { g: x.g, r: c ? c.getBoundingClientRect() : null };
+      const shapes = items.map((x2) => {
+        const c = x2.g.querySelector(":scope > .mesh-zs > circle:not(.route-ring):not(.via-ceiling), :scope > .mesh-zs > rect");
+        return { g: x2.g, r: c ? c.getBoundingClientRect() : null };
       });
       const kept = [];
       let hidden = 0;
       const overlaps = (r, q, pad) => r.left < q.right + pad && r.right > q.left - pad && r.top < q.bottom + pad && r.bottom > q.top - pad;
-      for (const x of items) {
-        const r = x.t.getBoundingClientRect();
+      for (const x2 of items) {
+        const r = x2.t.getBoundingClientRect();
         if (!r.width) continue;
         const pad = 2;
-        if (kept.some((q) => overlaps(r, q, pad)) || shapes.some((sh) => sh.g !== x.g && sh.r && sh.r.width && overlaps(r, sh.r, -1))) {
-          x.t.classList.add("mesh-label-hidden");
+        if (kept.some((q) => overlaps(r, q, pad)) || shapes.some((sh) => sh.g !== x2.g && sh.r && sh.r.width && overlaps(r, sh.r, -1))) {
+          x2.t.classList.add("mesh-label-hidden");
           hidden++;
         } else kept.push(r);
       }
@@ -15449,18 +16078,18 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
         const shape = g.querySelector(".node-shape");
         const pri = g.querySelector(".node-coordinator") ? 1e3 : g.querySelector(".node-group") ? 600 : edgeCount.get(g.dataset.key) || 0;
         return { g, t, shape, pri, n };
-      }).filter((x) => x.t);
-      items.forEach((x) => x.t.classList.remove("node-label-hidden"));
-      const shapes = items.map((x) => ({ g: x.g, r: x.shape ? x.shape.getBoundingClientRect() : null }));
+      }).filter((x2) => x2.t);
+      items.forEach((x2) => x2.t.classList.remove("node-label-hidden"));
+      const shapes = items.map((x2) => ({ g: x2.g, r: x2.shape ? x2.shape.getBoundingClientRect() : null }));
       items.sort((a, b) => b.pri - a.pri || a.n - b.n);
       const kept = [];
       let hidden = 0;
       const overlaps = (r, q, pad) => r.left < q.right + pad && r.right > q.left - pad && r.top < q.bottom + pad && r.bottom > q.top - pad;
-      for (const x of items) {
-        const r = x.t.getBoundingClientRect();
+      for (const x2 of items) {
+        const r = x2.t.getBoundingClientRect();
         if (!r.width) continue;
-        if (kept.some((q) => overlaps(r, q, 2)) || shapes.some((sh) => sh.g !== x.g && sh.r && sh.r.width && overlaps(r, sh.r, -1))) {
-          x.t.classList.add("node-label-hidden");
+        if (kept.some((q) => overlaps(r, q, 2)) || shapes.some((sh) => sh.g !== x2.g && sh.r && sh.r.width && overlaps(r, sh.r, -1))) {
+          x2.t.classList.add("node-label-hidden");
           hidden++;
         } else kept.push(r);
       }
@@ -15622,7 +16251,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
       if (!rows.length) {
         return `<div class="drawer-section-title">Between floors</div><p class="muted">No links between floors were found. Check that devices' areas are assigned to floors.</p>`;
       }
-      rows.sort((x, y) => x.l.lqi - y.l.lqi);
+      rows.sort((x2, y) => x2.l.lqi - y.l.lqi);
       const good = rows.filter((r) => rateLqi(r.l.lqi, this._lqiThr) !== "weak").length;
       return `<div class="drawer-section-title">Between floors</div>
       <p class="muted">${good} usable link${good === 1 ? "" : "s"} between floors${good <= 1 ? ": the floors hang on very few links, a router near the stairs would help." : "."}</p>
@@ -15680,7 +16309,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
       this._qa("#view-mesh .mesh-node").forEach(
         (g) => g.addEventListener("click", () => {
           if (this._meshDragged) return;
-          this._openDeviceDrawer(this._devices.find((x) => normIeee(x.ieee) === g.dataset.ieee));
+          this._openDeviceDrawer(this._devices.find((x2) => normIeee(x2.ieee) === g.dataset.ieee));
         })
       );
       this._qa("#view-mesh .mesh-link").forEach(
@@ -15735,15 +16364,15 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
       }
       const mesh = this._meshModel();
       const thr = this._lqiThr;
-      const nameOf = (i) => {
-        const x = this._devices.find((dd) => normIeee(dd.ieee) === normIeee(i));
-        return x ? this._deviceLabel(x) : i;
+      const nameOf = (i2) => {
+        const x2 = this._devices.find((dd) => normIeee(dd.ieee) === normIeee(i2));
+        return x2 ? this._deviceLabel(x2) : i2;
       };
       const chain = (path) => path.hops.length ? `${escapeHtml(nameOf(path.hops[0].from))}${path.hops.map((h) => ` <span class="route-arrow">\u2192</span> ${this._lqiChip(h.lqi)} ${escapeHtml(nameOf(h.to))}`).join("")}` : "";
       const items = rel.controls.map((c) => {
         if (c.kind === "group") {
-          const g = this._groups.find((x) => Number(x.group_id) === Number(c.groupId));
-          const members = (g && g.members || []).map((m) => m.device && m.device.ieee).filter(Boolean).filter((i) => normIeee(i) !== normIeee(this._coordinatorIeee() || ""));
+          const g = this._groups.find((x2) => Number(x2.group_id) === Number(c.groupId));
+          const members = (g && g.members || []).map((m) => m.device && m.device.ieee).filter(Boolean).filter((i2) => normIeee(i2) !== normIeee(this._coordinatorIeee() || ""));
           const gc = groupCheck(mesh, d.ieee, members);
           const parent = gc.sourceIsRouter ? `${escapeHtml(nameOf(d.ieee))} is a router and sends the group command itself.` : gc.parent ? `Sends through its parent ${escapeHtml(nameOf(gc.parent.parent))} ${this._lqiChip(gc.parent.lqi)}` : `Its parent router isn't known yet (scan again with it awake).`;
           const weakMembers = gc.members.filter((m) => !m.best || rateLqi(m.best.lqi, thr) === "weak");
@@ -15801,7 +16430,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
         console.warn("[ZHA Bindings Manager] exploded view scan failed", err);
       }
       if (!this._q("#dialog").classList.contains("open")) return;
-      const fresh = this._devices.find((x) => x.ieee === d.ieee) || d;
+      const fresh = this._devices.find((x2) => x2.ieee === d.ieee) || d;
       this._renderExplodedView(fresh);
       if (checkAll) this._checkAllEndpoints(fresh);
     }
@@ -15877,6 +16506,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
       this._qa(".device-cmd-share").forEach((btn) => {
         btn.addEventListener("click", () => this._shareDeviceCapabilities(d));
       });
+      this._wireShareCopies();
       this._qa(".ep-cmd-share-cancel").forEach((btn) => {
         btn.addEventListener("click", () => {
           this._shareDraft = null;
@@ -15985,7 +16615,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
         return;
       }
       if (this._explodedDeviceIeee && normIeee(this._explodedDeviceIeee) !== normIeee(d.ieee)) return;
-      const fresh = this._devices.find((x) => x.ieee === d.ieee) || d;
+      const fresh = this._devices.find((x2) => x2.ieee === d.ieee) || d;
       this._renderExplodedView(fresh);
     }
     /** "Stop waiting" on a running command check. Nothing is sent to the
@@ -16264,15 +16894,14 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
         draft.url
       )}" target="_blank" rel="noopener">${openLabel}</a>`;
       const partial = draft.declaredOnly ? `<p class="hint">No command check finished, so this shares the device's endpoints and clusters only, marked as not checked. That still tells the next person what the device has; anyone whose check completes can add the commands later.</p>` : "";
-      const notice = draft.tooLong ? `<p class="hint">This scan is too large to pre-fill the whole issue. The title's already filled in \u2014 clicking below also copies the JSON, so just paste it (Ctrl/Cmd+V) into the body once the new issue opens.</p>` : `<p class="hint">Review what would be submitted, then open a pre-filled GitHub issue \u2014 nothing is sent until you click "Submit new issue" on GitHub's own page. No IEEE address, entity, area, or binding data is included.</p>`;
+      const notice = draft.tooLong ? `<p class="hint">This scan is too large to pre-fill the whole issue. The title's already filled in \u2014 clicking below also copies the JSON, so just paste it (Ctrl/Cmd+V) into the body once the new issue opens.</p>` : `<p class="hint">Review what would be submitted, then open a pre-filled GitHub issue \u2014 nothing is sent until you click "Submit new issue" on GitHub's own page.</p>`;
       return `
       <div class="ep-cmd-share-draft">
         ${notice}
         ${partial}
-        <textarea class="ep-cmd-share-json" readonly rows="8">${escapeHtml(draft.body)}</textarea>
+        ${shareReviewHtml(draft)}
         <div class="ep-cmd-share-actions">
           ${openBtn}
-          <button class="btn btn-small ep-cmd-share-copy" type="button">Copy JSON</button>
           <button class="btn btn-small ep-cmd-share-cancel" type="button">Cancel</button>
         </div>
       </div>`;
@@ -16473,13 +17102,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
       if (!record) return null;
       const declaredOnly = !record.endpoints.some((e) => e.scanned);
       const title = `[Device Submission] ${record.manufacturer || "Unknown"} ${record.model || "Unknown"}${record.identity.sw_build_id ? ` (fw ${record.identity.sw_build_id})` : ""}`;
-      const displayBody = "```json\n" + JSON.stringify(record, null, 2) + "\n```";
-      const compactBody = "```json\n" + JSON.stringify(record) + "\n```";
-      const labelsParam = `labels=${encodeURIComponent("device-submission")}`;
-      const fullUrl = `https://github.com/${CAPABILITY_DB_REPO}/issues/new?title=${encodeURIComponent(title)}&body=${encodeURIComponent(compactBody)}&${labelsParam}`;
-      const tooLong = fullUrl.length > 6e3;
-      const url = tooLong ? `https://github.com/${CAPABILITY_DB_REPO}/issues/new?title=${encodeURIComponent(title)}&body=${encodeURIComponent("Paste the copied JSON below this line:\n\n")}&${labelsParam}` : fullUrl;
-      return { record, title, body: displayBody, url, tooLong, declaredOnly };
+      return { record, title, declaredOnly, ...issueRequest({ title, labels: "device-submission", record, intro: `Shared from ${PRODUCT.name}.` }) };
     }
     /** A device's endpoints read and every endpoint's commands checked, with
      *  no view of its own (binding share, 1.18.1). onProgress(done, total). */
@@ -16489,7 +17112,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
       } catch (err) {
         console.warn("[ZHA Bindings Manager] scan for sharing failed", err);
       }
-      const fresh = this._devices.find((x) => x.ieee === d.ieee) || d;
+      const fresh = this._devices.find((x2) => x2.ieee === d.ieee) || d;
       const eps = this._deviceEndpointsIncludingGP(fresh);
       let done = 0;
       for (const ep of eps) {
@@ -16518,6 +17141,25 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
      *  left selected for a manual Ctrl/Cmd+C. Returns whether the copy is
      *  believed to have worked — execCommand's return value is the only
      *  signal either path gives, so this is best-effort, not a guarantee. */
+    /** Copy buttons in the shared "What's shared" review (share-payload.js):
+     *  each copies the full data shown in its own review. */
+    _wireShareCopies(root = null) {
+      const btns = root ? root.querySelectorAll(".share-full-copy") : this._qa(".share-full-copy");
+      btns.forEach((btn) => {
+        if (btn._shareWired) return;
+        btn._shareWired = true;
+        btn.addEventListener("click", async () => {
+          const ta = btn.closest(".share-review") && btn.closest(".share-review").querySelector("textarea");
+          const ok = await this._copyShareText(ta ? ta.value : "");
+          btn.textContent = ok ? "Copied \u2713" : "Couldn't copy: select the text in the box";
+          if (!ok && ta) {
+            ta.focus();
+            ta.select();
+          }
+          setTimeout(() => btn.textContent = "Copy", 2500);
+        });
+      });
+    }
     async _copyShareText(text) {
       if (navigator.clipboard && navigator.clipboard.writeText) {
         try {
@@ -16995,7 +17637,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
       this._qa("#table-body .src-link").forEach((el) => {
         el.addEventListener("click", (e) => {
           e.preventDefault();
-          const dev = this._devices.find((x) => normIeee(x.ieee) === normIeee(el.dataset.ieee));
+          const dev = this._devices.find((x2) => normIeee(x2.ieee) === normIeee(el.dataset.ieee));
           if (dev) this._openDeviceDrawer(dev);
           else {
             this._setTableDeviceFilter(el.dataset.ieee);
@@ -17139,9 +17781,9 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
       const errors = [];
       const restoreOps = [];
       if (this._api.directUnbind) {
-        for (let i = 0; i < dead.length; i++) {
-          const b = dead[i];
-          this._setStatus("info", `Unbinding ${i + 1} of ${dead.length}\u2026`, 0);
+        for (let i2 = 0; i2 < dead.length; i2++) {
+          const b = dead[i2];
+          this._setStatus("info", `Unbinding ${i2 + 1} of ${dead.length}\u2026`, 0);
           try {
             await this._api.unbindIeee(b.sourceIeee, b.targetIeee, [b.clusterId], {
               endpoint: b.sourceEndpoint,
@@ -17159,9 +17801,9 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
           if (!byKey.has(k)) byKey.set(k, []);
           byKey.get(k).push(b);
         }
-        let i = 0;
+        let i2 = 0;
         for (const group of byKey.values()) {
-          this._setStatus("info", `Unbinding ${++i} of ${byKey.size}\u2026`, 0);
+          this._setStatus("info", `Unbinding ${++i2} of ${byKey.size}\u2026`, 0);
           const op = removeAndRestoreOp(group[0], this._rawBindings(), group.slice(1));
           restoreOps.push(op);
           errors.push(...await this._removeReportingBinding(op));
@@ -17432,7 +18074,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
       const busy = this._groupsBusy != null;
       const dis = busy ? "disabled" : "";
       const devLink = (ieee, extra = "") => {
-        const d = this._devices.find((x) => normIeee(x.ieee) === normIeee(ieee));
+        const d = this._devices.find((x2) => normIeee(x2.ieee) === normIeee(ieee));
         const name = escapeHtml(this._ieeeLabel(ieee, { plain: true }));
         return d ? `<a href="#" class="src-link groups-dev" data-ieee="${escapeHtml(d.ieee)}">${name}</a>${extra}` : `<span>${name} <span class="muted">(not in ${PRODUCT.system})</span></span>${extra}`;
       };
@@ -17463,7 +18105,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
       }
       const cards = rows.map((r) => {
         const area = (ieee) => {
-          const d = this._devices.find((x) => normIeee(x.ieee) === ieee);
+          const d = this._devices.find((x2) => normIeee(x2.ieee) === ieee);
           return d && d.area_id ? ` <span class="muted">${escapeHtml(this._areaName(d.area_id))}</span>` : "";
         };
         const members = r.members.length ? `<ul class="groups-list">${r.members.map(
@@ -17559,9 +18201,9 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
     _groupsDeleteHtml(r) {
       const plan = this._groupsDeletePlan(r.groupId);
       const sources = [...new Set(plan.map((p) => p.sourceIeee))];
-      const nameOf = (i) => escapeHtml(this._ieeeLabel(i, { plain: true }));
-      const battery = sources.filter((i) => {
-        const d = this._devices.find((x) => normIeee(x.ieee) === i);
+      const nameOf = (i2) => escapeHtml(this._ieeeLabel(i2, { plain: true }));
+      const battery = sources.filter((i2) => {
+        const d = this._devices.find((x2) => normIeee(x2.ieee) === i2);
         return d && this._isBatteryDevice(d);
       });
       const common = `<p>The lights stay in Home Assistant; only the group goes, and with it the group's light entity in Home Assistant.
@@ -17596,7 +18238,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
       on("#groups-new", () => this._openGroupFlowPickRemote());
       on(".groups-dev", (e) => {
         e.preventDefault();
-        const d = this._devices.find((x) => x.ieee === e.currentTarget.dataset.ieee);
+        const d = this._devices.find((x2) => x2.ieee === e.currentTarget.dataset.ieee);
         if (d) this._openDeviceDrawer(d);
       });
       on("[data-group-adopt]", (e) => {
@@ -17636,7 +18278,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
       const go = root.querySelector("#groups-add-go");
       boxes.forEach(
         (b) => b.addEventListener("change", () => {
-          const n = boxes.filter((x) => x.checked).length;
+          const n = boxes.filter((x2) => x2.checked).length;
           if (go) {
             go.disabled = !n;
             go.textContent = n ? `Add ${n}` : "Add";
@@ -17645,8 +18287,8 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
       );
       if (go)
         go.addEventListener("click", () => {
-          const members = boxes.filter((x) => x.checked).map((x) => {
-            const [ieee, ep] = x.dataset.addKey.split("|");
+          const members = boxes.filter((x2) => x2.checked).map((x2) => {
+            const [ieee, ep] = x2.dataset.addKey.split("|");
             return { ieee, endpoint: Number(ep) };
           });
           this._groupsAddMembers(this._groupsAddOpen, members);
@@ -17660,7 +18302,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
       on("#groups-delete-clean", () => this._groupsDelete(this._groupsDeleteOpen, { unbindFirst: true }));
     }
     _groupsLabel(gid) {
-      const g = (this._groups || []).find((x) => Number(x.group_id) === Number(gid));
+      const g = (this._groups || []).find((x2) => Number(x2.group_id) === Number(gid));
       return g ? g.name || `Group ${gid}` : `Group ${gid}`;
     }
     async _groupsRefresh() {
@@ -17676,7 +18318,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
         await this._api.addGroupMembers(gid, members);
         this._groupsAddOpen = null;
         await this._groupsRefresh();
-        const g = this._groups.find((x) => Number(x.group_id) === gid);
+        const g = this._groups.find((x2) => Number(x2.group_id) === gid);
         const have = new Set((g && g.members || []).map((m) => `${normIeee(m.device && m.device.ieee)}:${Number(m.endpoint_id)}`));
         const missing = members.filter((m) => !have.has(`${normIeee(m.ieee)}:${m.endpoint}`));
         if (missing.length) {
@@ -17746,13 +18388,13 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
         if (unbindFirst) {
           await Promise.all(
             [...new Set(this._rawBindings().filter((b) => b.isGroup && Number(b.groupId) === gid).map((b) => normIeee(b.sourceIeee)))].map(
-              (i) => this._ensureClusters(i).catch(() => {
+              (i2) => this._ensureClusters(i2).catch(() => {
               })
             )
           );
           const plan = this._groupsDeletePlan(gid);
           const sources = [...new Set(plan.map((p) => p.sourceIeee))];
-          const errors = new Map(sources.map((i) => [i, []]));
+          const errors = new Map(sources.map((i2) => [i2, []]));
           this._setStatus("info", `Unbinding ${plan.length} binding${plan.length === 1 ? "" : "s"} from ${name}\u2026`, 0);
           for (const op of plan) {
             if (op.method === "skip") continue;
@@ -17772,15 +18414,15 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
             const leftSources = [...new Set(left.map((p) => p.sourceIeee))];
             const skipped = new Set(plan.filter((p) => p.method === "skip").map((p) => p.sourceIeee));
             const reasons = groupDeleteReasons(
-              leftSources.map((i) => {
-                const d = this._devices.find((x) => normIeee(x.ieee) === i);
+              leftSources.map((i2) => {
+                const d = this._devices.find((x2) => normIeee(x2.ieee) === i2);
                 return {
-                  ieee: i,
-                  name: this._ieeeLabel(i, { plain: true }),
+                  ieee: i2,
+                  name: this._ieeeLabel(i2, { plain: true }),
                   battery: !!(d && this._isBatteryDevice(d)),
-                  skipped: skipped.has(i) && !(errors.get(i) || []).length,
-                  errors: errors.get(i) || [],
-                  answered: read.has(i)
+                  skipped: skipped.has(i2) && !(errors.get(i2) || []).length,
+                  errors: errors.get(i2) || [],
+                  answered: read.has(i2)
                 };
               })
             );
@@ -17796,7 +18438,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
         this._groupsDeleteOpen = null;
         this._groupsDeleteResult = null;
         await this._groupsRefresh();
-        const gone = !this._groups.some((x) => Number(x.group_id) === gid);
+        const gone = !this._groups.some((x2) => Number(x2.group_id) === gid);
         const notBack = this._groupsNotBack || [];
         this._groupsNotBack = null;
         if (gone && notBack.length)
@@ -17878,7 +18520,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
           return { html: c.html, sort: c.scanRank };
         }
         case "ota": {
-          const r = updateServerCell(this._otaServers && this._otaServers.get(ieeeN), (i) => this._nameIfKnown(i), {
+          const r = updateServerCell(this._otaServers && this._otaServers.get(ieeeN), (i2) => this._nameIfKnown(i2), {
             battery: this._isBatteryDevice(d),
             hasOta: ieeeN !== normIeee(this._coordinatorIeee() || "") && this._hasOta(d.ieee)
           });
@@ -17972,12 +18614,12 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
       if (key) {
         const dir = this._devicesSort.dir;
         rows.sort((a, b) => {
-          const x = a.cells[key] ? a.cells[key].sort : null;
+          const x2 = a.cells[key] ? a.cells[key].sort : null;
           const y = b.cells[key] ? b.cells[key].sort : null;
-          if (x == null && y == null) return a.name.localeCompare(b.name);
-          if (x == null) return 1;
+          if (x2 == null && y == null) return a.name.localeCompare(b.name);
+          if (x2 == null) return 1;
           if (y == null) return -1;
-          const c = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), void 0, { numeric: true });
+          const c = typeof x2 === "number" && typeof y === "number" ? x2 - y : String(x2).localeCompare(String(y), void 0, { numeric: true });
           return c * dir || a.name.localeCompare(b.name);
         });
       } else rows.sort((a, b) => a.name.localeCompare(b.name));
@@ -17996,7 +18638,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
       this._qa("#devices-table-body .src-link").forEach((el) => {
         el.addEventListener("click", (e) => {
           e.preventDefault();
-          this._openDeviceDrawer(this._devices.find((x) => x.ieee === el.dataset.ieee));
+          this._openDeviceDrawer(this._devices.find((x2) => x2.ieee === el.dataset.ieee));
         });
       });
       this._qa("#devices-table-body [data-db-scan]").forEach((el) => {
@@ -18052,12 +18694,12 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
       <p class="hint">Tick the columns to show. Drag a row, or use the arrows, to change the order. Name always comes first. Your choice is saved${this._storageMode === "shared" ? " in Home Assistant, so it's the same in every browser" : " in this browser"}.</p>
       <ul class="col-picker" id="col-picker">
         ${offered.map((c) => {
-        const i = movable.indexOf(c);
+        const i2 = movable.indexOf(c);
         return `<li class="col-pick${c.fixed ? " fixed" : ""}" data-col="${c.id}" ${c.fixed ? "" : 'draggable="true"'}>
               <span class="col-grip" aria-hidden="true">${c.fixed ? "" : "\u22EE\u22EE"}</span>
               <label><input type="checkbox" data-col-show="${c.id}" ${hidden.has(c.id) ? "" : "checked"} ${c.fixed ? "disabled" : ""}> ${escapeHtml(c.label)}</label>
               <span class="col-desc muted">${escapeHtml(c.title || "")}</span>
-              <span class="col-moves">${c.fixed ? "" : `<button class="btn btn-small" data-col-move="${c.id}" data-dir="-1" title="Move up" ${i <= 0 ? "disabled" : ""}>\u2191</button><button class="btn btn-small" data-col-move="${c.id}" data-dir="1" title="Move down" ${i >= movable.length - 1 ? "disabled" : ""}>\u2193</button>`}</span>
+              <span class="col-moves">${c.fixed ? "" : `<button class="btn btn-small" data-col-move="${c.id}" data-dir="-1" title="Move up" ${i2 <= 0 ? "disabled" : ""}>\u2191</button><button class="btn btn-small" data-col-move="${c.id}" data-dir="1" title="Move down" ${i2 >= movable.length - 1 ? "disabled" : ""}>\u2193</button>`}</span>
             </li>`;
       }).join("")}
       </ul>
@@ -18172,7 +18814,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
       return Object.values(floors).filter((f) => f && f.floor_id).sort((a, b) => (a.level ?? 0) - (b.level ?? 0) || String(a.name).localeCompare(String(b.name)));
     }
     _floorName(fid) {
-      const f = this._haFloors().find((x) => x.floor_id === fid);
+      const f = this._haFloors().find((x2) => x2.floor_id === fid);
       return f ? f.name : "";
     }
     /** The floor the original single plan belongs to: as saved, else the
@@ -18218,7 +18860,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
           if (fid !== this._fpLegacyFloor() && plan.positions && plan.positions[id] && floors.some((f) => f.floor_id === fid)) return fid;
         }
       }
-      const d = this._devices.find((x) => normIeee(x.ieee) === id);
+      const d = this._devices.find((x2) => normIeee(x2.ieee) === id);
       const area = d && d.area_id && this._hass && this._hass.areas && this._hass.areas[d.area_id];
       if (area && area.floor_id) return area.floor_id;
       if (this._fpData && this._fpData.positions && this._fpData.positions[id]) return this._fpLegacyFloor();
@@ -18347,10 +18989,10 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
       const d = this._devices.find((dd) => dd.ieee === ieee);
       const frac = this._fpPositions[ieee];
       if (!d || !frac || !this._fpImageSize) return;
-      const x = frac.x * this._fpImageSize.w;
+      const x2 = frac.x * this._fpImageSize.w;
       const y = frac.y * this._fpImageSize.h;
       const r = this._fpNodeRadius();
-      const g = this._svgEl("g", { class: "node fp-node", "data-key": ieee, transform: `translate(${x},${y})` });
+      const g = this._svgEl("g", { class: "node fp-node", "data-key": ieee, transform: `translate(${x2},${y})` });
       const circle = this._svgEl("circle", { r, class: "node-shape node-device" });
       g.appendChild(circle);
       const icon = this._svgEl("text", { class: "node-icon", "text-anchor": "middle", dy: "0.35em" });
@@ -18686,7 +19328,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
         if (this._view === "devices") this._renderDevicesTab();
         if (this._view === "scanner") this._renderScanner();
         if (this._explodedDeviceIeee && this._q("#dialog").classList.contains("open")) {
-          const d = this._devices.find((x) => x.ieee === this._explodedDeviceIeee);
+          const d = this._devices.find((x2) => x2.ieee === this._explodedDeviceIeee);
           if (d) this._renderExplodedView(d);
         }
       });
@@ -18971,7 +19613,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
           <span class="capexp-cap-group-label">${escapeHtml(g.label)}</span>
           ${this._capExpRoleBadgeHtml(g.role)}
           ${g.items.length ? `<div class="capexp-cap-tags">${g.items.map(
-          (i) => `<span class="capexp-tag${i.firmwareDependent ? " capexp-tag-fwdep" : ""}">${escapeHtml(i.name)}${i.firmwareDependent ? " \xB7 firmware-dependent" : ""}</span>`
+          (i2) => `<span class="capexp-tag${i2.firmwareDependent ? " capexp-tag-fwdep" : ""}">${escapeHtml(i2.name)}${i2.firmwareDependent ? " \xB7 firmware-dependent" : ""}</span>`
         ).join("")}</div>` : g.unscanned ? `<div class="capexp-cap-reportsonly hint">Declared as an output cluster \u2014 this device can potentially control another device with it, but this project's scans don't discover specific output-side commands.</div>` : `<div class="capexp-cap-reportsonly hint">Reports data on this cluster \u2014 no commands to send.</div>`}
         </div>`
       ).join("");
@@ -19100,7 +19742,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
       });
       this._qa(".capexp-scan-btn").forEach((btn) => {
         btn.addEventListener("click", () => {
-          const device = this._devices.find((x) => x.ieee === btn.dataset.ieee);
+          const device = this._devices.find((x2) => x2.ieee === btn.dataset.ieee);
           if (device) this._openDeviceExplodedView(device);
         });
       });

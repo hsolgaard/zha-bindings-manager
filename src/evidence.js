@@ -3,8 +3,8 @@
 // with the community database. Pure logic only.
 
 import { normIeee } from "./utils.js";
-import { CAPABILITY_DB_REPO } from "./capexplorer-constants.js";
 import { PRODUCT } from "./constants.js";
+import { issueRequest } from "./share-payload.js";
 
 const HOUR = 3600000;
 
@@ -124,20 +124,11 @@ export function buildNetworkReport(res, devices, { firmwareOf = () => "", cardVe
   return record;
 }
 
-/** GitHub issue for a report: pre-filled when short enough, otherwise the
- *  JSON is copied and pasted (as with large capability scans). */
+/** GitHub issue for a report: pre-filled as plain JSON when short enough,
+ *  compressed when only that fits (1.19.0), otherwise copied and pasted.
+ *  See share-payload.js. */
 export function reportIssue(record) {
   const changed = record.devices.filter((d) => d.address_changes).length;
   const title = `[Network Report] ${record.devices.length} devices, ${changed} with address changes`;
-  const body = "```json\n" + JSON.stringify(record, null, 2) + "\n```";
-  const compact = `Shared from ${PRODUCT.name} (anonymised).\n\n\`\`\`json\n` + JSON.stringify(record) + "\n```";
-  const base = `https://github.com/${CAPABILITY_DB_REPO}/issues/new?title=${encodeURIComponent(title)}&labels=${encodeURIComponent("network-report")}`;
-  const full = `${base}&body=${encodeURIComponent(compact)}`;
-  const tooLong = full.length > 6000;
-  return {
-    title,
-    body,
-    tooLong,
-    url: tooLong ? `${base}&body=${encodeURIComponent(`Shared from ${PRODUCT.name} (anonymised). Paste the copied JSON below this line:\n\n`)}` : full,
-  };
+  return { title, ...issueRequest({ title, labels: "network-report", record, intro: `Shared from ${PRODUCT.name} (anonymised).` }) };
 }

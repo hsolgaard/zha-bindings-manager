@@ -1,19 +1,20 @@
 {
   "name": "zha-bindings-manager",
   "private": true,
-  "version": "1.18.6",
+  "version": "1.19.0",
   "productVersions": {
-    "zigbee2mqtt": "1.18.7b1"
+    "zigbee2mqtt": "1.19.0b1"
   },
   "license": "AGPL-3.0-only",
-  "description": "Build tooling for the ZHA Bindings Manager Lovelace card \u2014 bundles src/index.js into the single zha-binding-map-card.js Home Assistant loads.",
+  "description": "Build tooling for the ZHA Bindings Manager Lovelace card — bundles src/index.js into the single zha-binding-map-card.js Home Assistant loads.",
   "scripts": {
     "build": "node build.js",
     "watch": "node build.js --watch",
     "test": "vitest run"
   },
   "dependencies": {
-    "esbuild": "^0.28.1"
+    "esbuild": "^0.28.1",
+    "fflate": "^0.8.4"
   },
   "devDependencies": {
     "vitest": "^4.1.10"

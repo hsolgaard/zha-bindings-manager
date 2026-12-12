@@ -72,6 +72,7 @@ const LOST_EDGE_COLOR = "#db4437";
 import { replacementCandidates, commandGaps, VERDICT, RESULT_LABEL, defaultSelection, runSummary } from "./replace.js";
 import BUNDLED_QUESTIONS from "./questions.json";
 import { changedDevices, historyLines, addressFact, noticeSummary, buildNetworkReport, reportIssue } from "./evidence.js";
+import { issueRequest, shareReviewHtml } from "./share-payload.js";
 import { lostSummary, lostFor, lostBindings, repairedDevices, putBackMessage, putBackDone, sinceText, NOTICED_BY, POLICIES, POLICY_LABELS, POLICY_HINTS } from "./lost.js";
 import * as Settings from "./settings.js";
 import * as Cols from "./device-columns.js";
@@ -2757,7 +2758,8 @@ export class ZhaBindingMapCard extends HTMLElement {
         r.tooLong ? "2. Open GitHub issue" : "Share scan"
       }</a>`;
       const opened = st.shared ? ` <span class="bs-tag bs-shared">Opened on GitHub ✓</span>` : "";
-      return `${label} ${r.declaredOnly ? `<span class="muted small">(endpoints only: it didn't answer the command checks)</span> ` : ""}${copy}${open}${opened}${
+      const review = `<details class="bs-scan-what"><summary>What's shared</summary>${shareReviewHtml(r)}</details>`;
+      return `${label} ${r.declaredOnly ? `<span class="muted small">(endpoints only: it didn't answer the command checks)</span> ` : ""}${copy}${open}${opened}${review}${
         st.copyFailed
           ? `<div class="hint bshare-copy-failed">Your browser didn't allow the copy: select the text in the box and copy it.</div><textarea class="bshare-done-json" readonly rows="6">${escapeHtml(
               r.body
@@ -2766,6 +2768,7 @@ export class ZhaBindingMapCard extends HTMLElement {
       }`;
     };
     const bindRow = (li, st) => {
+      this._wireShareCopies(li);
       const b = li.querySelector("[data-bs-scan-copy]");
       if (b)
         b.addEventListener("click", async () => {
@@ -2896,18 +2899,14 @@ export class ZhaBindingMapCard extends HTMLElement {
     const record = buildBindingReport(reportItems, { context: this._submissionContext(), cardVersion: CARD_VERSION });
     const models = new Set(chosen.map((i) => `${i.source.manufacturer}/${i.source.model}`)).size;
     const title = `[Binding Report] ${chosen.length} binding${chosen.length === 1 ? "" : "s"} on ${models} model${models === 1 ? "" : "s"}`;
-    const pretty = "```json\n" + JSON.stringify(record, null, 2) + "\n```";
-    const compact = `Shared from ${PRODUCT.name}.\n\n\`\`\`json\n` + JSON.stringify(record) + "\n```";
-    const base = `https://github.com/${CAPABILITY_DB_REPO}/issues/new?title=${encodeURIComponent(title)}&labels=${encodeURIComponent("binding-report")}`;
-    const full = `${base}&body=${encodeURIComponent(compact)}`;
-    const tooLong = full.length > 6000;
-    const url = tooLong ? `${base}&body=${encodeURIComponent(`Shared from ${PRODUCT.name}. Paste the copied JSON below this line:\n\n`)}` : full;
+    const req = issueRequest({ title, labels: "binding-report", record });
+    const { pretty, url, tooLong } = req;
     body.innerHTML = `<div class="flow">
       <p>This is exactly what would be shared with the community <a href="https://github.com/${CAPABILITY_DB_REPO}" target="_blank" rel="noopener">zigbee-capabilities</a> database.
         Nothing is sent until you press <em>Submit new issue</em> on GitHub. It's public once the database merges it.</p>
       ${summaryHtml}
       ${this._bsScanOfferHtml()}
-      <details><summary>Exactly what will be shared</summary><textarea class="ep-cmd-share-json" readonly rows="12">${escapeHtml(pretty)}</textarea></details>
+      ${shareReviewHtml(req)}
       ${
         tooLong
           ? `<p class="hint"><strong>Two steps:</strong> it's too long to fill in the issue for you, so copy it first, then open the issue and paste it in.</p>`
@@ -2918,9 +2917,10 @@ export class ZhaBindingMapCard extends HTMLElement {
         <a class="btn${tooLong ? "" : " btn-primary"}" id="bshare-open" href="${escapeHtml(url)}" target="_blank" rel="noopener">${tooLong ? "2. Open GitHub issue" : "Open GitHub issue"}</a>
         <button class="btn" id="bshare-back">Back</button>
       </div>
-      <p class="hint bshare-copy-failed" id="bshare-copy-failed" hidden>Your browser didn't allow the copy. Open <em>Exactly what will be shared</em> above,
+      <p class="hint bshare-copy-failed" id="bshare-copy-failed" hidden>Your browser didn't allow the copy. Open <em>Show full data</em> above,
         click in the box, select all and copy, then open the issue.</p>
     </div>`;
+    this._wireShareCopies();
     let copied = false;
     const copyBtn = this._q("#bshare-copy");
     if (copyBtn)
@@ -2930,7 +2930,7 @@ export class ZhaBindingMapCard extends HTMLElement {
         const fail = this._q("#bshare-copy-failed");
         if (fail) fail.hidden = copied;
         if (!copied) {
-          const det = this._q("#dialog-body details");
+          const det = this._q("#dialog-body .share-review-full");
           if (det) det.open = true;
         }
         const open = this._q("#bshare-open");
@@ -3579,12 +3579,10 @@ export class ZhaBindingMapCard extends HTMLElement {
       });
       const issue = reportIssue(record);
       body.innerHTML = `<div class="flow">
-        <p>This is exactly what would be shared with the community
-          <a href="https://github.com/${CAPABILITY_DB_REPO}" target="_blank" rel="noopener">zigbee-capabilities</a> database: every device's
-          make, model, firmware, power source and role (the coordinator too), how often its network address changed, and the presses
-          that didn't reach a light. Devices are numbered d1, d2…: <strong>no addresses, names, areas or times of day.</strong></p>
-        <p class="hint">Nothing is sent until you press <em>Submit new issue</em> on GitHub. It's public once the database merges it.</p>
-        <textarea class="ep-cmd-share-json" readonly rows="12">${escapeHtml(issue.body)}</textarea>
+        <p>This report is for the community
+          <a href="https://github.com/${CAPABILITY_DB_REPO}" target="_blank" rel="noopener">zigbee-capabilities</a> database.
+          Nothing is sent until you press <em>Submit new issue</em> on GitHub. It's public once the database merges it.</p>
+        ${shareReviewHtml(issue)}
         <div class="dialog-actions">
           <a class="btn btn-primary" id="evidence-open" href="${escapeHtml(issue.url)}" target="_blank" rel="noopener">${
             issue.tooLong ? "Copy and open GitHub issue" : "Open GitHub issue"
@@ -3593,6 +3591,7 @@ export class ZhaBindingMapCard extends HTMLElement {
         </div>
         ${issue.tooLong ? `<p class="hint">It's too long to fill in the issue for you: the button copies it, so paste it into the new issue.</p>` : ""}
       </div>`;
+      this._wireShareCopies();
       const open = this._q("#evidence-open");
       if (open)
         open.addEventListener("click", async () => {
@@ -10171,6 +10170,7 @@ export class ZhaBindingMapCard extends HTMLElement {
     this._qa(".device-cmd-share").forEach((btn) => {
       btn.addEventListener("click", () => this._shareDeviceCapabilities(d));
     });
+    this._wireShareCopies();
     this._qa(".ep-cmd-share-cancel").forEach((btn) => {
       btn.addEventListener("click", () => {
         this._shareDraft = null;
@@ -10693,15 +10693,14 @@ export class ZhaBindingMapCard extends HTMLElement {
       : "";
     const notice = draft.tooLong
       ? `<p class="hint">This scan is too large to pre-fill the whole issue. The title's already filled in — clicking below also copies the JSON, so just paste it (Ctrl/Cmd+V) into the body once the new issue opens.</p>`
-      : `<p class="hint">Review what would be submitted, then open a pre-filled GitHub issue — nothing is sent until you click "Submit new issue" on GitHub's own page. No IEEE address, entity, area, or binding data is included.</p>`;
+      : `<p class="hint">Review what would be submitted, then open a pre-filled GitHub issue — nothing is sent until you click "Submit new issue" on GitHub's own page.</p>`;
     return `
       <div class="ep-cmd-share-draft">
         ${notice}
         ${partial}
-        <textarea class="ep-cmd-share-json" readonly rows="8">${escapeHtml(draft.body)}</textarea>
+        ${shareReviewHtml(draft)}
         <div class="ep-cmd-share-actions">
           ${openBtn}
-          <button class="btn btn-small ep-cmd-share-copy" type="button">Copy JSON</button>
           <button class="btn btn-small ep-cmd-share-cancel" type="button">Cancel</button>
         </div>
       </div>`;
@@ -10922,18 +10921,7 @@ export class ZhaBindingMapCard extends HTMLElement {
     const title = `[Device Submission] ${record.manufacturer || "Unknown"} ${record.model || "Unknown"}${
       record.identity.sw_build_id ? ` (fw ${record.identity.sw_build_id})` : ""
     }`;
-    const displayBody = "```json\n" + JSON.stringify(record, null, 2) + "\n```";
-    const compactBody = "```json\n" + JSON.stringify(record) + "\n```";
-    const labelsParam = `labels=${encodeURIComponent("device-submission")}`;
-    const fullUrl =
-      `https://github.com/${CAPABILITY_DB_REPO}/issues/new?title=${encodeURIComponent(title)}` +
-      `&body=${encodeURIComponent(compactBody)}&${labelsParam}`;
-    const tooLong = fullUrl.length > 6000;
-    const url = tooLong
-      ? `https://github.com/${CAPABILITY_DB_REPO}/issues/new?title=${encodeURIComponent(title)}` +
-        `&body=${encodeURIComponent("Paste the copied JSON below this line:\n\n")}&${labelsParam}`
-      : fullUrl;
-    return { record, title, body: displayBody, url, tooLong, declaredOnly };
+    return { record, title, declaredOnly, ...issueRequest({ title, labels: "device-submission", record, intro: `Shared from ${PRODUCT.name}.` }) };
   }
 
   /** A device's endpoints read and every endpoint's commands checked, with
@@ -10974,6 +10962,26 @@ export class ZhaBindingMapCard extends HTMLElement {
    *  left selected for a manual Ctrl/Cmd+C. Returns whether the copy is
    *  believed to have worked — execCommand's return value is the only
    *  signal either path gives, so this is best-effort, not a guarantee. */
+  /** Copy buttons in the shared "What's shared" review (share-payload.js):
+   *  each copies the full data shown in its own review. */
+  _wireShareCopies(root = null) {
+    const btns = root ? root.querySelectorAll(".share-full-copy") : this._qa(".share-full-copy");
+    btns.forEach((btn) => {
+      if (btn._shareWired) return;
+      btn._shareWired = true;
+      btn.addEventListener("click", async () => {
+        const ta = btn.closest(".share-review") && btn.closest(".share-review").querySelector("textarea");
+        const ok = await this._copyShareText(ta ? ta.value : "");
+        btn.textContent = ok ? "Copied ✓" : "Couldn't copy: select the text in the box";
+        if (!ok && ta) {
+          ta.focus();
+          ta.select();
+        }
+        setTimeout(() => (btn.textContent = "Copy"), 2500);
+      });
+    });
+  }
+
   async _copyShareText(text) {
     if (navigator.clipboard && navigator.clipboard.writeText) {
       try {

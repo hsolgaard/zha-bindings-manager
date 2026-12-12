@@ -597,6 +597,14 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
   border:1px solid var(--divider-color, #ccc); border-radius:6px; padding:6px; resize:vertical;
 }
 .ep-cmd-share-actions { display:flex; gap:6px; flex-wrap:wrap; margin-top:6px; }
+.share-review { border:1px solid var(--divider-color, #ccc); border-radius:8px; padding:8px 10px; margin:8px 0; font-size:0.9em; }
+.share-review-items { margin:4px 0 6px; padding-left:18px; }
+.share-review-items li { margin:2px 0; }
+.share-review-never { margin:4px 0; }
+.share-review-full > summary { cursor:pointer; color: var(--primary-color); margin-top:4px; }
+.share-review-full .ep-cmd-share-json { margin:4px 0; }
+.bs-scan-what { margin-top:4px; font-size:0.9em; }
+.bs-scan-what > summary { cursor:pointer; color: var(--primary-color); }
 .ep-control-select { width:100%; }
 
 /* Capability Explorer tab */

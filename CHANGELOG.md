@@ -2,6 +2,22 @@
 
 All notable changes to ZHA Bindings Manager are documented here.
 
+## [1.19.0]
+
+Zigbee Network Manager and the Zigbee Capabilities Scanner get the same (Zigbee Network Manager as 1.19.0b1, beta).
+
+### Changed
+
+- **Sharing to the community database: nothing to paste.** Big scans, binding reports and network reports used to be
+  too long to fill in the GitHub issue for you, so they were copied for you to paste, and it was easy to press
+  *Submit new issue* before pasting. Now they're compressed to fit in the link, so the issue opens ready to submit.
+  Copy and paste is only left for a submission that's too big even compressed, which should be very rare.
+- **See what's shared before you share it.** Every scan, binding report and network report now shows *What's shared*:
+  a plain-language summary made from the data itself, what's never included (names, addresses, entity IDs), and
+  *Show full data* with the exact JSON and a Copy button. When the data is compressed, it says so: on GitHub it shows
+  as a block of letters and numbers, the database unpacks it back to exactly what you saw and shows it on the issue,
+  and you can check any block yourself at zigbee.solgaard.uk/check.html.
+
 ## [1.18.7b1] (Zigbee Network Manager only)
 
 ### Fixed

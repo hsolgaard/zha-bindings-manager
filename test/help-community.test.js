@@ -38,9 +38,16 @@ describe("help the community: local matching", () => {
     expect(matchOpportunities([pairOpp()], [ORB, MINI], level)[0].level).toBe("own_both");
   });
 
-  it("owning only the controller doesn't match a confirmation request, but may suit an untried one", () => {
-    expect(matchOpportunities([pairOpp()], [ORB], [])).toHaveLength(0);
-    expect(matchOpportunities([pairOpp({ category: "untried" })], [ORB], [])[0].level).toBe("may_suit");
+  it("owning only one of the two devices never matches a pair request", () => {
+    for (const category of ["confirm", "untried", "mixed", "request"]) {
+      expect(matchOpportunities([pairOpp({ category })], [ORB], [])).toHaveLength(0);
+      expect(matchOpportunities([pairOpp({ category })], [MINI], [])).toHaveLength(0);
+    }
+  });
+
+  it("a single-device request from a maker or owner may suit an owner of that device", () => {
+    const req = { id: "request-issue-9", category: "request", status: "requested", devices: ["sonoff/snzb-01m"], needs: { devices: ["sonoff/snzb-01m"] } };
+    expect(matchOpportunities([req], [ORB], [])[0].level).toBe("may_suit");
   });
 
   it("firmware requests match only the exact firmware; awaiting-firmware requests never show", () => {

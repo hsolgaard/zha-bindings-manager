@@ -5,7 +5,7 @@
  * Works with ZHA (needs zha-toolkit) or Zigbee2MQTT (through Home Assistant's MQTT integration).
  * Dashboard YAML: `type: custom:zigbee-capabilities-scanner-card`
  *
- * Version: 1.20.0b2
+ * Version: 1.20.0b3
  *
  * Copyright (C) 2026 Hans Solgaard
  * SPDX-License-Identifier: AGPL-3.0-only
@@ -100,7 +100,7 @@
     const has = systemsPresent(hass);
     return has.zha && has.zigbee2mqtt;
   }
-  var CARD_VERSION = "1.20.0b2";
+  var CARD_VERSION = "1.20.0b3";
   var BUILD_TAG = true ? "" : "";
   var GUIDE_URL = ZIGBEE_SYSTEM === "zigbee2mqtt" ? "https://lab.solgaard.uk/zigbee-network-manager/" : "https://lab.solgaard.uk/zha-bindings-manager/";
   var CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
@@ -7478,10 +7478,6 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
           level = "own_both";
           used = [s[0], td2];
           why = `You have ${s[0].name} and ${td2.name}.`;
-        } else if (s.length && ["untried", "mixed", "request"].includes(o.category)) {
-          level = "may_suit";
-          used = [s[0]];
-          why = `You have ${s[0].name}; the test also needs ${o.target.model}.`;
         }
       } else {
         const keys = o.devices || (src ? [src] : []);

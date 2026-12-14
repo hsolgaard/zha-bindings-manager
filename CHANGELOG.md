@@ -2,6 +2,16 @@
 
 All notable changes to ZHA Bindings Manager are documented here.
 
+## [1.20.0b3]
+
+Zigbee Network Manager and the Zigbee Capabilities Scanner get the same (Zigbee Network Manager as 1.20.0b3, beta).
+
+### Fixed
+
+- **Help the community only suggests tests you can do with what you have.** A request about two devices now only shows
+  when you have both (or already have the binding). Having just one of them no longer counts as "may be suitable",
+  since answering it would mean getting the other device.
+
 ## [1.20.0b2]
 
 Zigbee Network Manager and the Zigbee Capabilities Scanner get the same (Zigbee Network Manager as 1.20.0b2, beta).

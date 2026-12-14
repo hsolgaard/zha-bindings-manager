@@ -18,7 +18,7 @@ export const localKey = (d) => `${slugify(d.manufacturer)}/${slugify(d.model)}`;
  *  configured: you already have this binding; just confirm it works and share;
  *  own_both:   you have both devices; a specific test is possible;
  *  firmware:   your device is on the firmware the request needs;
- *  may_suit:   you have the controller; a test may be possible with another device;
+ *  may_suit:   a single-device request (from a maker or owner) about a device you have;
  * Never a guarantee that every prerequisite is met: the request page says
  * what's needed.
  */
@@ -91,11 +91,9 @@ export function matchOpportunities(opps, devices, bindings, { dismissed = new Se
         level = "own_both";
         used = [s[0], td];
         why = `You have ${s[0].name} and ${td.name}.`;
-      } else if (s.length && ["untried", "mixed", "request"].includes(o.category)) {
-        level = "may_suit";
-        used = [s[0]];
-        why = `You have ${s[0].name}; the test also needs ${o.target.model}.`;
       }
+      // Only one of the two devices: not shown. Answering it would mean
+      // getting the other device, which isn't a fair thing to suggest.
     } else {
       // One device: a firmware or verification request.
       const keys = o.devices || (src ? [src] : []);

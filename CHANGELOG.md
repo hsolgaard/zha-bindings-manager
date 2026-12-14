@@ -2,6 +2,17 @@
 
 All notable changes to ZHA Bindings Manager are documented here.
 
+## [1.20.0b2]
+
+Zigbee Network Manager and the Zigbee Capabilities Scanner get the same (Zigbee Network Manager as 1.20.0b2, beta).
+
+### Fixed
+
+- **Help the community no longer asks you to share what you've already shared.** A request your home already counts
+  towards is left out, because sharing it again from the same home can't add a home. The card knows from its own
+  record of what it shared, and from the community database, which now lists a short one-way tag for each home behind
+  a result. Your card works out its own tag and compares; your installation ID isn't sent or shown.
+
 ## [1.20.0b1]
 
 Zigbee Network Manager and the Zigbee Capabilities Scanner get the same (Zigbee Network Manager as 1.20.0b1, beta).

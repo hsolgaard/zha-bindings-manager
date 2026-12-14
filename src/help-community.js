@@ -37,9 +37,11 @@ const same = (a, b) => String(a || "").trim().toLowerCase() === String(b || "").
  *  devices:  [{ ieee, manufacturer, model, name, firmware: [names...] }]
  *  bindings: [{ sourceIeee, targetIeees: [...], mode: "direct"|"group", clusterId }]
  *  dismissed: Set of opportunity ids the user hid
+ *  homeTag:   this installation's tag (homeTagOf), to skip requests it already counts towards
+ *  sharedPairs: "srcKey|tgtKey|mode" for binding results this card has shared
  * Returns [{ opp, level, devices: [{ieee,name}], why }], best first.
  */
-export function matchOpportunities(opps, devices, bindings, { dismissed = new Set() } = {}) {
+export function matchOpportunities(opps, devices, bindings, { dismissed = new Set(), homeTag = null, sharedPairs = new Set() } = {}) {
   const byKey = new Map();
   for (const d of devices) {
     if (!d.manufacturer || !d.model) continue;
@@ -51,6 +53,12 @@ export function matchOpportunities(opps, devices, bindings, { dismissed = new Se
   const out = [];
   for (const o of opps || []) {
     if (!o || dismissed.has(o.id)) continue;
+    // This home already counts towards it: sharing again from here can't
+    // add a home. Known from the database (a one-way tag of this
+    // installation's ID) or from this card's own record of what it shared.
+    const tags = (o.evidence && o.evidence.home_tags) || [];
+    if (homeTag && tags.includes(homeTag)) continue;
+    if (o.source && o.target && sharedPairs.has(`${o.source.key}|${o.target.key}|${o.mode || (o.needs && o.needs.mode) || ""}`)) continue;
     // Nothing to do until the firmware exists.
     if (o.status === "awaiting_firmware") continue;
     const src = o.source && o.source.key;
@@ -128,4 +136,19 @@ export function bindingsForMatching(bindingsMap, groupMembers = () => []) {
     }
   }
   return out;
+}
+
+/**
+ * This installation's tag: the first 12 hex characters of SHA-256 of its
+ * ID, the same one-way tag the database lists. Worked out here; the ID
+ * itself is never compared or sent. null where the browser can't hash.
+ */
+export async function homeTagOf(id, subtle = globalThis.crypto && globalThis.crypto.subtle) {
+  if (!id || !subtle) return null;
+  try {
+    const buf = await subtle.digest("SHA-256", new TextEncoder().encode(String(id)));
+    return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 12);
+  } catch (e) {
+    return null;
+  }
 }

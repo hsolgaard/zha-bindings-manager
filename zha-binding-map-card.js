@@ -21,7 +21,7 @@
  * zha_toolkit MUST be installed (via HACS) and working for bind/unbind/scan
  * to function. See README.md for details.
  *
- * Version: 1.20.0b1
+ * Version: 1.20.0b2
  *
  * Copyright (C) 2026 Hans Solgaard
  * SPDX-License-Identifier: AGPL-3.0-only
@@ -116,7 +116,7 @@
     const has = systemsPresent(hass);
     return has.zha && has.zigbee2mqtt;
   }
-  var CARD_VERSION = "1.20.0b1";
+  var CARD_VERSION = "1.20.0b2";
   var BUILD_TAG = true ? "" : "";
   var GUIDE_URL = ZIGBEE_SYSTEM === "zigbee2mqtt" ? "https://lab.solgaard.uk/zigbee-network-manager/" : "https://lab.solgaard.uk/zha-bindings-manager/";
   var CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
@@ -7453,7 +7453,7 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
     may_suit: { rank: 3, title: "Your devices may be suitable", hint: "A test may be possible: see what it needs." }
   };
   var same = (a, b) => String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
-  function matchOpportunities(opps, devices, bindings, { dismissed = /* @__PURE__ */ new Set() } = {}) {
+  function matchOpportunities(opps, devices, bindings, { dismissed = /* @__PURE__ */ new Set(), homeTag = null, sharedPairs = /* @__PURE__ */ new Set() } = {}) {
     const byKey = /* @__PURE__ */ new Map();
     for (const d of devices) {
       if (!d.manufacturer || !d.model) continue;
@@ -7465,6 +7465,9 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
     const out = [];
     for (const o of opps || []) {
       if (!o || dismissed.has(o.id)) continue;
+      const tags = o.evidence && o.evidence.home_tags || [];
+      if (homeTag && tags.includes(homeTag)) continue;
+      if (o.source && o.target && sharedPairs.has(`${o.source.key}|${o.target.key}|${o.mode || o.needs && o.needs.mode || ""}`)) continue;
       if (o.status === "awaiting_firmware") continue;
       const src = o.source && o.source.key;
       const tgt = o.target && o.target.key;
@@ -7533,6 +7536,15 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
       }
     }
     return out;
+  }
+  async function homeTagOf(id, subtle = globalThis.crypto && globalThis.crypto.subtle) {
+    if (!id || !subtle) return null;
+    try {
+      const buf = await subtle.digest("SHA-256", new TextEncoder().encode(String(id)));
+      return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 12);
+    } catch (e) {
+      return null;
+    }
   }
 
   // src/unbind-errors.js
@@ -9371,6 +9383,7 @@ Cancel \u2014 keep using this browser only`
         this._helpDoc = doc && Array.isArray(doc.opportunities) ? doc : { opportunities: [] };
         this._helpOpen = open === true;
         this._helpDismissed = new Set(Array.isArray(dismissed) ? dismissed.filter((x2) => typeof x2 === "string") : []);
+        this._helpHomeTag = await homeTagOf(installationId(this._installationIdFromIntegration));
       } catch (e) {
         this._helpError = true;
       } finally {
@@ -9397,7 +9410,14 @@ Cancel \u2014 keep using this browser only`
       const devices = this._devices.filter((d) => d.device_type !== "Coordinator" && !this._isRemovedDevice(d.ieee) && d.manufacturer && d.model).map((d) => ({ ieee: normIeee(d.ieee), manufacturer: d.manufacturer, model: d.model, name: this._deviceLabel(d), firmware: this._helpFirmwareNames(d) }));
       const members = (g) => this._bsGroupDevices(g).map((m) => normIeee(m.device.ieee));
       const bindings = bindingsForMatching(this._bindings, members).map((b) => ({ ...b, sourceIeee: normIeee(b.sourceIeee), targetIeees: b.targetIeees.map(normIeee) }));
-      return matchOpportunities(this._helpDoc.opportunities, devices, bindings, { dismissed: this._helpDismissed || /* @__PURE__ */ new Set() });
+      const key = (d) => d ? `${slugify(d.manufacturer)}/${slugify(d.model)}` : null;
+      const sharedPairs = /* @__PURE__ */ new Set();
+      for (const i2 of this._bsItems()) {
+        if (!i2.shared || !i2.source) continue;
+        const targets = i2.unit.mode === "direct" ? [i2.target] : (i2.members || []).map((m) => m.device);
+        for (const t of targets) if (t) sharedPairs.add(`${key(i2.source)}|${key(t)}|${i2.unit.mode}`);
+      }
+      return matchOpportunities(this._helpDoc.opportunities, devices, bindings, { dismissed: this._helpDismissed || /* @__PURE__ */ new Set(), homeTag: this._helpHomeTag || null, sharedPairs });
     }
     _renderHelpBanner() {
       const el = this._q("#help-banner");

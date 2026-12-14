@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { matchOpportunities, bindingsForMatching, localKey } from "../src/help-community.js";
+import { matchOpportunities, bindingsForMatching, localKey, homeTagOf } from "../src/help-community.js";
+import { createHash } from "node:crypto";
 
 const dev = (ieee, manufacturer, model, name, firmware = []) => ({ ieee, manufacturer, model, name, firmware });
 const ORB = dev("aa", "SONOFF", "SNZB-01M", "Bedroom Orb", ["1.1.0"]);
@@ -54,6 +55,18 @@ describe("help the community: local matching", () => {
     expect(matchOpportunities([same], [MINI], [])).toHaveLength(0);
     const m = matchOpportunities([same], [MINI, dev("cc", "SONOFF", "ZBMINIR2", "Lamp")], []);
     expect(m[0].why).toBe("You have Ceiling relay and Lamp.");
+  });
+
+  it("skips requests this home already counts towards, by tag or by its own shares", async () => {
+    const tag = await homeTagOf("0123456789abcdef");
+    expect(tag).toBe(createHash("sha256").update("0123456789abcdef").digest("hex").slice(0, 12));
+    const bindings = [{ sourceIeee: "aa", targetIeees: ["bb"], mode: "direct", clusterId: "0x0006" }];
+    const o = pairOpp({ evidence: { home_tags: [tag] } });
+    expect(matchOpportunities([o], [ORB, MINI], bindings, { homeTag: tag })).toHaveLength(0);
+    expect(matchOpportunities([o], [ORB, MINI], bindings, { homeTag: "000000000000" })).toHaveLength(1);
+    const shared = new Set(["sonoff/snzb-01m|sonoff/zbminir2|direct"]);
+    expect(matchOpportunities([pairOpp()], [ORB, MINI], bindings, { sharedPairs: shared })).toHaveLength(0);
+    expect(matchOpportunities([pairOpp({ mode: "group" })], [ORB, MINI], [], { sharedPairs: shared })).toHaveLength(1);
   });
 
   it("dismissed requests stay hidden", () => {

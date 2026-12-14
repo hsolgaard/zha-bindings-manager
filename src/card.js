@@ -121,7 +121,7 @@ import { bindOutcome, unbindOutcome, OUTCOME_LEVEL, pendingKey, reconcilePending
 import { STYLE } from "./styles.js";
 import { bindingUnits, memoryKey, buildBindingReport, randomId, WORKS, WORKS_TEXT, SHARE_VERSION, deviceSetup, answerSummary, contradiction } from "./binding-share.js";
 import { updateInfo, versionPairs, deviceDocUrl, assessUpdate, updateTag, findingsHtml, z2mChanges, z2mHtml, withPairs, assessInstalled, installedTag, dbCoverage, fileVersionInt, formatPairs, firmwareLabel, formatName } from "./firmware-updates.js";
-import { matchOpportunities, bindingsForMatching, LEVELS as HELP_LEVELS, OPPORTUNITIES_URL, OPPORTUNITY_PAGE } from "./help-community.js";
+import { matchOpportunities, bindingsForMatching, homeTagOf, LEVELS as HELP_LEVELS, OPPORTUNITIES_URL, OPPORTUNITY_PAGE } from "./help-community.js";
 import { explainUnbindFailure, toolkitErrorText } from "./unbind-errors.js";
 import { groupRows, groupUnbindPlan, groupBindingOp, removeAndRestoreOp, groupIdHex, groupDeleteReasons, deviceOnlyGroups } from "./groups.js";
 import { LQI_RECOMMENDED, buildMesh, routePath, pathVerdict, rateLqi, groupCheck, weakestLinks, meshSuggestions, conflictSourceText, isRouterLike, visibleRouterLinks, routeToCoordinator, routersOnPath, oldestHopRead } from "./mesh.js";
@@ -1666,6 +1666,7 @@ export class ZhaBindingMapCard extends HTMLElement {
       this._helpDoc = doc && Array.isArray(doc.opportunities) ? doc : { opportunities: [] };
       this._helpOpen = open === true;
       this._helpDismissed = new Set(Array.isArray(dismissed) ? dismissed.filter((x) => typeof x === "string") : []);
+      this._helpHomeTag = await homeTagOf(installationId(this._installationIdFromIntegration));
     } catch (e) {
       this._helpError = true; // quietly: this is an extra, not something to warn about
     } finally {
@@ -1697,7 +1698,16 @@ export class ZhaBindingMapCard extends HTMLElement {
       .map((d) => ({ ieee: normIeee(d.ieee), manufacturer: d.manufacturer, model: d.model, name: this._deviceLabel(d), firmware: this._helpFirmwareNames(d) }));
     const members = (g) => this._bsGroupDevices(g).map((m) => normIeee(m.device.ieee));
     const bindings = bindingsForMatching(this._bindings, members).map((b) => ({ ...b, sourceIeee: normIeee(b.sourceIeee), targetIeees: b.targetIeees.map(normIeee) }));
-    return matchOpportunities(this._helpDoc.opportunities, devices, bindings, { dismissed: this._helpDismissed || new Set() });
+    // Binding results this card has already shared, as model pairs: that
+    // home already counts, whatever the database knew when it was built.
+    const key = (d) => (d ? `${slugify(d.manufacturer)}/${slugify(d.model)}` : null);
+    const sharedPairs = new Set();
+    for (const i of this._bsItems()) {
+      if (!i.shared || !i.source) continue;
+      const targets = i.unit.mode === "direct" ? [i.target] : (i.members || []).map((m) => m.device);
+      for (const t of targets) if (t) sharedPairs.add(`${key(i.source)}|${key(t)}|${i.unit.mode}`);
+    }
+    return matchOpportunities(this._helpDoc.opportunities, devices, bindings, { dismissed: this._helpDismissed || new Set(), homeTag: this._helpHomeTag || null, sharedPairs });
   }
 
   _renderHelpBanner() {

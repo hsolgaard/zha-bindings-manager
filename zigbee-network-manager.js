@@ -5,7 +5,7 @@
  * Talks to Zigbee2MQTT through Home Assistant's MQTT integration.
  * Dashboard YAML: `type: custom:zigbee-network-manager-card`
  *
- * Version: 1.19.0b1
+ * Version: 1.20.0b1
  *
  * Copyright (C) 2026 Hans Solgaard
  * SPDX-License-Identifier: AGPL-3.0-only
@@ -100,8 +100,8 @@
     const has = systemsPresent(hass);
     return has.zha && has.zigbee2mqtt;
   }
-  var CARD_VERSION = "1.19.0b1";
-  var BUILD_TAG = true ? "" : "";
+  var CARD_VERSION = "1.20.0b1";
+  var BUILD_TAG = true ? "help-community@4448f40" : "";
   var GUIDE_URL = ZIGBEE_SYSTEM === "zigbee2mqtt" ? "https://lab.solgaard.uk/zigbee-network-manager/" : "https://lab.solgaard.uk/zha-bindings-manager/";
   var CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
   var DEFAULT_BINDABLE_OUT_CLUSTERS = [5, 6, 8, 258, 768];
@@ -5004,6 +5004,7 @@ The data below is compressed so it fits in a link. It's exactly what was reviewe
   <div id="view-groups" class="view"></div>
   <div id="view-devices" class="view">
     <div id="ota-banner" class="stale-banner ota-banner" style="display:none"></div>
+    <div id="help-banner" class="stale-banner help-banner" style="display:none"></div>
     <div class="devices-toolbar">
       <span class="muted" id="devices-count"></span>
       <span class="spacer"></span>
@@ -6296,6 +6297,16 @@ a.fw-tag { text-decoration:none; }
 /* 1.12.0: re-paired devices, lost rows, configuration backups, update servers */
 .repaired-row { border-bottom: 1px solid var(--divider-color, #e0e0e0); padding-bottom: 6px; margin-bottom: 6px; }
 .ota-banner { background: rgba(255,152,0,0.14); }
+/* 1.20.0: help the community */
+.help-banner { background: rgba(3,169,244,0.10); }
+.help-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.help-row .help-summary { flex:1; min-width:200px; font-weight:500; }
+.help-list { list-style:none; padding:0; margin:6px 0 0; }
+.help-list > li { padding:8px 0; border-top:1px solid var(--divider-color, #e0e0e0); }
+.help-list .help-q { font-weight:500; }
+.help-list .help-why { font-size:0.9em; margin:2px 0; }
+.help-list .help-actions { display:flex; gap:6px; flex-wrap:wrap; margin-top:4px; }
+.help-level { font-size:0.85em; color: var(--secondary-text-color); margin:10px 0 0; font-weight:500; }
 .ota-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 .ota-row .ota-summary { flex:1; min-width: 200px; font-weight:500; }
 .ota-details p { margin: 8px 0 6px; }
@@ -7413,6 +7424,99 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
       };
     }
     return { text: v, title: "" };
+  }
+
+  // src/help-community.js
+  var OPPORTUNITIES_URL = (repo) => `https://raw.githubusercontent.com/${repo}/main/data/opportunities.json`;
+  var OPPORTUNITY_PAGE = (id) => `https://zigbee.solgaard.uk/opportunity.html?id=${encodeURIComponent(id)}`;
+  var localKey = (d) => `${slugify(d.manufacturer)}/${slugify(d.model)}`;
+  var LEVELS = {
+    configured: { rank: 0, title: "You already have this binding", hint: "Check it works and share the result." },
+    own_both: { rank: 1, title: "You have both devices", hint: "A quick test would answer it." },
+    firmware: { rank: 2, title: "Your device has the firmware it needs", hint: "You could check the change on your own device." },
+    may_suit: { rank: 3, title: "Your devices may be suitable", hint: "A test may be possible: see what it needs." }
+  };
+  var same = (a, b) => String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
+  function matchOpportunities(opps, devices, bindings, { dismissed = /* @__PURE__ */ new Set() } = {}) {
+    const byKey = /* @__PURE__ */ new Map();
+    for (const d of devices) {
+      if (!d.manufacturer || !d.model) continue;
+      const k = localKey(d);
+      if (!byKey.has(k)) byKey.set(k, []);
+      byKey.get(k).push(d);
+    }
+    const keyOfIeee = new Map(devices.map((d) => [String(d.ieee).toLowerCase(), localKey(d)]));
+    const out = [];
+    for (const o of opps || []) {
+      if (!o || dismissed.has(o.id)) continue;
+      if (o.status === "awaiting_firmware") continue;
+      const src = o.source && o.source.key;
+      const tgt = o.target && o.target.key;
+      const mine = (k) => byKey.get(k) || [];
+      let level = null;
+      let used = [];
+      let why = "";
+      if (src && tgt) {
+        const s = mine(src);
+        const t = mine(tgt);
+        const mode = o.mode || o.needs && o.needs.mode || null;
+        const clusters = o.needs && o.needs.clusters || o.clusters || [];
+        const have = bindings.find(
+          (b) => keyOfIeee.get(String(b.sourceIeee).toLowerCase()) === src && b.targetIeees.some((x2) => keyOfIeee.get(String(x2).toLowerCase()) === tgt) && (!mode || mode === "any" || b.mode === mode) && (!clusters.length || clusters.some((c) => Number(c) === Number(b.clusterId)))
+        );
+        if (have) {
+          const sd = s.find((d) => same(d.ieee, have.sourceIeee));
+          const td2 = t.find((d) => have.targetIeees.some((x2) => same(x2, d.ieee)));
+          level = "configured";
+          used = [sd, td2].filter(Boolean);
+          why = `${used.map((d) => d.name).join(" is bound to ")}${have.mode === "group" ? " through a group" : ""}.`;
+        } else if (s.length && t.find((d) => d !== s[0])) {
+          const td2 = t.find((d) => d !== s[0]);
+          level = "own_both";
+          used = [s[0], td2];
+          why = `You have ${s[0].name} and ${td2.name}.`;
+        } else if (s.length && ["untried", "mixed", "request"].includes(o.category)) {
+          level = "may_suit";
+          used = [s[0]];
+          why = `You have ${s[0].name}; the test also needs ${o.target.model}.`;
+        }
+      } else {
+        const keys = o.devices || (src ? [src] : []);
+        const fw2 = o.needs && o.needs.firmware;
+        for (const k of keys) {
+          for (const d of mine(k)) {
+            if (fw2 && (d.firmware || []).some((f) => same(f, fw2))) {
+              level = "firmware";
+              used = [d];
+              why = `${d.name} is on firmware ${fw2}.`;
+              break;
+            }
+          }
+          if (level) break;
+        }
+        if (!level && o.category === "request") {
+          const d = keys.map(mine).flat()[0];
+          if (d) {
+            level = "may_suit";
+            used = [d];
+            why = `You have ${d.name}.`;
+          }
+        }
+      }
+      if (level) out.push({ opp: o, level, devices: used.map((d) => ({ ieee: d.ieee, name: d.name })), why });
+    }
+    return out.sort((a, b) => LEVELS[a.level].rank - LEVELS[b.level].rank || (b.opp.priority || 0) - (a.opp.priority || 0));
+  }
+  function bindingsForMatching(bindingsMap, groupMembers = () => []) {
+    const out = [];
+    for (const list2 of bindingsMap.values()) {
+      for (const b of list2 || []) {
+        if (!b || !b.sourceIeee) continue;
+        if (b.isGroup) out.push({ sourceIeee: b.sourceIeee, targetIeees: groupMembers(b.groupId), mode: "group", clusterId: b.clusterId });
+        else if (b.targetIeee) out.push({ sourceIeee: b.sourceIeee, targetIeees: [b.targetIeee], mode: "direct", clusterId: b.clusterId });
+      }
+    }
+    return out;
   }
 
   // src/unbind-errors.js
@@ -9234,6 +9338,115 @@ Cancel \u2014 keep using this browser only`
         })
       );
     }
+    // --- Help the community (1.20.0) -------------------------------------
+    // The database's testing requests, matched against this installation's
+    // own devices, firmware and bindings, here in the browser. Nothing about
+    // the installation is sent anywhere. One collapsed line on the Devices
+    // tab; nothing else nags.
+    async _helpLoad() {
+      if (this._helpDoc || this._helpLoading || this._helpError) return;
+      this._helpLoading = true;
+      try {
+        const [doc, open, dismissed] = await Promise.all([
+          fetch(OPPORTUNITIES_URL(CAPABILITY_DB_REPO), { cache: "no-store" }).then((r) => r.ok ? r.json() : Promise.reject(new Error(String(r.status)))),
+          this._storage.getItem(this._config.id, "help-open").catch(() => false),
+          this._storage.getItem(this._config.id, "help-dismissed").catch(() => null)
+        ]);
+        this._helpDoc = doc && Array.isArray(doc.opportunities) ? doc : { opportunities: [] };
+        this._helpOpen = open === true;
+        this._helpDismissed = new Set(Array.isArray(dismissed) ? dismissed.filter((x2) => typeof x2 === "string") : []);
+      } catch (e) {
+        this._helpError = true;
+      } finally {
+        this._helpLoading = false;
+      }
+      if (!this._fwFormats) this._fwLoadFormats();
+      if (this._view === "devices") this._renderHelpBanner();
+    }
+    /** A device's firmware as names the database might use: as reported, and read by the maker's numbering. */
+    _helpFirmwareNames(d) {
+      const f = this._fwOfIeee(d.ieee);
+      const out = /* @__PURE__ */ new Set();
+      for (const v of [f.sw_build_id, f.registry_sw_version]) {
+        if (!v) continue;
+        out.add(String(v));
+        const n = fileVersionInt(v);
+        const named2 = n != null && this._fwFormats ? formatName(this._fwFormats, d.manufacturer, n) : null;
+        if (named2) out.add(named2);
+      }
+      return [...out];
+    }
+    _helpMatches() {
+      if (!this._helpDoc) return [];
+      const devices = this._devices.filter((d) => d.device_type !== "Coordinator" && !this._isRemovedDevice(d.ieee) && d.manufacturer && d.model).map((d) => ({ ieee: normIeee(d.ieee), manufacturer: d.manufacturer, model: d.model, name: this._deviceLabel(d), firmware: this._helpFirmwareNames(d) }));
+      const members = (g) => this._bsGroupDevices(g).map((m) => normIeee(m.device.ieee));
+      const bindings = bindingsForMatching(this._bindings, members).map((b) => ({ ...b, sourceIeee: normIeee(b.sourceIeee), targetIeees: b.targetIeees.map(normIeee) }));
+      return matchOpportunities(this._helpDoc.opportunities, devices, bindings, { dismissed: this._helpDismissed || /* @__PURE__ */ new Set() });
+    }
+    _renderHelpBanner() {
+      const el = this._q("#help-banner");
+      if (!el) return;
+      if (!this._helpDoc) {
+        el.style.display = "none";
+        if (this._loaded) this._helpLoad();
+        return;
+      }
+      const list2 = this._helpMatches();
+      if (!list2.length) {
+        el.style.display = "none";
+        el.innerHTML = "";
+        return;
+      }
+      const open = !!this._helpOpen;
+      const configured = list2.filter((m) => m.level === "configured").length;
+      const summary = `You could help the Zigbee community: ${list2.length} testing request${list2.length === 1 ? " matches" : "s match"} devices you have${configured ? `, ${configured} with a binding you've already set up` : ""}.`;
+      let lastLevel = null;
+      const items = list2.map((m) => {
+        const head = m.level !== lastLevel ? `<li class="help-level">${escapeHtml(LEVELS[m.level].title)} <span class="muted">\xB7 ${escapeHtml(LEVELS[m.level].hint)}</span></li>` : "";
+        lastLevel = m.level;
+        const src = m.devices[0];
+        return `${head}<li>
+          <div class="help-q">${escapeHtml(m.opp.question)}</div>
+          <div class="help-why muted">Why you: ${escapeHtml(m.why)}</div>
+          ${m.opp.test ? `<div class="help-why">${escapeHtml(m.opp.test)}</div>` : ""}
+          <div class="help-actions">
+            <a class="btn btn-small btn-primary" href="${OPPORTUNITY_PAGE(m.opp.id)}" target="_blank" rel="noopener">What's needed</a>
+            ${m.level === "configured" && src ? `<button class="btn btn-small" data-help-binding="${escapeHtml(src.ieee)}" title="Open its bindings, where Share result is">Show the binding</button>` : ""}
+            <button class="btn btn-small" data-help-dismiss="${escapeHtml(m.opp.id)}" title="Don't show this request again">Not for me</button>
+          </div>
+        </li>`;
+      }).join("");
+      el.innerHTML = `<div class="help-row"><span class="help-summary">${escapeHtml(summary)}</span>
+        <button class="btn btn-small" id="btn-help-toggle" aria-expanded="${open}">${open ? "Hide" : "Show"}</button></div>
+      <div class="help-details" ${open ? "" : "hidden"}>
+        <p class="muted">Matched on this Home Assistant only, from the database's public list: your devices aren't sent anywhere. Taking part is optional, and a result that doesn't work is just as useful. Nothing here is a guarantee every prerequisite is met: each request says what it needs.</p>
+        <ul class="help-list">${items}</ul>
+      </div>`;
+      el.style.display = "";
+      const t = this._q("#btn-help-toggle");
+      if (t)
+        t.addEventListener("click", () => {
+          this._helpOpen = !this._helpOpen;
+          this._storage.setItem(this._config.id, "help-open", this._helpOpen).catch(() => {
+          });
+          this._renderHelpBanner();
+        });
+      this._qa("#help-banner [data-help-dismiss]").forEach(
+        (b) => b.addEventListener("click", () => {
+          if (!this._helpDismissed) this._helpDismissed = /* @__PURE__ */ new Set();
+          this._helpDismissed.add(b.dataset.helpDismiss);
+          this._storage.setItem(this._config.id, "help-dismissed", [...this._helpDismissed]).catch(() => {
+          });
+          this._renderHelpBanner();
+        })
+      );
+      this._qa("#help-banner [data-help-binding]").forEach(
+        (b) => b.addEventListener("click", () => {
+          this._tableSourceFilter = b.dataset.helpBinding;
+          this._switchView("table");
+        })
+      );
+    }
     _nameIfKnown(ieee) {
       const d = this._devices.find((x2) => normIeee(x2.ieee) === normIeee(ieee || ""));
       return d ? this._deviceLabel(d) : null;
@@ -9481,7 +9694,7 @@ Cancel \u2014 keep using this browser only`
           <select id="settings-snapshot">${choices.map((c) => `<option value="${escapeHtml(c.id)}" ${c.id === current || !current && c === choices[0] ? "selected" : ""}>${escapeHtml(c.label)}</option>`).join("")}</select></label>` : "";
       const targetPicker = s.mode === "apply" ? `<label class="settings-pick">Apply to:
             <select id="settings-target"><option value="">Choose a device\u2026</option>${this._settingsTargets().map(
-        ({ d, same }) => `<option value="${escapeHtml(normIeee(d.ieee))}" ${normIeee(d.ieee) === s.targetIeee ? "selected" : ""}>${escapeHtml(this._deviceLabel(d))}${same ? " (same model)" : d.model ? ` (${escapeHtml(d.model)})` : ""}</option>`
+        ({ d, same: same2 }) => `<option value="${escapeHtml(normIeee(d.ieee))}" ${normIeee(d.ieee) === s.targetIeee ? "selected" : ""}>${escapeHtml(this._deviceLabel(d))}${same2 ? " (same model)" : d.model ? ` (${escapeHtml(d.model)})` : ""}</option>`
       ).join("")}</select></label>` : "";
       let main = "";
       if (s.loading) main = `<p class="muted">${s.results === null && s.plan ? "Writing and checking\u2026" : "Reading the device\u2026"}</p>`;
@@ -18564,6 +18777,7 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
       const head = this._q("#devices-thead-row");
       if (!wrap || !head) return;
       this._renderOtaBanner();
+      this._renderHelpBanner();
       if (!this._deviceColumns) this._deviceColumns = defaultColumns();
       const cols = visibleColumns(this._deviceColumns, this._deviceColumnsHave());
       const ids2 = cols.map((c) => c.id);

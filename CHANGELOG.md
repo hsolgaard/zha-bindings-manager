@@ -2,6 +2,21 @@
 
 All notable changes to ZHA Bindings Manager are documented here.
 
+## [1.20.0b1]
+
+Zigbee Network Manager and the Zigbee Capabilities Scanner get the same (Zigbee Network Manager as 1.20.0b1, beta).
+
+### Added
+
+- **You could help the Zigbee community.** The community database now lists specific questions owners could answer:
+  a pair that works in only one home, a binding nobody has tried, results that disagree, firmware nobody has
+  binding-tested, or a change a manufacturer has promised. The Devices tab checks that list against your own devices,
+  firmware and bindings, and shows one line when some match, best first: a binding you already have, both devices
+  you'd need, your device on the firmware a request needs, or devices that may suit. Each opens the request's page
+  with what to test, and *Show the binding* takes you to it, where *Share result* is. *Not for me* hides a request for
+  good. The matching happens in your browser: your device list isn't sent anywhere, and nothing is shared unless you
+  share a result the usual way.
+
 ## [1.19.0]
 
 Zigbee Network Manager and the Zigbee Capabilities Scanner get the same (Zigbee Network Manager as 1.19.0b1, beta).

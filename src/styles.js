@@ -247,6 +247,16 @@ a.fw-tag { text-decoration:none; }
 /* 1.12.0: re-paired devices, lost rows, configuration backups, update servers */
 .repaired-row { border-bottom: 1px solid var(--divider-color, #e0e0e0); padding-bottom: 6px; margin-bottom: 6px; }
 .ota-banner { background: rgba(255,152,0,0.14); }
+/* 1.20.0: help the community */
+.help-banner { background: rgba(3,169,244,0.10); }
+.help-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.help-row .help-summary { flex:1; min-width:200px; font-weight:500; }
+.help-list { list-style:none; padding:0; margin:6px 0 0; }
+.help-list > li { padding:8px 0; border-top:1px solid var(--divider-color, #e0e0e0); }
+.help-list .help-q { font-weight:500; }
+.help-list .help-why { font-size:0.9em; margin:2px 0; }
+.help-list .help-actions { display:flex; gap:6px; flex-wrap:wrap; margin-top:4px; }
+.help-level { font-size:0.85em; color: var(--secondary-text-color); margin:10px 0 0; font-weight:500; }
 .ota-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 .ota-row .ota-summary { flex:1; min-width: 200px; font-weight:500; }
 .ota-details p { margin: 8px 0 6px; }

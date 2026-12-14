@@ -152,6 +152,7 @@ export const SHELL_HTML = `
   <div id="view-groups" class="view"></div>
   <div id="view-devices" class="view">
     <div id="ota-banner" class="stale-banner ota-banner" style="display:none"></div>
+    <div id="help-banner" class="stale-banner help-banner" style="display:none"></div>
     <div class="devices-toolbar">
       <span class="muted" id="devices-count"></span>
       <span class="spacer"></span>

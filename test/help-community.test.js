@@ -1,0 +1,71 @@
+import { describe, it, expect } from "vitest";
+import { matchOpportunities, bindingsForMatching, localKey } from "../src/help-community.js";
+
+const dev = (ieee, manufacturer, model, name, firmware = []) => ({ ieee, manufacturer, model, name, firmware });
+const ORB = dev("aa", "SONOFF", "SNZB-01M", "Bedroom Orb", ["1.1.0"]);
+const MINI = dev("bb", "SONOFF", "ZBMINIR2", "Ceiling relay");
+const pairOpp = (over = {}) => ({
+  id: "pair-direct-sonoff-snzb-01m--sonoff-zbminir2",
+  category: "confirm",
+  status: "more_needed",
+  priority: 60,
+  mode: "direct",
+  clusters: ["0x0006"],
+  source: { key: "sonoff/snzb-01m", model: "SNZB-01M" },
+  target: { key: "sonoff/zbminir2", model: "ZBMINIR2" },
+  devices: ["sonoff/snzb-01m", "sonoff/zbminir2"],
+  ...over,
+});
+
+describe("help the community: local matching", () => {
+  it("keys devices the way the database does", () => {
+    expect(localKey(ORB)).toBe("sonoff/snzb-01m");
+  });
+
+  it("an existing binding of the right mode and cluster is the best match", () => {
+    const bindings = [{ sourceIeee: "aa", targetIeees: ["bb"], mode: "direct", clusterId: "0x0006" }];
+    const m = matchOpportunities([pairOpp()], [ORB, MINI], bindings);
+    expect(m).toHaveLength(1);
+    expect(m[0].level).toBe("configured");
+    expect(m[0].why).toMatch(/Bedroom Orb is bound to Ceiling relay/);
+  });
+
+  it("a binding in the other mode or on another cluster only means you own both", () => {
+    const group = [{ sourceIeee: "aa", targetIeees: ["bb"], mode: "group", clusterId: 6 }];
+    expect(matchOpportunities([pairOpp()], [ORB, MINI], group)[0].level).toBe("own_both");
+    const level = [{ sourceIeee: "aa", targetIeees: ["bb"], mode: "direct", clusterId: 8 }];
+    expect(matchOpportunities([pairOpp()], [ORB, MINI], level)[0].level).toBe("own_both");
+  });
+
+  it("owning only the controller doesn't match a confirmation request, but may suit an untried one", () => {
+    expect(matchOpportunities([pairOpp()], [ORB], [])).toHaveLength(0);
+    expect(matchOpportunities([pairOpp({ category: "untried" })], [ORB], [])[0].level).toBe("may_suit");
+  });
+
+  it("firmware requests match only the exact firmware; awaiting-firmware requests never show", () => {
+    const fw = { id: "firmware-x", category: "firmware", status: "gap", source: { key: "sonoff/snzb-01m" }, devices: ["sonoff/snzb-01m"], needs: { firmware: "1.1.0" } };
+    expect(matchOpportunities([fw], [ORB], [])[0].level).toBe("firmware");
+    expect(matchOpportunities([{ ...fw, needs: { firmware: "1.2.0" } }], [ORB], [])).toHaveLength(0);
+    expect(matchOpportunities([{ ...fw, status: "awaiting_firmware" }], [ORB], [])).toHaveLength(0);
+  });
+
+  it("a pair of the same model needs two of them", () => {
+    const same = pairOpp({ id: "same", source: { key: "sonoff/zbminir2", model: "ZBMINIR2" }, target: { key: "sonoff/zbminir2", model: "ZBMINIR2" } });
+    expect(matchOpportunities([same], [MINI], [])).toHaveLength(0);
+    const m = matchOpportunities([same], [MINI, dev("cc", "SONOFF", "ZBMINIR2", "Lamp")], []);
+    expect(m[0].why).toBe("You have Ceiling relay and Lamp.");
+  });
+
+  it("dismissed requests stay hidden", () => {
+    expect(matchOpportunities([pairOpp()], [ORB, MINI], [], { dismissed: new Set([pairOpp().id]) })).toHaveLength(0);
+  });
+
+  it("group bindings reach the group's members", () => {
+    const map = new Map([["aa", [{ sourceIeee: "aa", isGroup: true, groupId: 5, clusterId: "0x0006" }, { sourceIeee: "aa", targetIeee: "cc", clusterId: "0x0006" }]]]);
+    const out = bindingsForMatching(map, (g) => (g === 5 ? ["bb"] : []));
+    expect(out).toEqual([
+      { sourceIeee: "aa", targetIeees: ["bb"], mode: "group", clusterId: "0x0006" },
+      { sourceIeee: "aa", targetIeees: ["cc"], mode: "direct", clusterId: "0x0006" },
+    ]);
+  });
+});

@@ -120,7 +120,8 @@ import { COMMAND_CHECK_LIMIT_MS, formatElapsed, shouldApplyResult } from "./comm
 import { bindOutcome, unbindOutcome, OUTCOME_LEVEL, pendingKey, reconcilePending } from "./action-verify.js";
 import { STYLE } from "./styles.js";
 import { bindingUnits, memoryKey, buildBindingReport, randomId, WORKS, WORKS_TEXT, SHARE_VERSION, deviceSetup, answerSummary, contradiction } from "./binding-share.js";
-import { updateInfo, versionPairs, deviceDocUrl, assessUpdate, updateTag, findingsHtml, z2mChanges, z2mHtml, withPairs, assessInstalled, installedTag, dbCoverage, fileVersionInt, formatPairs, firmwareLabel } from "./firmware-updates.js";
+import { updateInfo, versionPairs, deviceDocUrl, assessUpdate, updateTag, findingsHtml, z2mChanges, z2mHtml, withPairs, assessInstalled, installedTag, dbCoverage, fileVersionInt, formatPairs, firmwareLabel, formatName } from "./firmware-updates.js";
+import { matchOpportunities, bindingsForMatching, LEVELS as HELP_LEVELS, OPPORTUNITIES_URL, OPPORTUNITY_PAGE } from "./help-community.js";
 import { explainUnbindFailure, toolkitErrorText } from "./unbind-errors.js";
 import { groupRows, groupUnbindPlan, groupBindingOp, removeAndRestoreOp, groupIdHex, groupDeleteReasons, deviceOnlyGroups } from "./groups.js";
 import { LQI_RECOMMENDED, buildMesh, routePath, pathVerdict, rateLqi, groupCheck, weakestLinks, meshSuggestions, conflictSourceText, isRouterLike, visibleRouterLinks, routeToCoordinator, routersOnPath, oldestHopRead } from "./mesh.js";
@@ -1643,6 +1644,123 @@ export class ZhaBindingMapCard extends HTMLElement {
       b.addEventListener("click", () => {
         const d = this._devices.find((x) => normIeee(x.ieee) === normIeee(b.dataset.otaClaimant));
         if (d) this._openDeviceDrawer(d);
+      })
+    );
+  }
+
+  // --- Help the community (1.20.0) -------------------------------------
+  // The database's testing requests, matched against this installation's
+  // own devices, firmware and bindings, here in the browser. Nothing about
+  // the installation is sent anywhere. One collapsed line on the Devices
+  // tab; nothing else nags.
+
+  async _helpLoad() {
+    if (this._helpDoc || this._helpLoading || this._helpError) return;
+    this._helpLoading = true;
+    try {
+      const [doc, open, dismissed] = await Promise.all([
+        fetch(OPPORTUNITIES_URL(CAPABILITY_DB_REPO), { cache: "no-store" }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status))))),
+        this._storage.getItem(this._config.id, "help-open").catch(() => false),
+        this._storage.getItem(this._config.id, "help-dismissed").catch(() => null),
+      ]);
+      this._helpDoc = doc && Array.isArray(doc.opportunities) ? doc : { opportunities: [] };
+      this._helpOpen = open === true;
+      this._helpDismissed = new Set(Array.isArray(dismissed) ? dismissed.filter((x) => typeof x === "string") : []);
+    } catch (e) {
+      this._helpError = true; // quietly: this is an extra, not something to warn about
+    } finally {
+      this._helpLoading = false;
+    }
+    // Firmware names (1.1.0 for 0x00001100) help match firmware requests.
+    if (!this._fwFormats) this._fwLoadFormats();
+    if (this._view === "devices") this._renderHelpBanner();
+  }
+
+  /** A device's firmware as names the database might use: as reported, and read by the maker's numbering. */
+  _helpFirmwareNames(d) {
+    const f = this._fwOfIeee(d.ieee);
+    const out = new Set();
+    for (const v of [f.sw_build_id, f.registry_sw_version]) {
+      if (!v) continue;
+      out.add(String(v));
+      const n = fileVersionInt(v);
+      const named = n != null && this._fwFormats ? formatName(this._fwFormats, d.manufacturer, n) : null;
+      if (named) out.add(named);
+    }
+    return [...out];
+  }
+
+  _helpMatches() {
+    if (!this._helpDoc) return [];
+    const devices = this._devices
+      .filter((d) => d.device_type !== "Coordinator" && !this._isRemovedDevice(d.ieee) && d.manufacturer && d.model)
+      .map((d) => ({ ieee: normIeee(d.ieee), manufacturer: d.manufacturer, model: d.model, name: this._deviceLabel(d), firmware: this._helpFirmwareNames(d) }));
+    const members = (g) => this._bsGroupDevices(g).map((m) => normIeee(m.device.ieee));
+    const bindings = bindingsForMatching(this._bindings, members).map((b) => ({ ...b, sourceIeee: normIeee(b.sourceIeee), targetIeees: b.targetIeees.map(normIeee) }));
+    return matchOpportunities(this._helpDoc.opportunities, devices, bindings, { dismissed: this._helpDismissed || new Set() });
+  }
+
+  _renderHelpBanner() {
+    const el = this._q("#help-banner");
+    if (!el) return;
+    if (!this._helpDoc) {
+      el.style.display = "none";
+      if (this._loaded) this._helpLoad();
+      return;
+    }
+    const list = this._helpMatches();
+    if (!list.length) {
+      el.style.display = "none";
+      el.innerHTML = "";
+      return;
+    }
+    const open = !!this._helpOpen;
+    const configured = list.filter((m) => m.level === "configured").length;
+    const summary = `You could help the Zigbee community: ${list.length} testing request${list.length === 1 ? " matches" : "s match"} devices you have${configured ? `, ${configured} with a binding you've already set up` : ""}.`;
+    let lastLevel = null;
+    const items = list
+      .map((m) => {
+        const head = m.level !== lastLevel ? `<li class="help-level">${escapeHtml(HELP_LEVELS[m.level].title)} <span class="muted">· ${escapeHtml(HELP_LEVELS[m.level].hint)}</span></li>` : "";
+        lastLevel = m.level;
+        const src = m.devices[0];
+        return `${head}<li>
+          <div class="help-q">${escapeHtml(m.opp.question)}</div>
+          <div class="help-why muted">Why you: ${escapeHtml(m.why)}</div>
+          ${m.opp.test ? `<div class="help-why">${escapeHtml(m.opp.test)}</div>` : ""}
+          <div class="help-actions">
+            <a class="btn btn-small btn-primary" href="${OPPORTUNITY_PAGE(m.opp.id)}" target="_blank" rel="noopener">What's needed</a>
+            ${m.level === "configured" && src ? `<button class="btn btn-small" data-help-binding="${escapeHtml(src.ieee)}" title="Open its bindings, where Share result is">Show the binding</button>` : ""}
+            <button class="btn btn-small" data-help-dismiss="${escapeHtml(m.opp.id)}" title="Don't show this request again">Not for me</button>
+          </div>
+        </li>`;
+      })
+      .join("");
+    el.innerHTML = `<div class="help-row"><span class="help-summary">${escapeHtml(summary)}</span>
+        <button class="btn btn-small" id="btn-help-toggle" aria-expanded="${open}">${open ? "Hide" : "Show"}</button></div>
+      <div class="help-details" ${open ? "" : "hidden"}>
+        <p class="muted">Matched on this Home Assistant only, from the database's public list: your devices aren't sent anywhere. Taking part is optional, and a result that doesn't work is just as useful. Nothing here is a guarantee every prerequisite is met: each request says what it needs.</p>
+        <ul class="help-list">${items}</ul>
+      </div>`;
+    el.style.display = "";
+    const t = this._q("#btn-help-toggle");
+    if (t)
+      t.addEventListener("click", () => {
+        this._helpOpen = !this._helpOpen;
+        this._storage.setItem(this._config.id, "help-open", this._helpOpen).catch(() => {});
+        this._renderHelpBanner();
+      });
+    this._qa("#help-banner [data-help-dismiss]").forEach((b) =>
+      b.addEventListener("click", () => {
+        if (!this._helpDismissed) this._helpDismissed = new Set();
+        this._helpDismissed.add(b.dataset.helpDismiss);
+        this._storage.setItem(this._config.id, "help-dismissed", [...this._helpDismissed]).catch(() => {});
+        this._renderHelpBanner();
+      })
+    );
+    this._qa("#help-banner [data-help-binding]").forEach((b) =>
+      b.addEventListener("click", () => {
+        this._tableSourceFilter = b.dataset.helpBinding;
+        this._switchView("table");
       })
     );
   }
@@ -12686,6 +12804,7 @@ export class ZhaBindingMapCard extends HTMLElement {
     const head = this._q("#devices-thead-row");
     if (!wrap || !head) return;
     this._renderOtaBanner();
+    this._renderHelpBanner();
     if (!this._deviceColumns) this._deviceColumns = Cols.defaultColumns();
     const cols = Cols.visibleColumns(this._deviceColumns, this._deviceColumnsHave());
     const ids = cols.map((c) => c.id);

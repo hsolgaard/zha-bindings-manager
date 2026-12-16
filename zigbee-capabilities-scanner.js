@@ -5,7 +5,7 @@
  * Works with ZHA (needs zha-toolkit) or Zigbee2MQTT (through Home Assistant's MQTT integration).
  * Dashboard YAML: `type: custom:zigbee-capabilities-scanner-card`
  *
- * Version: 1.20.0
+ * Version: 1.20.1
  *
  * Copyright (C) 2026 Hans Solgaard
  * SPDX-License-Identifier: AGPL-3.0-only
@@ -100,7 +100,7 @@
     const has = systemsPresent(hass);
     return has.zha && has.zigbee2mqtt;
   }
-  var CARD_VERSION = "1.20.0";
+  var CARD_VERSION = "1.20.1";
   var BUILD_TAG = true ? "" : "";
   var GUIDE_URL = ZIGBEE_SYSTEM === "zigbee2mqtt" ? "https://lab.solgaard.uk/zigbee-network-manager/" : "https://lab.solgaard.uk/zha-bindings-manager/";
   var CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
@@ -6816,6 +6816,19 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
 }
 `;
 
+  // src/binding-purpose.js
+  var CONTROL_CLUSTERS = /* @__PURE__ */ new Set([5, 6, 8, 257, 258, 513, 514, 768]);
+  var TECHNICAL_CLUSTERS = /* @__PURE__ */ new Set([0, 1, 3, 4, 10, 25, 32, 33, 4096]);
+  var num = (c) => typeof c === "number" ? c : parseInt(String(c), 16);
+  function purposeOf(clusters) {
+    const cs = (clusters || []).map(num).filter((n) => !Number.isNaN(n));
+    if (!cs.length) return "control";
+    if (cs.some((c) => CONTROL_CLUSTERS.has(c))) return "control";
+    if (cs.every((c) => TECHNICAL_CLUSTERS.has(c))) return "technical";
+    return "other";
+  }
+  var noControlFunction = (clusters) => purposeOf(clusters) !== "control";
+
   // src/binding-share.js
   var WORKS = ["yes", "some", "no", "not_sure"];
   var WORKS_TEXT = { yes: "Works", some: "Some of the time", no: "Doesn't work", not_sure: "Not sure", withdrawn: "Removed" };
@@ -6946,7 +6959,8 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
       source: { ...end(item.source, item.sourceFw, item.sourceSetup), endpoint: u.sourceEndpoint },
       clusters: u.clusters.map(hex3),
       accepted: item.accepted === "refused" ? "refused" : "accepted",
-      works: item.accepted === "refused" ? null : WORKS.includes(item.works) ? item.works : "not_sure",
+      // No answer for a technical binding (Identify and similar, 1.20.1): there's nothing to try.
+      works: item.accepted === "refused" || noControlFunction(u.clusters) ? null : WORKS.includes(item.works) ? item.works : "not_sure",
       how: item.how === "made" ? "made" : "existing"
     };
     if (item.works === "withdrawn" && item.accepted !== "refused") {
@@ -7429,6 +7443,10 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
   // src/help-community.js
   var OPPORTUNITIES_URL = (repo) => `https://raw.githubusercontent.com/${repo}/main/data/opportunities.json`;
   var OPPORTUNITY_PAGE = (id) => `https://zigbee.solgaard.uk/opportunity.html?id=${encodeURIComponent(id)}`;
+  var sameText = (a, b) => {
+    const n = (t) => String(t || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    return !!n(a) && n(a) === n(b);
+  };
   var localKey = (d) => `${slugify(d.manufacturer)}/${slugify(d.model)}`;
   var LEVELS = {
     configured: { rank: 0, title: "You already have this binding", hint: "Check it works and share the result." },
@@ -9424,7 +9442,7 @@ Cancel \u2014 keep using this browser only`
         return `${head}<li>
           <div class="help-q">${escapeHtml(m.opp.question)}</div>
           <div class="help-why muted">Why you: ${escapeHtml(m.why)}</div>
-          ${m.opp.test ? `<div class="help-why">${escapeHtml(m.opp.test)}</div>` : ""}
+          ${m.opp.test && !sameText(m.opp.test, m.opp.question) ? `<div class="help-why">${escapeHtml(m.opp.test)}</div>` : ""}
           <div class="help-actions">
             <a class="btn btn-small btn-primary" href="${OPPORTUNITY_PAGE(m.opp.id)}" target="_blank" rel="noopener">What's needed</a>
             ${m.level === "configured" && src ? `<button class="btn btn-small" data-help-binding="${escapeHtml(src.ieee)}" title="Open its bindings, where Share result is">Show the binding</button>` : ""}
@@ -9874,6 +9892,11 @@ Cancel \u2014 keep using this browser only`
     _bsFwKey(f) {
       return f && (f.sw_build_id || f.registry_sw_version) || "?";
     }
+    /** No "Does it work?" for this item: refused, or a technical binding
+     *  (Identify and similar) with no control function to try (1.20.1). */
+    _bsNoAnswer(i2) {
+      return i2.accepted === "refused" || noControlFunction(i2.unit.clusters);
+    }
     /** Every control binding to another device or group, as a shareable item. */
     _bsItems() {
       const devOf = (ieee) => this._devices.find((x2) => normIeee(x2.ieee) === normIeee(ieee)) || null;
@@ -10126,7 +10149,7 @@ Cancel \u2014 keep using this browser only`
         }
       }
       const n = [...dr.include.values()].filter(Boolean).length;
-      const missing = dr.items.filter((i2) => dr.include.get(i2.mkey) && i2.accepted !== "refused" && !dr.answers.get(i2.mkey)).length;
+      const missing = dr.items.filter((i2) => dr.include.get(i2.mkey) && !this._bsNoAnswer(i2) && !dr.answers.get(i2.mkey)).length;
       const line = this._q("#bshare-missing");
       if (line) {
         line.hidden = !missing;
@@ -10172,19 +10195,19 @@ Cancel \u2014 keep using this browser only`
           const selfBound = !!(i2.target && i2.source && normIeee(i2.target.ieee) === normIeee(i2.source.ieee));
           const odd = i2.accepted === "refused" ? null : contradiction(i2.seen, dr.answers.get(i2.mkey), selfBound);
           const oddHtml = `<div class="bshare-odd" data-bs-odd="${escapeHtml(i2.mkey)}"${odd ? "" : " hidden"}>${odd ? `\u26A0 ${escapeHtml(odd)}` : ""}</div>`;
-          const needs = i2.accepted !== "refused" && dr.include.get(i2.mkey) && !dr.answers.get(i2.mkey);
+          const needs = !this._bsNoAnswer(i2) && dr.include.get(i2.mkey) && !dr.answers.get(i2.mkey);
           const evidence = i2.accepted === "refused" ? `<span class="bs-tag bs-refused" title="A bind through this card: the device answered and didn't store it">Refused by the device</span>` : `<span class="bs-tag bs-accepted" title="It's in the device's own binding table">Accepted by the device</span>`;
           return `<tr>
               <td><input type="checkbox" data-bs-inc="${escapeHtml(i2.mkey)}"${dr.include.get(i2.mkey) ? " checked" : ""}></td>
               <td><strong>${escapeHtml(this._deviceLabel(i2.source))}</strong> <span class="muted">(ep ${i2.unit.sourceEndpoint})</span> \u2192 ${escapeHtml(this._bsTargetLabel(i2))}
                 <div class="muted">${escapeHtml(i2.unit.clusters.map((c) => clusterName(c)).join(", "))}${i2.target ? ` \xB7 ${escapeHtml(modelOf(i2.target))}` : ""}${i2.shared ? ` \xB7 shared before (${escapeHtml(WORKS_TEXT[i2.shared.works] || "")})` : ""}</div>${seen}${oddHtml}</td>
               <td>${evidence}</td>
-              <td>${i2.accepted === "refused" ? "" : `<select aria-label="Does it work?" data-bs-works="${escapeHtml(i2.mkey)}" class="bshare-ans bshare-ans-${escapeHtml(dr.answers.get(i2.mkey) || "none")}${needs ? " bshare-needs" : ""}">${options(i2)}</select>`}</td>
+              <td>${i2.accepted === "refused" ? "" : noControlFunction(i2.unit.clusters) ? `<span class="muted small" title="Identify and similar don't let one device operate another, so there's nothing to try. It's shared as accepted only, and isn't counted as working.">Technical binding: nothing to try</span>` : `<select aria-label="Does it work?" data-bs-works="${escapeHtml(i2.mkey)}" class="bshare-ans bshare-ans-${escapeHtml(dr.answers.get(i2.mkey) || "none")}${needs ? " bshare-needs" : ""}">${options(i2)}</select>`}</td>
             </tr>`;
         }).join("")}</tbody></table></div>`
       ).join("");
       const n = [...dr.include.values()].filter(Boolean).length;
-      const missing = dr.items.filter((i2) => dr.include.get(i2.mkey) && i2.accepted !== "refused" && !dr.answers.get(i2.mkey)).length;
+      const missing = dr.items.filter((i2) => dr.include.get(i2.mkey) && !this._bsNoAnswer(i2) && !dr.answers.get(i2.mkey)).length;
       body.innerHTML = `<div class="flow">
       ${dr.reshare === "copy" ? `<div class="flow-result flow-result-info"><strong>Sharing again:</strong> version 1.18.2 could fail to copy a long report, so it may never have reached GitHub.
         Your earlier answers are filled in. Sharing again replaces them: nothing is counted twice.</div>` : dr.reshare ? `<div class="flow-result flow-result-info"><strong>Why we're asking again:</strong> ${PRODUCT.name} now records each device's setup with a binding
@@ -10483,7 +10506,8 @@ Cancel \u2014 keep using this browser only`
       const reportItems = chosen.map((i2) => ({
         ...i2,
         reportId: i2.shared && i2.shared.id || dr.ids && dr.ids.get(i2.mkey) || randomId2(),
-        works: dr.answers.get(i2.mkey),
+        // A technical binding has nothing to try: shared as accepted only (1.20.1).
+        works: noControlFunction(i2.unit.clusters) ? null : dr.answers.get(i2.mkey),
         how: dr.how,
         sourceSetup: setupOf(i2.source),
         targetSetup: i2.target ? setupOf(i2.target) : null,

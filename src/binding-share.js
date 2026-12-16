@@ -23,6 +23,7 @@
 // -----------------------------------------------------------------------
 
 import { normIeee } from "./utils.js";
+import { noControlFunction } from "./binding-purpose.js";
 
 export const WORKS = ["yes", "some", "no", "not_sure"];
 export const WORKS_TEXT = { yes: "Works", some: "Some of the time", no: "Doesn't work", not_sure: "Not sure", withdrawn: "Removed" };
@@ -216,7 +217,8 @@ export function bindingEntry(item) {
     source: { ...end(item.source, item.sourceFw, item.sourceSetup), endpoint: u.sourceEndpoint },
     clusters: u.clusters.map(hex),
     accepted: item.accepted === "refused" ? "refused" : "accepted",
-    works: item.accepted === "refused" ? null : WORKS.includes(item.works) ? item.works : "not_sure",
+    // No answer for a technical binding (Identify and similar, 1.20.1): there's nothing to try.
+    works: item.accepted === "refused" || noControlFunction(u.clusters) ? null : WORKS.includes(item.works) ? item.works : "not_sure",
     how: item.how === "made" ? "made" : "existing",
   };
   if (item.works === "withdrawn" && item.accepted !== "refused") {

@@ -2,6 +2,20 @@
 
 All notable changes to ZHA Bindings Manager are documented here.
 
+## [1.20.1]
+
+Zigbee Network Manager gets the same as 1.20.1b1 (beta); the Zigbee Capabilities Scanner too.
+
+### Fixed
+
+- **Sharing a technical binding no longer asks "Does it work?".** A binding for Identify, firmware updates or poll control
+  only (no switching, dimming, colour, covers, fan or heating) doesn't let one device operate another, so there's
+  nothing to try. It's shared as accepted, marked *Technical binding: nothing to try*, and the community database
+  doesn't count it as working. Before, an Identify-only binding answered "yes" could show a sensor as controlling a
+  light in Works together. Bindings with both (Identify and On/Off, say) are asked about as before.
+- **A testing request in "You could help the Zigbee community" no longer repeats itself.** When a request's *what to
+  test* is the same text as its question, it's shown once.
+
 ## [1.20.0]
 
 Zigbee Network Manager gets the same as 1.20.0b1 (beta); the Zigbee Capabilities Scanner too.

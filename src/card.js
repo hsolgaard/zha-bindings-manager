@@ -121,7 +121,8 @@ import { bindOutcome, unbindOutcome, OUTCOME_LEVEL, pendingKey, reconcilePending
 import { STYLE } from "./styles.js";
 import { bindingUnits, memoryKey, buildBindingReport, randomId, WORKS, WORKS_TEXT, SHARE_VERSION, deviceSetup, answerSummary, contradiction } from "./binding-share.js";
 import { updateInfo, versionPairs, deviceDocUrl, assessUpdate, updateTag, findingsHtml, z2mChanges, z2mHtml, withPairs, assessInstalled, installedTag, dbCoverage, fileVersionInt, formatPairs, firmwareLabel, formatName } from "./firmware-updates.js";
-import { matchOpportunities, bindingsForMatching, homeTagOf, LEVELS as HELP_LEVELS, OPPORTUNITIES_URL, OPPORTUNITY_PAGE } from "./help-community.js";
+import { noControlFunction } from "./binding-purpose.js";
+import { matchOpportunities, bindingsForMatching, homeTagOf, LEVELS as HELP_LEVELS, OPPORTUNITIES_URL, OPPORTUNITY_PAGE, sameText } from "./help-community.js";
 import { explainUnbindFailure, toolkitErrorText } from "./unbind-errors.js";
 import { groupRows, groupUnbindPlan, groupBindingOp, removeAndRestoreOp, groupIdHex, groupDeleteReasons, deviceOnlyGroups } from "./groups.js";
 import { LQI_RECOMMENDED, buildMesh, routePath, pathVerdict, rateLqi, groupCheck, weakestLinks, meshSuggestions, conflictSourceText, isRouterLike, visibleRouterLinks, routeToCoordinator, routersOnPath, oldestHopRead } from "./mesh.js";
@@ -1736,7 +1737,7 @@ export class ZhaBindingMapCard extends HTMLElement {
         return `${head}<li>
           <div class="help-q">${escapeHtml(m.opp.question)}</div>
           <div class="help-why muted">Why you: ${escapeHtml(m.why)}</div>
-          ${m.opp.test ? `<div class="help-why">${escapeHtml(m.opp.test)}</div>` : ""}
+          ${m.opp.test && !sameText(m.opp.test, m.opp.question) ? `<div class="help-why">${escapeHtml(m.opp.test)}</div>` : ""}
           <div class="help-actions">
             <a class="btn btn-small btn-primary" href="${OPPORTUNITY_PAGE(m.opp.id)}" target="_blank" rel="noopener">What's needed</a>
             ${m.level === "configured" && src ? `<button class="btn btn-small" data-help-binding="${escapeHtml(src.ieee)}" title="Open its bindings, where Share result is">Show the binding</button>` : ""}
@@ -2277,6 +2278,12 @@ export class ZhaBindingMapCard extends HTMLElement {
     return (f && (f.sw_build_id || f.registry_sw_version)) || "?";
   }
 
+  /** No "Does it work?" for this item: refused, or a technical binding
+   *  (Identify and similar) with no control function to try (1.20.1). */
+  _bsNoAnswer(i) {
+    return i.accepted === "refused" || noControlFunction(i.unit.clusters);
+  }
+
   /** Every control binding to another device or group, as a shareable item. */
   _bsItems() {
     const devOf = (ieee) => this._devices.find((x) => normIeee(x.ieee) === normIeee(ieee)) || null;
@@ -2562,7 +2569,7 @@ export class ZhaBindingMapCard extends HTMLElement {
       }
     }
     const n = [...dr.include.values()].filter(Boolean).length;
-    const missing = dr.items.filter((i) => dr.include.get(i.mkey) && i.accepted !== "refused" && !dr.answers.get(i.mkey)).length;
+    const missing = dr.items.filter((i) => dr.include.get(i.mkey) && !this._bsNoAnswer(i) && !dr.answers.get(i.mkey)).length;
     const line = this._q("#bshare-missing");
     if (line) {
       line.hidden = !missing;
@@ -2617,7 +2624,7 @@ export class ZhaBindingMapCard extends HTMLElement {
             const selfBound = !!(i.target && i.source && normIeee(i.target.ieee) === normIeee(i.source.ieee));
             const odd = i.accepted === "refused" ? null : contradiction(i.seen, dr.answers.get(i.mkey), selfBound);
             const oddHtml = `<div class="bshare-odd" data-bs-odd="${escapeHtml(i.mkey)}"${odd ? "" : " hidden"}>${odd ? `⚠ ${escapeHtml(odd)}` : ""}</div>`;
-            const needs = i.accepted !== "refused" && dr.include.get(i.mkey) && !dr.answers.get(i.mkey);
+            const needs = !this._bsNoAnswer(i) && dr.include.get(i.mkey) && !dr.answers.get(i.mkey);
             const evidence =
               i.accepted === "refused"
                 ? `<span class="bs-tag bs-refused" title="A bind through this card: the device answered and didn't store it">Refused by the device</span>`
@@ -2632,6 +2639,8 @@ export class ZhaBindingMapCard extends HTMLElement {
               <td>${
                 i.accepted === "refused"
                   ? ""
+                  : noControlFunction(i.unit.clusters)
+                  ? `<span class="muted small" title="Identify and similar don't let one device operate another, so there's nothing to try. It's shared as accepted only, and isn't counted as working.">Technical binding: nothing to try</span>`
                   : `<select aria-label="Does it work?" data-bs-works="${escapeHtml(i.mkey)}" class="bshare-ans bshare-ans-${escapeHtml(dr.answers.get(i.mkey) || "none")}${needs ? " bshare-needs" : ""}">${options(i)}</select>`
               }</td>
             </tr>`;
@@ -2640,7 +2649,7 @@ export class ZhaBindingMapCard extends HTMLElement {
       )
       .join("");
     const n = [...dr.include.values()].filter(Boolean).length;
-    const missing = dr.items.filter((i) => dr.include.get(i.mkey) && i.accepted !== "refused" && !dr.answers.get(i.mkey)).length;
+    const missing = dr.items.filter((i) => dr.include.get(i.mkey) && !this._bsNoAnswer(i) && !dr.answers.get(i.mkey)).length;
     body.innerHTML = `<div class="flow">
       ${
         dr.reshare === "copy"
@@ -2996,7 +3005,8 @@ export class ZhaBindingMapCard extends HTMLElement {
     const reportItems = chosen.map((i) => ({
       ...i,
       reportId: (i.shared && i.shared.id) || (dr.ids && dr.ids.get(i.mkey)) || randomId(),
-      works: dr.answers.get(i.mkey),
+      // A technical binding has nothing to try: shared as accepted only (1.20.1).
+      works: noControlFunction(i.unit.clusters) ? null : dr.answers.get(i.mkey),
       how: dr.how,
       sourceSetup: setupOf(i.source),
       targetSetup: i.target ? setupOf(i.target) : null,

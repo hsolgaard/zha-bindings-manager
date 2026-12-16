@@ -10,6 +10,13 @@ import { slugify } from "./capexplorer.js";
 export const OPPORTUNITIES_URL = (repo) => `https://raw.githubusercontent.com/${repo}/main/data/opportunities.json`;
 export const OPPORTUNITY_PAGE = (id) => `https://zigbee.solgaard.uk/opportunity.html?id=${encodeURIComponent(id)}`;
 
+/** The same words, ignoring case and punctuation: a request's "what to test"
+ *  that only repeats its question isn't shown twice. */
+export const sameText = (a, b) => {
+  const n = (t) => String(t || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  return !!n(a) && n(a) === n(b);
+};
+
 /** The database key for a local device: "<manufacturer slug>/<model slug>". */
 export const localKey = (d) => `${slugify(d.manufacturer)}/${slugify(d.model)}`;
 

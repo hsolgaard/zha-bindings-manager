@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { matchOpportunities, bindingsForMatching, localKey, homeTagOf } from "../src/help-community.js";
+import { sameText } from "../src/help-community.js";
 import { createHash } from "node:crypto";
 
 const dev = (ieee, manufacturer, model, name, firmware = []) => ({ ieee, manufacturer, model, name, firmware });
@@ -87,5 +88,13 @@ describe("help the community: local matching", () => {
       { sourceIeee: "aa", targetIeees: ["bb"], mode: "group", clusterId: "0x0006" },
       { sourceIeee: "aa", targetIeees: ["cc"], mode: "direct", clusterId: "0x0006" },
     ]);
+  });
+});
+
+describe("sameText", () => {
+  it("treats the same words as the same, ignoring case and punctuation", () => {
+    expect(sameText("test to be deleted", "Test to be deleted.")).toBe(true);
+    expect(sameText("Does it toggle?", "Bind it and press once.")).toBe(false);
+    expect(sameText("", "")).toBe(false);
   });
 });

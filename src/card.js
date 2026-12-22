@@ -122,7 +122,7 @@ import { STYLE } from "./styles.js";
 import { bindingUnits, memoryKey, buildBindingReport, randomId, WORKS, WORKS_TEXT, SHARE_VERSION, deviceSetup, answerSummary, contradiction } from "./binding-share.js";
 import { updateInfo, versionPairs, deviceDocUrl, assessUpdate, updateTag, findingsHtml, z2mChanges, z2mHtml, withPairs, assessInstalled, installedTag, dbCoverage, fileVersionInt, formatPairs, firmwareLabel, formatName } from "./firmware-updates.js";
 import { noControlFunction } from "./binding-purpose.js";
-import { matchOpportunities, bindingsForMatching, homeTagOf, LEVELS as HELP_LEVELS, OPPORTUNITIES_URL, OPPORTUNITY_PAGE, sameText } from "./help-community.js";
+import { matchOpportunities, bindingsForMatching, homeTagOf, LEVELS as HELP_LEVELS, OPPORTUNITIES_URL, OPPORTUNITY_PAGE, instructionFor } from "./help-community.js";
 import { explainUnbindFailure, toolkitErrorText } from "./unbind-errors.js";
 import { groupRows, groupUnbindPlan, groupBindingOp, removeAndRestoreOp, groupIdHex, groupDeleteReasons, deviceOnlyGroups } from "./groups.js";
 import { LQI_RECOMMENDED, buildMesh, routePath, pathVerdict, rateLqi, groupCheck, weakestLinks, meshSuggestions, conflictSourceText, isRouterLike, visibleRouterLinks, routeToCoordinator, routersOnPath, oldestHopRead } from "./mesh.js";
@@ -1737,7 +1737,7 @@ export class ZhaBindingMapCard extends HTMLElement {
         return `${head}<li>
           <div class="help-q">${escapeHtml(m.opp.question)}</div>
           <div class="help-why muted">Why you: ${escapeHtml(m.why)}</div>
-          ${m.opp.test && !sameText(m.opp.test, m.opp.question) ? `<div class="help-why">${escapeHtml(m.opp.test)}</div>` : ""}
+          ${instructionFor(m) ? `<div class="help-why">${escapeHtml(instructionFor(m))}</div>` : ""}
           <div class="help-actions">
             <a class="btn btn-small btn-primary" href="${OPPORTUNITY_PAGE(m.opp.id)}" target="_blank" rel="noopener">What's needed</a>
             ${m.level === "configured" && src ? `<button class="btn btn-small" data-help-binding="${escapeHtml(src.ieee)}" title="Open its bindings, where Share result is">Show the binding</button>` : ""}

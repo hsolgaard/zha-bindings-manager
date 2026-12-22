@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { matchOpportunities, bindingsForMatching, localKey, homeTagOf } from "../src/help-community.js";
-import { sameText } from "../src/help-community.js";
+import { sameText, sha256Hex, instructionFor } from "../src/help-community.js";
 import { createHash } from "node:crypto";
 
 const dev = (ieee, manufacturer, model, name, firmware = []) => ({ ieee, manufacturer, model, name, firmware });
@@ -96,5 +96,34 @@ describe("sameText", () => {
     expect(sameText("test to be deleted", "Test to be deleted.")).toBe(true);
     expect(sameText("Does it toggle?", "Bind it and press once.")).toBe(false);
     expect(sameText("", "")).toBe(false);
+  });
+});
+
+describe("home tag without the browser's hashing (Home Assistant over plain http)", () => {
+  it("the plain-JavaScript SHA-256 matches Node's, padding edges and non-ASCII included", () => {
+    for (const t of ["", "abc", "x".repeat(55), "y".repeat(56), "z".repeat(64), "é€😀".repeat(30), "q".repeat(1000)])
+      expect(sha256Hex(t)).toBe(createHash("sha256").update(t).digest("hex"));
+  });
+  it("gives the database's tag with no crypto.subtle, so a home's own request is skipped", async () => {
+    const tag = await homeTagOf("699535ec27245636", undefined);
+    expect(tag).toBe("60d7815a6784");
+    const opp = {
+      id: "pair-direct-sonoff-zbm5-3c-80-86--sonoff-mini-zb2gs-l", category: "confirm", mode: "direct",
+      source: { key: "sonoff/zbm5-3c-80-86" }, target: { key: "sonoff/mini-zb2gs-l" },
+      needs: { mode: "direct", clusters: ["0x0006"] }, evidence: { homes: 1, home_tags: ["60d7815a6784"] },
+      question: "Does ZBM5-3C-80/86 → MINI-ZB2GS-L (direct binding) work in another home?",
+      test: "Bind ZBM5-3C-80/86 to MINI-ZB2GS-L with direct binding, press it a few times, and share the result.",
+    };
+    const devices = [
+      { ieee: "aa", name: "ZB-Library-Switch-Wall1", manufacturer: "SONOFF", model: "ZBM5-3C-80/86" },
+      { ieee: "bb", name: "ZB-Outside-Light-Garage", manufacturer: "SONOFF", model: "MINI-ZB2GS-L" },
+    ];
+    const bindings = [{ sourceIeee: "aa", targetIeees: ["bb"], mode: "direct", clusterId: 6 }];
+    expect(matchOpportunities([opp], devices, bindings, { homeTag: tag })).toEqual([]);
+    // Another home with the same binding is told to check and share it, not to bind it.
+    const [m] = matchOpportunities([opp], devices, bindings, { homeTag: "000000000000" });
+    expect(m.level).toBe("configured");
+    expect(instructionFor(m)).toMatch(/^You already have this binding\. Press ZB-Library-Switch-Wall1/);
+    expect(instructionFor(m)).not.toMatch(/^Bind/);
   });
 });

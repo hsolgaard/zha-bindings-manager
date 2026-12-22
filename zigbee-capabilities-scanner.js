@@ -5,7 +5,7 @@
  * Works with ZHA (needs zha-toolkit) or Zigbee2MQTT (through Home Assistant's MQTT integration).
  * Dashboard YAML: `type: custom:zigbee-capabilities-scanner-card`
  *
- * Version: 1.20.1
+ * Version: 1.20.2
  *
  * Copyright (C) 2026 Hans Solgaard
  * SPDX-License-Identifier: AGPL-3.0-only
@@ -100,7 +100,7 @@
     const has = systemsPresent(hass);
     return has.zha && has.zigbee2mqtt;
   }
-  var CARD_VERSION = "1.20.1";
+  var CARD_VERSION = "1.20.2";
   var BUILD_TAG = true ? "" : "";
   var GUIDE_URL = ZIGBEE_SYSTEM === "zigbee2mqtt" ? "https://lab.solgaard.uk/zigbee-network-manager/" : "https://lab.solgaard.uk/zha-bindings-manager/";
   var CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
@@ -7535,11 +7535,134 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
     }
     return out;
   }
+  function instructionFor(m) {
+    if (m.level === "configured") {
+      const src = m.devices[0] && m.devices[0].name || "the switch";
+      return `You already have this binding. Press ${src} a few times to check it still works, then use Share result on the binding. A result that doesn't work is just as useful.`;
+    }
+    const test = m.opp && m.opp.test;
+    return test && !sameText(test, m.opp.question) ? test : "";
+  }
+  function sha256Hex(text) {
+    const K = [
+      1116352408,
+      1899447441,
+      3049323471,
+      3921009573,
+      961987163,
+      1508970993,
+      2453635748,
+      2870763221,
+      3624381080,
+      310598401,
+      607225278,
+      1426881987,
+      1925078388,
+      2162078206,
+      2614888103,
+      3248222580,
+      3835390401,
+      4022224774,
+      264347078,
+      604807628,
+      770255983,
+      1249150122,
+      1555081692,
+      1996064986,
+      2554220882,
+      2821834349,
+      2952996808,
+      3210313671,
+      3336571891,
+      3584528711,
+      113926993,
+      338241895,
+      666307205,
+      773529912,
+      1294757372,
+      1396182291,
+      1695183700,
+      1986661051,
+      2177026350,
+      2456956037,
+      2730485921,
+      2820302411,
+      3259730800,
+      3345764771,
+      3516065817,
+      3600352804,
+      4094571909,
+      275423344,
+      430227734,
+      506948616,
+      659060556,
+      883997877,
+      958139571,
+      1322822218,
+      1537002063,
+      1747873779,
+      1955562222,
+      2024104815,
+      2227730452,
+      2361852424,
+      2428436474,
+      2756734187,
+      3204031479,
+      3329325298
+    ];
+    const bytes = Array.from(new TextEncoder().encode(String(text)));
+    const bitLen = bytes.length * 8;
+    bytes.push(128);
+    while (bytes.length % 64 !== 56) bytes.push(0);
+    for (let i2 = 7; i2 >= 0; i2--) bytes.push(i2 >= 4 ? 0 : bitLen >>> i2 * 8 & 255);
+    const H = [1779033703, 3144134277, 1013904242, 2773480762, 1359893119, 2600822924, 528734635, 1541459225];
+    const rotr = (x2, n) => x2 >>> n | x2 << 32 - n;
+    const W = new Array(64);
+    for (let off = 0; off < bytes.length; off += 64) {
+      for (let t = 0; t < 16; t++) {
+        const j = off + t * 4;
+        W[t] = (bytes[j] << 24 | bytes[j + 1] << 16 | bytes[j + 2] << 8 | bytes[j + 3]) >>> 0;
+      }
+      for (let t = 16; t < 64; t++) {
+        const s0 = rotr(W[t - 15], 7) ^ rotr(W[t - 15], 18) ^ W[t - 15] >>> 3;
+        const s1 = rotr(W[t - 2], 17) ^ rotr(W[t - 2], 19) ^ W[t - 2] >>> 10;
+        W[t] = W[t - 16] + s0 + W[t - 7] + s1 >>> 0;
+      }
+      let [a, b, c, d, e, f, g, h] = H;
+      for (let t = 0; t < 64; t++) {
+        const t1 = h + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + (e & f ^ ~e & g) + K[t] + W[t] >>> 0;
+        const t2 = (rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + (a & b ^ a & c ^ b & c) >>> 0;
+        h = g;
+        g = f;
+        f = e;
+        e = d + t1 >>> 0;
+        d = c;
+        c = b;
+        b = a;
+        a = t1 + t2 >>> 0;
+      }
+      H[0] = H[0] + a >>> 0;
+      H[1] = H[1] + b >>> 0;
+      H[2] = H[2] + c >>> 0;
+      H[3] = H[3] + d >>> 0;
+      H[4] = H[4] + e >>> 0;
+      H[5] = H[5] + f >>> 0;
+      H[6] = H[6] + g >>> 0;
+      H[7] = H[7] + h >>> 0;
+    }
+    return H.map((x2) => x2.toString(16).padStart(8, "0")).join("");
+  }
   async function homeTagOf(id, subtle = globalThis.crypto && globalThis.crypto.subtle) {
-    if (!id || !subtle) return null;
+    if (!id) return null;
+    if (subtle) {
+      try {
+        const buf = await subtle.digest("SHA-256", new TextEncoder().encode(String(id)));
+        return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 12);
+      } catch (e) {
+      }
+    }
     try {
-      const buf = await subtle.digest("SHA-256", new TextEncoder().encode(String(id)));
-      return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 12);
+      return sha256Hex(id).slice(0, 12);
     } catch (e) {
       return null;
     }
@@ -9442,7 +9565,7 @@ Cancel \u2014 keep using this browser only`
         return `${head}<li>
           <div class="help-q">${escapeHtml(m.opp.question)}</div>
           <div class="help-why muted">Why you: ${escapeHtml(m.why)}</div>
-          ${m.opp.test && !sameText(m.opp.test, m.opp.question) ? `<div class="help-why">${escapeHtml(m.opp.test)}</div>` : ""}
+          ${instructionFor(m) ? `<div class="help-why">${escapeHtml(instructionFor(m))}</div>` : ""}
           <div class="help-actions">
             <a class="btn btn-small btn-primary" href="${OPPORTUNITY_PAGE(m.opp.id)}" target="_blank" rel="noopener">What's needed</a>
             ${m.level === "configured" && src ? `<button class="btn btn-small" data-help-binding="${escapeHtml(src.ieee)}" title="Open its bindings, where Share result is">Show the binding</button>` : ""}

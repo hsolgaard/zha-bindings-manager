@@ -2,6 +2,21 @@
 
 All notable changes to ZHA Bindings Manager are documented here.
 
+## [1.20.2]
+
+Zigbee Network Manager gets the same as 1.20.2b1 (beta); the Zigbee Capabilities Scanner too.
+
+### Fixed
+
+- **"You could help the Zigbee community" no longer asks you to confirm a result your own home already gave.** The
+  card recognises your home's results by a one-way tag of its installation ID, worked out in the browser. That used
+  the browser's built-in hashing, which only exists on secure pages, so with Home Assistant opened at
+  `http://<LAN IP>:8123` there was no tag and requests you'd already answered were still offered. The card now has
+  its own hashing for those pages. Nothing new is sent: the tag is still only compared, here.
+- **A request for a binding you already have says to check it, not to set it up.** It used to repeat the request's
+  "Bind X to Y…", next to "Why you: X is bound to Y". It now says to press the switch a few times and use Share result
+  on the binding.
+
 ## [1.20.1]
 
 Zigbee Network Manager gets the same as 1.20.1b1 (beta); the Zigbee Capabilities Scanner too.

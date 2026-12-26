@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { installationId, environmentOf, deviceFacts, bindingSummary, updateServerFact, roleOf } from "../src/submission-context.js";
+import { installationId, localInstallationId, environmentOf, deviceFacts, bindingSummary, updateServerFact, roleOf } from "../src/submission-context.js";
 import { buildNetworkReport } from "../src/evidence.js";
 import { scansOf } from "../src/capexplorer.js";
 
@@ -122,5 +122,15 @@ describe("scansOf", () => {
     const e = (endpoint, firmware, scan_count) => ({ endpoint, firmware, scan_count });
     expect(scansOf([e(1, "a", 2), e(2, "a", 2), e(3, "a", 2), e(4, "a", 2)])).toBe(2);
     expect(scansOf([e(1, "a", 2), e(1, "b", 1)])).toBe(3);
+  });
+});
+
+describe("localInstallationId (1.20.3)", () => {
+  it("returns this browser's own ID if it has one, and never makes one", () => {
+    const st = mem();
+    expect(localInstallationId(st)).toBe(null);
+    expect(st.getItem("zha-bindings-manager:installation-id")).toBe(null);
+    const made = installationId(null, st);
+    expect(localInstallationId(st)).toBe(made);
   });
 });

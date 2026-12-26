@@ -77,7 +77,7 @@ import { lostSummary, lostFor, lostBindings, repairedDevices, putBackMessage, pu
 import * as Settings from "./settings.js";
 import * as Cols from "./device-columns.js";
 import { SHELL_HTML } from "./template.js";
-import { SUBMISSION_SCHEMA, installationId, environmentOf, deviceFacts, bindingSummary, updateServerFact, roleOf } from "./submission-context.js";
+import { SUBMISSION_SCHEMA, installationId, localInstallationId, environmentOf, deviceFacts, bindingSummary, updateServerFact, roleOf } from "./submission-context.js";
 import { LocalStorageProvider } from "./storage/local-storage-provider.js";
 import { HaStorageProvider } from "./storage/ha-storage-provider.js";
 import {
@@ -745,6 +745,17 @@ export class ZhaBindingMapCard extends HTMLElement {
     // 1.14.0: submission schema 2 (installation ID and environment).
     this._integrationEnv = { version: probe.version || "", radio_type: probe.radioType || "", zigpy_version: probe.zigpyVersion || "", coordinator_firmware: probe.coordinatorFirmware || "" };
     this._installationIdFromIntegration = probe.installationId || null;
+    // 1.20.3: if this browser shared before the integration was installed,
+    // a new integration takes over that ID once, so the home stays one home
+    // in the database instead of looking like a second one agreeing.
+    this._canMarkShared = !!probe.adoptInstallationId;
+    if (probe.adoptInstallationId && probe.installationId) {
+      const local = localInstallationId();
+      if (local && local !== probe.installationId) {
+        const adopted = await HaStorageProvider.adoptInstallationId(this._hass, local);
+        if (adopted) this._installationIdFromIntegration = adopted;
+      }
+    }
     if (this._api) {
       this._api.watchEnabled = this._watchEnabled;
       // The Zigbee2MQTT backend always unbinds directly itself.
@@ -10926,6 +10937,12 @@ export class ZhaBindingMapCard extends HTMLElement {
    *  installation ID, and what it ran on. Added to every kind of
    *  submission so the database can count homes, not submissions. */
   _submissionContext() {
+    // 1.20.3: sharing under the integration's ID makes it the home's, so a
+    // browser's older ID can't take it over afterwards. Once per session.
+    if (this._canMarkShared && this._installationIdFromIntegration && !this._markedShared && this._hass) {
+      this._markedShared = true;
+      HaStorageProvider.markInstallationIdShared(this._hass).catch(() => {});
+    }
     return {
       installation_id: installationId(this._installationIdFromIntegration),
       environment: environmentOf({

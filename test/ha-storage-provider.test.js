@@ -308,3 +308,32 @@ describe("HaStorageProvider — conflicts keep changes made elsewhere", () => {
     vi.useRealTimers();
   });
 });
+
+describe("installation ID hand-over (1.20.3)", () => {
+  it("reports whether the integration can take over the card's ID", async () => {
+    const connection = makeFakeConnection();
+    connection.on("zha_bindings_manager/get_capabilities", async () => ({ available: true, installation_id: "1111111111111111", features: { adopt_installation_id: true } }));
+    expect(await HaStorageProvider.probe({ connection })).toMatchObject({ installationId: "1111111111111111", adoptInstallationId: true });
+    const old = makeFakeConnection();
+    old.on("zha_bindings_manager/get_capabilities", async () => ({ available: true, installation_id: "1111111111111111" }));
+    expect((await HaStorageProvider.probe({ connection: old })).adoptInstallationId).toBe(false);
+  });
+
+  it("offers the card's ID and uses whichever the integration answers with", async () => {
+    const connection = makeFakeConnection();
+    connection.on("zha_bindings_manager/adopt_installation_id", async (m) => ({ adopted: true, installation_id: m.installation_id }));
+    expect(await HaStorageProvider.adoptInstallationId({ connection }, "0123456789abcdef")).toBe("0123456789abcdef");
+    const kept = makeFakeConnection();
+    kept.on("zha_bindings_manager/adopt_installation_id", async () => ({ adopted: false, installation_id: "1111111111111111", reason: "in_use" }));
+    expect(await HaStorageProvider.adoptInstallationId({ connection: kept }, "0123456789abcdef")).toBe("1111111111111111");
+    // An older integration without the command: nothing changes.
+    expect(await HaStorageProvider.adoptInstallationId({ connection: makeFakeConnection() }, "0123456789abcdef")).toBe(null);
+  });
+
+  it("tells the integration its ID is being shared under", async () => {
+    const connection = makeFakeConnection();
+    connection.on("zha_bindings_manager/installation_id_shared", async () => ({ ok: true }));
+    expect(await HaStorageProvider.markInstallationIdShared({ connection })).toBe(true);
+    expect(connection.calls.map((c) => c.type)).toEqual(["zha_bindings_manager/installation_id_shared"]);
+  });
+});

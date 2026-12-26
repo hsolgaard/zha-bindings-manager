@@ -36,6 +36,17 @@ export function installationId(fromIntegration, storage = globalThis.localStorag
   }
 }
 
+/** 1.20.3: the ID this browser made for itself before an integration was
+ *  installed, if it has one. Never makes one. */
+export function localInstallationId(storage = globalThis.localStorage) {
+  try {
+    const id = storage && storage.getItem(LOCAL_ID_KEY);
+    return ID.test(id || "") ? id : null;
+  } catch (e) {
+    return null;
+  }
+}
+
 export const roleOf = (d) => {
   const t = String((d && d.device_type) || "").toLowerCase();
   if (t.includes("coordinator")) return "coordinator";

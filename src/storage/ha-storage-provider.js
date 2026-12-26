@@ -82,7 +82,7 @@ export class HaStorageProvider extends StorageProvider {
    *  - bundledCardVersion: the card version the integration ships (1.0.0+).
    *  Unknown values are null. */
   static async probe(hass, domain = PRODUCT.integration) {
-    const none = { installed: false, available: false, version: null, bundledCardVersion: null, experimental: false, watch: false, replace: false, evidence: false, directUnbind: false, settingsBackup: false, otaServer: false, lqi: null, installationId: null, radioType: null, zigpyVersion: null, coordinatorFirmware: null };
+    const none = { installed: false, available: false, version: null, bundledCardVersion: null, experimental: false, watch: false, replace: false, evidence: false, directUnbind: false, settingsBackup: false, otaServer: false, lqi: null, installationId: null, adoptInstallationId: false, radioType: null, zigpyVersion: null, coordinatorFirmware: null };
     try {
       const res = await hass.connection.sendMessagePromise({ type: ws("get_capabilities", domain) });
       if (!res || !res.available) return none;
@@ -108,6 +108,8 @@ export class HaStorageProvider extends StorageProvider {
         otaServer: !!(res.features && res.features.ota_server === true),
         // 1.14.0: submission schema 2.
         installationId: str(res.installation_id),
+        // 1.20.3: a new integration can take over the card's own ID.
+        adoptInstallationId: !!(res.features && res.features.adopt_installation_id === true),
         radioType: str(res.environment && res.environment.radio_type),
         zigpyVersion: str(res.environment && res.environment.zigpy_version),
         coordinatorFirmware: str(res.environment && res.environment.coordinator_firmware),
@@ -118,6 +120,29 @@ export class HaStorageProvider extends StorageProvider {
       };
     } catch (e) {
       return none;
+    }
+  }
+
+  /** 1.20.3: offers the ID this browser shared under before the integration
+   *  was installed. The integration takes it over only while nothing has
+   *  been shared under its own. Returns the ID to use from now on, or null. */
+  static async adoptInstallationId(hass, id, domain = PRODUCT.integration) {
+    try {
+      const res = await hass.connection.sendMessagePromise({ type: ws("adopt_installation_id", domain), installation_id: id });
+      return res && typeof res.installation_id === "string" ? res.installation_id : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /** 1.20.3: something is being shared under the integration's ID, so it's
+   *  the home's from now on and won't be swapped. */
+  static async markInstallationIdShared(hass, domain = PRODUCT.integration) {
+    try {
+      await hass.connection.sendMessagePromise({ type: ws("installation_id_shared", domain) });
+      return true;
+    } catch (e) {
+      return false;
     }
   }
 

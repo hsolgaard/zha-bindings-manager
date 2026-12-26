@@ -2,6 +2,19 @@
 
 All notable changes to ZHA Bindings Manager are documented here.
 
+## [1.20.3]
+
+Zigbee Network Manager gets the same as 1.20.3b1 (beta); the Zigbee Capabilities Scanner too.
+
+### Changed
+
+- **Moving from the card on its own to the integration keeps your home as one home.** The card on its own keeps a
+  random installation ID in the browser; the integration has its own. Shares from before and after the move looked
+  like two homes, so re-sharing the same bindings could make a pair look confirmed by a second home. Now, when a newly
+  installed integration (1.20.3 or later) hasn't been shared under yet, the card hands it the ID it used before, once.
+  An integration that's already been shared under, or was installed before 1.20.3, keeps its own. The Zigbee
+  Capabilities Database also recognises a home that shared the same bindings under two IDs, and counts it once.
+
 ## [1.20.2]
 
 Zigbee Network Manager gets the same as 1.20.2b1 (beta); the Zigbee Capabilities Scanner too.

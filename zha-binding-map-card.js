@@ -21,7 +21,7 @@
  * zha_toolkit MUST be installed (via HACS) and working for bind/unbind/scan
  * to function. See README.md for details.
  *
- * Version: 1.20.2
+ * Version: 1.20.3
  *
  * Copyright (C) 2026 Hans Solgaard
  * SPDX-License-Identifier: AGPL-3.0-only
@@ -116,7 +116,7 @@
     const has = systemsPresent(hass);
     return has.zha && has.zigbee2mqtt;
   }
-  var CARD_VERSION = "1.20.2";
+  var CARD_VERSION = "1.20.3";
   var BUILD_TAG = true ? "" : "";
   var GUIDE_URL = ZIGBEE_SYSTEM === "zigbee2mqtt" ? "https://lab.solgaard.uk/zigbee-network-manager/" : "https://lab.solgaard.uk/zha-bindings-manager/";
   var CHANGELOG_URL = "https://github.com/hsolgaard/zha-bindings-manager/blob/main/CHANGELOG.md";
@@ -5113,6 +5113,14 @@ The data below is compressed so it fits in a link. It's exactly what was reviewe
       return null;
     }
   }
+  function localInstallationId(storage = globalThis.localStorage) {
+    try {
+      const id = storage && storage.getItem(LOCAL_ID_KEY);
+      return ID.test(id || "") ? id : null;
+    } catch (e) {
+      return null;
+    }
+  }
   var roleOf2 = (d) => {
     const t = String(d && d.device_type || "").toLowerCase();
     if (t.includes("coordinator")) return "coordinator";
@@ -5337,7 +5345,7 @@ The data below is compressed so it fits in a link. It's exactly what was reviewe
      *  - bundledCardVersion: the card version the integration ships (1.0.0+).
      *  Unknown values are null. */
     static async probe(hass, domain = PRODUCT.integration) {
-      const none = { installed: false, available: false, version: null, bundledCardVersion: null, experimental: false, watch: false, replace: false, evidence: false, directUnbind: false, settingsBackup: false, otaServer: false, lqi: null, installationId: null, radioType: null, zigpyVersion: null, coordinatorFirmware: null };
+      const none = { installed: false, available: false, version: null, bundledCardVersion: null, experimental: false, watch: false, replace: false, evidence: false, directUnbind: false, settingsBackup: false, otaServer: false, lqi: null, installationId: null, adoptInstallationId: false, radioType: null, zigpyVersion: null, coordinatorFirmware: null };
       try {
         const res = await hass.connection.sendMessagePromise({ type: ws("get_capabilities", domain) });
         if (!res || !res.available) return none;
@@ -5363,6 +5371,8 @@ The data below is compressed so it fits in a link. It's exactly what was reviewe
           otaServer: !!(res.features && res.features.ota_server === true),
           // 1.14.0: submission schema 2.
           installationId: str(res.installation_id),
+          // 1.20.3: a new integration can take over the card's own ID.
+          adoptInstallationId: !!(res.features && res.features.adopt_installation_id === true),
           radioType: str(res.environment && res.environment.radio_type),
           zigpyVersion: str(res.environment && res.environment.zigpy_version),
           coordinatorFirmware: str(res.environment && res.environment.coordinator_firmware),
@@ -5370,6 +5380,27 @@ The data below is compressed so it fits in a link. It's exactly what was reviewe
         };
       } catch (e) {
         return none;
+      }
+    }
+    /** 1.20.3: offers the ID this browser shared under before the integration
+     *  was installed. The integration takes it over only while nothing has
+     *  been shared under its own. Returns the ID to use from now on, or null. */
+    static async adoptInstallationId(hass, id, domain = PRODUCT.integration) {
+      try {
+        const res = await hass.connection.sendMessagePromise({ type: ws("adopt_installation_id", domain), installation_id: id });
+        return res && typeof res.installation_id === "string" ? res.installation_id : null;
+      } catch (e) {
+        return null;
+      }
+    }
+    /** 1.20.3: something is being shared under the integration's ID, so it's
+     *  the home's from now on and won't be swapped. */
+    static async markInstallationIdShared(hass, domain = PRODUCT.integration) {
+      try {
+        await hass.connection.sendMessagePromise({ type: ws("installation_id_shared", domain) });
+        return true;
+      } catch (e) {
+        return false;
       }
     }
     async _ensureLoaded() {
@@ -8723,6 +8754,14 @@ a.health-chip-lost { text-decoration:none; cursor:pointer; }
       this._otaEnabled = !!probe.otaServer;
       this._integrationEnv = { version: probe.version || "", radio_type: probe.radioType || "", zigpy_version: probe.zigpyVersion || "", coordinator_firmware: probe.coordinatorFirmware || "" };
       this._installationIdFromIntegration = probe.installationId || null;
+      this._canMarkShared = !!probe.adoptInstallationId;
+      if (probe.adoptInstallationId && probe.installationId) {
+        const local = localInstallationId();
+        if (local && local !== probe.installationId) {
+          const adopted = await HaStorageProvider.adoptInstallationId(this._hass, local);
+          if (adopted) this._installationIdFromIntegration = adopted;
+        }
+      }
       if (this._api) {
         this._api.watchEnabled = this._watchEnabled;
         if (IS_ZHA) this._api.directUnbind = this._directUnbind;
@@ -17361,6 +17400,11 @@ From ${nameOf(this._meshSnapshot[h.from] ? h.from : h.to)}'s tables, read ${relT
      *  installation ID, and what it ran on. Added to every kind of
      *  submission so the database can count homes, not submissions. */
     _submissionContext() {
+      if (this._canMarkShared && this._installationIdFromIntegration && !this._markedShared && this._hass) {
+        this._markedShared = true;
+        HaStorageProvider.markInstallationIdShared(this._hass).catch(() => {
+        });
+      }
       return {
         installation_id: installationId(this._installationIdFromIntegration),
         environment: environmentOf({
